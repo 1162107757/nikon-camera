@@ -1,6 +1,10 @@
 import 'dart:async';
+import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:huevia/camera.dart';
 import 'package:huevia/camera_hotspot_discovery.dart';
@@ -25,6 +29,7 @@ class HotspotCore extends fixture.IntentCameraCore {
 }
 
 const camera = {'name': 'Z6_2', 'host': '172.20.10.3', 'port': 15740};
+final reviewBoundary = GlobalKey();
 
 Future<void> open(
   WidgetTester tester,
@@ -39,18 +44,21 @@ Future<void> open(
     state.dispose();
   });
   await tester.pumpWidget(
-    MaterialApp(
-      theme: hueviaTheme(brightness),
-      builder: (context, child) => MediaQuery(
-        data: MediaQuery.of(context)
-            .copyWith(textScaler: TextScaler.linear(scale)),
-        child: child!,
-      ),
-      home: Builder(
-        builder: (context) => Scaffold(
-          body: TextButton(
-            onPressed: () => connectCamera(context, state),
-            child: const Text('open'),
+    RepaintBoundary(
+      key: reviewBoundary,
+      child: MaterialApp(
+        theme: hueviaTheme(brightness),
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context)
+              .copyWith(textScaler: TextScaler.linear(scale)),
+          child: child!,
+        ),
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: TextButton(
+              onPressed: () => connectCamera(context, state),
+              child: const Text('open'),
+            ),
           ),
         ),
       ),
@@ -61,6 +69,80 @@ Future<void> open(
 }
 
 void main() {
+  final reviewFolder = Platform.environment['HUEVIA_HOTSPOT_REVIEW_DIR'];
+  if (reviewFolder != null) {
+    testWidgets(
+      'Capture implemented camera page with explicit discovery fixtures',
+      (tester) async {
+        tester.view.physicalSize = const Size(750, 1624);
+        tester.view.devicePixelRatio = 2;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        await tester.runAsync(() async {
+          final text = FontLoader('Roboto')
+            ..addFont(
+              Future.value(
+                ByteData.sublistView(
+                  await File('C:/Windows/Fonts/msyh.ttc').readAsBytes(),
+                ),
+              ),
+            );
+          await text.load();
+          final fallback = FontLoader('Ahem')
+            ..addFont(
+              Future.value(
+                ByteData.sublistView(
+                  await File('C:/Windows/Fonts/msyh.ttc').readAsBytes(),
+                ),
+              ),
+            );
+          await fallback.load();
+          final icons = FontLoader('MaterialIcons')
+            ..addFont(
+              Future.value(
+                ByteData.sublistView(
+                  await File(
+                    'D:/dev/ai-project/nikon-camera/.tooling/cross-platform187/flutter-sdk/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf',
+                  ).readAsBytes(),
+                ),
+              ),
+            );
+          await icons.load();
+        });
+        Future<void> capture(String name) async {
+          final boundary =
+              reviewBoundary.currentContext!.findRenderObject()!
+                  as RenderRepaintBoundary;
+          await tester.runAsync(() async {
+            final image = await boundary.toImage(pixelRatio: 2);
+            final bytes = await image.toByteData(
+              format: ui.ImageByteFormat.png,
+            );
+            final folder = Directory(reviewFolder);
+            await folder.create(recursive: true);
+            await File('${folder.path}/$name.png')
+                .writeAsBytes(bytes!.buffer.asUint8List());
+            image.dispose();
+          });
+        }
+
+        final core = HotspotCore();
+        await open(tester, core);
+        await tester.tap(find.byKey(const Key('camera-phone-hotspot')));
+        await tester.pump(const Duration(milliseconds: 200));
+        await capture('searching');
+        core.searches.values.single.complete([camera]);
+        await tester.pumpAndSettle();
+        await capture('found');
+        await tester.ensureVisible(find.byKey(const Key('hotspot-advanced')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('hotspot-advanced')));
+        await tester.pumpAndSettle();
+        await capture('advanced');
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
   test('Discovery rejects unsafe addresses, deduplicates and ignores retired results', () async {
     final core = HotspotCore(),
         discovery = CameraHotspotDiscovery(HotspotCore());
@@ -87,6 +169,32 @@ void main() {
     expect(core.calls, isEmpty);
     current.dispose();
   });
+
+  testWidgets(
+    'Multiple discoveries wait for selection and closing the page retires the scan',
+    (tester) async {
+      final core = HotspotCore();
+      await open(tester, core);
+      await tester.tap(find.byKey(const Key('camera-phone-hotspot')));
+      await tester.pump();
+      core.searches.values.single.complete([
+        camera,
+        {'name': 'Z8', 'host': '172.20.10.4', 'port': 15740},
+      ]);
+      await tester.pumpAndSettle();
+      final connect = find.byKey(const Key('camera-hotspot-connect'));
+      expect(tester.widget<FilledButton>(connect).onPressed, isNull);
+      expect(core.calls.where((c) => c.$1 == 'camera.connect'), isEmpty);
+      await tester.ensureVisible(find.text('Z8'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Z8'));
+      await tester.pump();
+      expect(tester.widget<FilledButton>(connect).onPressed, isNotNull);
+      Navigator.of(tester.element(find.text('Z8'))).pop();
+      await tester.pumpAndSettle();
+      expect(core.cancelled, isEmpty);
+    },
+  );
 
   testWidgets(
     'Phone hotspot searches without opening a session; switching USB retires only scan',

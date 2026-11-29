@@ -56,6 +56,7 @@ class CameraWifiMethods extends StatelessWidget {
                       ? Icons.radio_button_checked
                       : Icons.radio_button_off,
                   size: 21,
+                  color: p.ink,
                 ),
                 title: Row(
                   children: [
@@ -258,6 +259,12 @@ Future<String?> showHotspotAdvanced(BuildContext context) async {
                       onPressed: valid
                           ? () => Navigator.pop(sheet, address)
                           : null,
+                      style: FilledButton.styleFrom(
+                        backgroundColor: HuePalette.of(sheet).action,
+                        foregroundColor: HuePalette.of(sheet).onAction,
+                        disabledBackgroundColor: HuePalette.of(sheet).container,
+                        disabledForegroundColor: HuePalette.of(sheet).secondary,
+                      ),
                       child: const Text('使用此地址连接'),
                     ),
                   ),
@@ -373,25 +380,30 @@ class CameraHotspotBody extends StatelessWidget {
             Text('找到 ${discovery.cameras.length} 台相机'),
             const SizedBox(height: 10),
             for (final camera in discovery.cameras)
-              ListTile(
-                title: Text(
-                  '${camera['name'] ?? '相机'}',
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                subtitle: const Text('相机服务 · 未连接'),
-                selected: discovery.selected == camera,
-                // Selection is local; only the bottom button opens the session.
-                onTap: () => discovery.select(camera),
-                leading: const Icon(Icons.camera_alt_outlined),
-                trailing: Icon(
-                  discovery.selected == camera
-                      ? Icons.radio_button_checked
-                      : Icons.radio_button_off,
-                ),
-                tileColor: p.container,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
+              Material(
+                color: p.container,
+                borderRadius: BorderRadius.circular(14),
+                child: ListTile(
+                  title: Text(
+                    '${camera['name'] ?? '相机'}',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  subtitle: const Text('相机服务 · 未连接'),
+                  selected: discovery.selected == camera,
+                  selectedColor: p.ink,
+                  // Selection is local; only the bottom button opens the session.
+                  onTap: () => discovery.select(camera),
+                  leading: const Icon(Icons.camera_alt_outlined),
+                  trailing: Icon(
+                    discovery.selected == camera
+                        ? Icons.radio_button_checked
+                        : Icons.radio_button_off,
+                  ),
+                  tileColor: p.container,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
                 ),
               ),
             Center(

@@ -586,13 +586,14 @@ class CameraConnectionView extends StatelessWidget {
                       width: double.infinity,
                       child: FilledButton(
                         key: const Key('camera-hotspot-connect'),
-                        onPressed: locked ? null : discovery!.selected == null ? onHotspotSearch : onConnect,
+                        onPressed: locked || discovery!.cameras.isNotEmpty && discovery!.selected == null
+                            ? null : discovery!.selected == null ? onHotspotSearch : onConnect,
                         style: FilledButton.styleFrom(
                           minimumSize: const Size(48, 54),
                           backgroundColor: p.action, foregroundColor: p.onAction,
                           shape: const StadiumBorder(),
                         ),
-                        child: Text(discovery!.selected == null ? '重新搜索' : '连接所选相机'),
+                        child: Text(discovery!.cameras.isEmpty ? '重新搜索' : discovery!.selected == null ? '选择相机后连接' : '连接所选相机'),
                       ),
                     )
                   else if (request.busy)
@@ -632,7 +633,7 @@ class CameraConnectionView extends StatelessWidget {
                         ),
                       ),
                     ),
-                  if (hotspot && !request.busy && !connected && !discovery!.searching)
+                  if (hotspot && !request.busy && !connected && !discovery!.searching && discovery!.cameras.isEmpty)
                     TextButton(onPressed: () => onWifiMode?.call(false), child: const Text('改用相机热点')),
                   if (connected && !usb && !request.busy) ...[
                     const SizedBox(height: 10),

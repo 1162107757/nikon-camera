@@ -519,6 +519,9 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
         connected && connectedPhoneHotspot) {
       return;
     }
+    if (error != null || connectionNotice != null) {
+      setState(() => error = connectionNotice = null);
+    }
     await hotspotDiscovery.search();
   }
 
