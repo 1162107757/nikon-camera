@@ -87,17 +87,39 @@ jobs:
             echo "Log: $f"
             tail -n 35 "$f"
           done
-      - name: Preserve development IPA and exact build evidence
-        if: always()
+      - name: Encrypt the private test IPA before uploading it
+        if: success() && inputs.verification == 'full'
+        env:
+          HUEVIA_CI_PUBLIC_KEY: LS0tLS1CRUdJTiBQVUJMSUMgS0VZLS0tLS0KTUlJQklqQU5CZ2txaGtpRzl3MEJBUUVGQUFPQ0FROEFNSUlCQ2dLQ0FRRUExWDBiVDRDOSsrOW5ueWI4ckp3bgplMFNOeHRtZjloTnBPLy8veDU3bGh2SnhtMGFwWUxNejBWdlNPbG42VnpLRHEwaHlNS2ZTZHloWXdMb0trS1VYCmJIRndXMUNmbmY3RG9WclJmdjVxcVRSZ1BzeDI4MkhLekdlRkV6S1dvejk2Yk4wdEpYc3dsV2pEYi93cUN3dDMKNnU0WktXVDlrUEIyNFJUQU9hT0Q2UnNuZFVkWFUzODZLL0tUcHVlQy9EQTV3L0NPRlZFMzgvZ0NHSHB2VzA5NAp2MzNSTHIydm9MaTBhUnZnQUN4MUlTeDh0Umg0NGNKK00xY1dhZzR1eE5Sem12TUx5eVVsVDJyMnRSQ0szdWQwClVncW1CN3VBQXc3czRoeFB0V3M2U1pqMVV2QlNmbDdBYjNxaU5LUDVXSXZxZWVoNmpjdGRmOXlsTTFzV0VWS1oKbFFJREFRQUIKLS0tLS1FTkQgUFVCTElDIEtFWS0tLS0tCg==
+        run: |
+          node <<'JS'
+          const { createCipheriv, publicEncrypt, randomBytes, constants } = require('node:crypto');
+          const { readFileSync, readdirSync, writeFileSync } = require('node:fs');
+          const work = 'cross-platform/.build/mobile-apple/';
+          const matches = readdirSync(work).filter(name => name.endsWith('-unsigned.ipa'));
+          if (matches.length !== 1) throw Error('Expected exactly one verified IPA');
+          const key = randomBytes(32);
+          const iv = randomBytes(12);
+          const cipher = createCipheriv('aes-256-gcm', key, iv);
+          const ciphertext = Buffer.concat([cipher.update(readFileSync(work + matches[0])), cipher.final()]);
+          const wrapped = publicEncrypt({
+            key: Buffer.from(process.env.HUEVIA_CI_PUBLIC_KEY, 'base64'),
+            padding: constants.RSA_PKCS1_OAEP_PADDING,
+            oaepHash: 'sha256',
+          }, key);
+          writeFileSync(work + 'Huevia-iOS-270-test.enc',
+            Buffer.concat([Buffer.from('HUEVIA1'), wrapped, iv, cipher.getAuthTag(), ciphertext]));
+          JS
+      - name: Save the encrypted test IPA and verification
+        if: success() && inputs.verification == 'full'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: huevia-cross-platform-ios-development
+          name: huevia-ios-270-test-encrypted
           path: |
-            cross-platform/.build/mobile-apple/
-            cross-platform/.build/core-ios/parity.json
-            cross-platform/.build/core-ios/translation.log
-            cross-platform/.build/core-ios/avatar*.log
-          retention-days: 7
+            cross-platform/.build/mobile-apple/Huevia-iOS-270-test.enc
+            cross-platform/.build/mobile-apple/ipa-verification.json
+          if-no-files-found: error
+          retention-days: 3
   portrait-pixels:
     if: inputs.verification == 'portrait-pixels'
     runs-on: ${{ inputs.apple_runner || 'macos-26' }}
