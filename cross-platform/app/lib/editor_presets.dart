@@ -15,6 +15,9 @@ class EditorPresets extends ChangeNotifier {
   final Photo photo;
   final String owner;
   List<Preset> online = [];
+  List<Preset> popular = [];
+  bool loadingPopular = false, popularFeatured = false;
+  String? popularError;
   bool loading = false, alive = true;
   String? error;
   String notice = '';
@@ -61,6 +64,24 @@ class EditorPresets extends ChangeNotifier {
     }
   }
 
+  Future<void> loadPopular({bool refresh = false}) async {
+    if (loadingPopular || !valid) return;
+    loadingPopular = true;
+    popularError = null;
+    notifyListeners();
+    try {
+      final value = await state.loadPopularPresets(refresh: refresh);
+      check();
+      popular = value.items;
+      popularFeatured = value.featured;
+    } catch (_) {
+      if (valid) popularError = '热门预设暂不可用，轻点重试。';
+    } finally {
+      loadingPopular = false;
+      if (valid) notifyListeners();
+    }
+  }
+
   Future<String> prepare(Preset preset) async {
     check();
     final id = identity(preset);
@@ -90,6 +111,7 @@ class EditorPresets extends ChangeNotifier {
     final frozen = object(jsonDecode(jsonEncode(recipe)));
     frozen['presetId'] = preset == null ? '' : identity(preset);
     frozen['presetName'] = preset?.name ?? '无滤镜';
+    frozen.remove('presetCameraName');
     frozen['strength'] = preset == null ? 0 : 100;
     final key = jsonEncode(frozen);
     return _images.putIfAbsent(key, () {

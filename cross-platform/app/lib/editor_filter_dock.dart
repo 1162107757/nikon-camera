@@ -37,16 +37,24 @@ extension _LegacyFilterWorkspace on _EditorPageState {
     }
   }
 
-  List<Preset> get _sourceFilters =>
-      onlineFilters ? filters.online : widget.state.presets;
+  bool get _popularFilters => onlineFilters && filterCategory == '__popular__';
+
+  List<Preset> get _sourceFilters => !onlineFilters
+      ? widget.state.presets
+      : _popularFilters
+      ? filters.popular
+      : filters.online;
 
   String _filterCategoryLabel(Preset preset) =>
       preset.category.isEmpty ? '未分类' : preset.category;
 
   List<String> get _filterCategories {
-    final present = _sourceFilters.map(_filterCategoryLabel).toSet();
+    final present = (onlineFilters ? filters.online : widget.state.presets)
+        .map(_filterCategoryLabel)
+        .toSet();
     return [
       '',
+      if (onlineFilters) '__popular__',
       for (final name in ['人像', '风景', '胶片', '黑白', '日常', '夜景'])
         if (present.remove(name)) name,
       ...present.where((name) => name.isNotEmpty && name != '未分类'),
@@ -70,10 +78,27 @@ extension _LegacyFilterWorkspace on _EditorPageState {
       }
     });
     panelRevision.value++;
+    if (_popularFilters) unawaited(filters.loadPopular());
   }
+
+  bool get _loadingFilterSource =>
+      _popularFilters ? filters.loadingPopular : filters.loading;
+
+  Future<void> _refreshFilterSource() =>
+      _popularFilters ? filters.loadPopular(refresh: true) : filters.load();
 
   String get _filterStatus => preparingFilter
       ? '准备'
+      : _popularFilters
+      ? filters.loadingPopular
+            ? '加载'
+            : filters.popularError != null
+            ? '重试'
+            : filters.popularFeatured
+            ? '精选'
+            : filters.popular.isEmpty
+            ? '暂无'
+            : ''
       : onlineFilters && filters.loading
       ? '加载'
       : onlineFilters && filters.error != null
@@ -86,6 +111,11 @@ extension _LegacyFilterWorkspace on _EditorPageState {
 
   String get _filterStatusDetail => preparingFilter
       ? '正在准备滤镜'
+      : _popularFilters
+      ? filters.loadingPopular
+            ? '正在加载热门预设'
+            : filters.popularError ??
+                  (filters.popularFeatured ? '编辑精选' : '暂无热门预设，轻点刷新')
       : filters.loading
       ? '正在加载在线滤镜'
       : filters.error != null
@@ -185,6 +215,7 @@ class _LegacyFilterDockState extends State<_LegacyFilterDock> {
         .where(
           (preset) =>
               category.isEmpty ||
+              editor._popularFilters ||
               editor._filterCategoryLabel(preset) == category,
         )
         .toList();
@@ -200,6 +231,7 @@ class _LegacyFilterDockState extends State<_LegacyFilterDock> {
     final base = editor.recipe.clone().data
       ..['presetId'] = ''
       ..['presetName'] = ''
+      ..remove('presetCameraName')
       ..['strength'] = 0;
     final canAdjust = editor.toolsEnabled && (selected as String).isNotEmpty;
     return Column(
@@ -595,7 +627,11 @@ class _LegacyFilterCategories extends StatelessWidget {
                         Padding(
                           padding: const EdgeInsets.symmetric(horizontal: 7),
                           child: Text(
-                            category.isEmpty ? '全部' : category,
+                            category.isEmpty
+                                ? '全部'
+                                : category == '__popular__'
+                                ? '热门'
+                                : category,
                             style: TextStyle(
                               fontSize: 11.5,
                               height: 1,
@@ -636,8 +672,8 @@ class _LegacyFilterStatus extends StatelessWidget {
     message: editor._filterStatusDetail,
     child: InkWell(
       key: const ValueKey('filter-catalog-status'),
-      onTap: editor.toolsEnabled && !editor.filters.loading
-          ? editor.filters.load
+      onTap: editor.toolsEnabled && !editor._loadingFilterSource
+          ? editor._refreshFilterSource
           : null,
       child: SizedBox(
         width: 42,
@@ -673,11 +709,18 @@ class _LegacyFilterCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final id = preset == null ? '' : editor.filters.identity(preset!);
     final selected = editor.recipe.data['presetId'] == id;
-    final captionHeight = large
-        ? 26.0
-        : (compact
-              ? 20.0
-              : 21 * MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 2.0));
+    final includeName =
+        preset != null && editor.widget.state.showPresetCameraNames;
+    final captionHeight =
+        (large
+            ? 26.0
+            : (compact
+                  ? 20.0
+                  : 21 *
+                        MediaQuery.textScalerOf(context)
+                            .scale(1)
+                            .clamp(1.0, 2.0))) +
+        (includeName ? MediaQuery.textScalerOf(context).scale(12) + 3 : 0);
     return Semantics(
       button: true,
       selected: selected,
@@ -756,10 +799,15 @@ class _LegacyFilterCard extends StatelessWidget {
                 width: double.infinity,
                 alignment: Alignment.center,
                 padding: const EdgeInsets.symmetric(horizontal: 2),
-                child: Text(
-                  preset?.name ?? '原图',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                child: PresetDisplayName(
+                  state: editor.widget.state,
+                  preset: preset,
+                  title: preset?.name ?? '原图',
+                  textAlign: TextAlign.center,
+                  cameraStyle: TextStyle(
+                    fontSize: 11,
+                    color: large ? Colors.white70 : const Color(0xff4f5653),
+                  ),
                   style: TextStyle(
                     fontSize: large ? 12 : 10.5,
                     color: large ? _editorWhite : const Color(0xff1f2b29),
@@ -883,6 +931,7 @@ class _LegacyFilterPickerState extends State<_LegacyFilterPicker> {
       target.change(() {
         target.recipe.data['presetId'] = id;
         target.recipe.data['presetName'] = preset?.name ?? '无滤镜';
+        target.recipe.data.remove('presetCameraName');
         target.recipe.data['strength'] = preset == null ? 0 : 100;
       });
     } catch (error) {
@@ -922,17 +971,20 @@ class _LegacyFilterPickerState extends State<_LegacyFilterPicker> {
         .where(
           (preset) =>
               (category.isEmpty ||
+                  editor._popularFilters ||
                   editor._filterCategoryLabel(preset) == category) &&
               (query.isEmpty ||
                   '${preset.name} ${editor._filterCategoryLabel(preset)}'
                       .toLowerCase()
-                      .contains(query)),
+                      .contains(query) ||
+                  preset.cameraName.toLowerCase().contains(query)),
         )
         .toList();
     final originals = query.isEmpty ? 1 : 0;
     final base = editor.recipe.clone().data
       ..['presetId'] = ''
       ..['presetName'] = ''
+      ..remove('presetCameraName')
       ..['strength'] = 0;
     final enabled = current && editor.toolsEnabled && pendingId == null;
     final status =
@@ -960,7 +1012,7 @@ class _LegacyFilterPickerState extends State<_LegacyFilterPicker> {
       readOnly: !enabled,
       style: const TextStyle(fontSize: 13, color: _editorWhite),
       decoration: InputDecoration(
-        hintText: '搜索名称或分类',
+        hintText: editor.onlineFilters ? '搜索名称、原名或分类' : '搜索名称或分类',
         hintStyle: const TextStyle(color: _editorMuted),
         filled: true,
         fillColor: const Color(0x50121c17),
@@ -1085,8 +1137,9 @@ class _LegacyFilterPickerState extends State<_LegacyFilterPicker> {
                                 child: status.isNotEmpty
                                     ? InkWell(
                                         onTap:
-                                            enabled && !editor.filters.loading
-                                            ? editor.filters.load
+                                            enabled &&
+                                                !editor._loadingFilterSource
+                                            ? editor._refreshFilterSource
                                             : null,
                                         child: Padding(
                                           padding: const EdgeInsets.symmetric(

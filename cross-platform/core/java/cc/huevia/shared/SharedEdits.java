@@ -27,6 +27,18 @@ public final class SharedEdits {
         identities.put(path,new Identity(file,sha));while(identities.size()>64)identities.remove(identities.keySet().iterator().next());return sha;
     }
     public PhotoEditStore.Draft load(File source,String owner)throws IOException{return new PhotoEditStore(root,owner).read(sourceIdentity(source,false));}
+    /** No image decoding. Unedited content-addressed originals need no full-file hash. */
+    public Map<String,Object> albumStatus(File source,String owner)throws IOException{
+        PhotoEditStore store=new PhotoEditStore(root,owner);String hint=source.getName();
+        int dot=hint.indexOf('.');hint=dot<0?hint:hint.substring(0,dot);
+        if(hint.matches("[a-f0-9]{64}")&&store.read(hint)==null)
+            return SharedRuntime.map("path",source.getPath(),"sourceSha",hint,"edited",false);
+        String sha=sourceIdentity(source,false);PhotoEditStore.Draft draft=store.read(sha);
+        boolean edited=draft!=null&&((!draft.presetSha.isEmpty()&&draft.strength>0)
+                ||!draft.adjustments.isNeutral()||!draft.geometry.isNeutral()
+                ||!draft.border.isNone()||!draft.localEdits.isNeutral());
+        return SharedRuntime.map("path",source.getPath(),"sourceSha",sha,"edited",edited);
+    }
     private PhotoEditStore history(String sourceSha,String owner)throws IOException{return new PhotoEditStore(new File(root,"photo-preset-history/"+sourceSha),owner);}
     /** The Flutter undo stack holds identities; retain their original bytes on the native side. */
     public void retainPreset(String owner,PhotoEditStore.Draft draft)throws IOException{
@@ -59,7 +71,7 @@ public final class SharedEdits {
             }else{
                 if(!visible.test(recipe.presetId))throw new IOException("此预设不属于当前账号。");
                 bytes=library.readPreset(recipe.presetId);PresetRecord record=library.findBySha256(recipe.presetId);
-                if(record==null)throw new IOException("预设已移除，请重新选择滤镜。");name=record.displayName;
+                if(record==null)throw new IOException("预设已移除，请重新选择滤镜。");name=library.displayName(record);
             }
         }
         PhotoEditStore.Draft next=new PhotoEditStore.Draft(sha,bytes,name,recipe.strength,recipe.adjustments,recipe.geometry,recipe.border,recipe.local,false);
@@ -73,11 +85,16 @@ public final class SharedEdits {
     public void markExported(String owner,PhotoEditStore.Draft frozen)throws IOException{new PhotoEditStore(root,owner).markExported(frozen);}
     public static Map<String,Object> recipe(PhotoEditStore.Draft d)throws IOException{
         Map<String,Object> value=SharedRuntime.map("schema",1,"presetId",d.presetSha,"presetName",d.name,"strength",d.strength,"values",ints(d.adjustments.values()),"hsl",ints(d.adjustments.hsl.values()));
+        if(!d.presetSha.isEmpty()){
+            try{value.put("presetCameraName",PresetFile.validate(d.presetBytes()).registrationName);}
+            catch(IOException unavailable){/* Optional metadata cannot prevent opening an existing draft. */}
+        }
         List<Object> curves=new ArrayList<>();for(int channel=0;channel<4;channel++)curves.add(ints(d.adjustments.curves.points(channel)));value.put("curves",curves);
         PhotoColorPalette palette=d.adjustments.palette;value.put("palette",SharedRuntime.map("color",palette.color,"tone",palette.tone,"amount",palette.amount));
         PhotoGeometry g=d.geometry;value.put("geometry",SharedRuntime.map("turns",g.turns,"angle",g.angle,"left",g.left,"top",g.top,"right",g.right,"bottom",g.bottom,"horizontalPerspective",g.horizontalPerspective,"verticalPerspective",g.verticalPerspective,"mirrored",g.mirrored));
         PhotoBorder b=d.border;List<String> fields=new ArrayList<>();for(int i=0;i<5;i++)fields.add(b.field(i));
         value.put("border",SharedRuntime.map("template",b.template,"automatic",b.automatic,"brand",b.brand,"model",b.model,"fields",fields,"visible",b.visible,"logo",b.logo,"margin",b.margin,"corner",b.corner,"shadow",b.shadow,"blur",b.blur));
+        if(b.showLens||!b.lens.isEmpty()){Map<String,Object> border=SharedRuntime.object(value.get("border"));border.put("showLens",b.showLens);border.put("lens",b.lens);value.put("border",border);}
         if(d.adjustments.cleanup.hasStoredState()){
             ByteArrayOutputStream bytes=new ByteArrayOutputStream();d.adjustments.cleanup.write(new DataOutputStream(bytes));value.put("cleanupData",Base64.getEncoder().encodeToString(bytes.toByteArray()));
             value.put("cleanup",SharedRuntime.map("amount",d.adjustments.cleanup.amount,"haze",d.adjustments.cleanup.haze,"noise",d.adjustments.cleanup.noise));

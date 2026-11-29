@@ -58,6 +58,19 @@ class TestCore extends HueviaCore {
           'message': '',
           'categories': [],
         };
+      case 'community.get':
+        return {
+          'featured': false,
+          'items': [
+            {
+              'id': 'popular-a',
+              'name': '榜首样片',
+              'cameraName': 'Lake Film',
+              'category': '风景',
+            },
+            {'id': 'popular-b', 'name': '榜单人像', 'category': '人像'},
+          ],
+        };
       default:
         throw AppFailure('Unexpected request $operation');
     }
@@ -208,4 +221,39 @@ void main() {
     expect(search.$2['query'], '远处');
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'Online home can sort by popularity and search its camera names',
+    (tester) async {
+      final core = TestCore();
+      final state = AppState(core);
+      addTearDown(state.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: hueviaTheme(Brightness.light),
+          home: LibraryPage(state: state),
+        ),
+      );
+      await tester.tap(find.text('在线预设'));
+      await tester.pumpAndSettle();
+      expect(find.text('第一页预设'), findsOneWidget);
+      await tester.tap(find.text('热门'));
+      await tester.pumpAndSettle();
+      expect(find.text('榜首样片'), findsOneWidget);
+      expect(find.text('榜单人像'), findsOneWidget);
+      expect(find.text('近 7 天'), findsOneWidget);
+      await tester.tap(find.byTooltip('搜索预设'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'lake');
+      await tester.pump(const Duration(milliseconds: 250));
+      await tester.pumpAndSettle();
+      expect(find.text('榜首样片'), findsOneWidget);
+      expect(find.text('榜单人像'), findsNothing);
+      expect(
+        core.calls.where((call) => call.$1 == 'community.get'),
+        hasLength(1),
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

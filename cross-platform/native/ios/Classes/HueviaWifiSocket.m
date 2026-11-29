@@ -1,4 +1,5 @@
 #import "HueviaWifiSocket.h"
+#import "HueviaCameraDiscovery.h"
 #import <Network/Network.h>
 #import "java/io/InputStream.h"
 #import "java/io/OutputStream.h"
@@ -44,8 +45,27 @@ static void socketFailure(nw_error_t error) {
 @implementation HueviaSocketConnectionState
 @end
 
+@interface HueviaHotspotSocketConnector : NSObject <CcHueviaAlbumPtpIpClient_SocketConnector>
+@property(nonatomic,strong) id<JavaUtilFunctionBooleanSupplier> cancellation;
+@property(nonatomic,strong) id<JavaUtilFunctionDoubleConsumer> progress;
+@property(nonatomic,copy) NSString *host;
+@property(nonatomic) int32_t port;
+@end
+@implementation HueviaHotspotSocketConnector
+- (JavaNetSocket *)connectWithNSString:(NSString *)host withInt:(int32_t)port withInt:(int32_t)timeout {
+  if(![self.host isEqualToString:host]||self.port!=port)@throw [[JavaIoIOException alloc] initWithNSString:@"相机连接目标已改变。"];
+  return [[HueviaWifiSocket alloc] initWithHost:host port:port timeout:timeout wifiOnly:NO cancellation:self.cancellation progress:self.progress];
+}
+@end
+
 @implementation HueviaSockets
 - (id<CcHueviaAlbumPtpIpClient_SocketConnector>)createWithNSString:(NSString *)host withInt:(int32_t)port withBoolean:(bool)fuji { return self; }
+- (id<CcHueviaAlbumPtpIpClient_SocketConnector>)createHotspotWithNSString:(NSString *)host withInt:(int32_t)port {
+  if(!HueviaHotspotSource(host))@throw [[JavaIoIOException alloc] initWithNSString:@"找不到通往相机的手机热点通道，请确认相机已加入手机热点，并填写相机自身的地址。"];
+  HueviaHotspotSocketConnector *connector=[HueviaHotspotSocketConnector new];
+  connector.host=host;connector.port=port;connector.cancellation=self.cancellation;connector.progress=self.progress;
+  return connector;
+}
 - (JavaNetSocket *)connectWithNSString:(NSString *)host withInt:(int32_t)port withInt:(int32_t)timeout {
   return [[HueviaWifiSocket alloc] initWithHost:host port:port timeout:timeout wifiOnly:YES cancellation:self.cancellation progress:self.progress];
 }
@@ -62,6 +82,13 @@ static void socketFailure(nw_error_t error) {
   _waiters=[NSMutableArray array];
   nw_parameters_t parameters=nw_parameters_create_secure_tcp(NW_PARAMETERS_DISABLE_PROTOCOL,NW_PARAMETERS_DEFAULT_CONFIGURATION);
   if(wifiOnly){nw_parameters_set_required_interface_type(parameters,nw_interface_type_wifi);nw_parameters_set_prohibit_expensive(parameters,true);}
+  else {
+    NSString *source=HueviaHotspotSource(host);
+    if(!source)@throw [[JavaIoIOException alloc] initWithNSString:@"相机热点通道不可用，请检查相机是否仍加入手机热点。"];
+    // Bind only these camera sockets to the downstream local endpoint. Normal
+    // Internet requests and the incumbent Wi-Fi-client constraints are intact.
+    nw_parameters_set_local_endpoint(parameters,nw_endpoint_create_host(source.UTF8String,"0"));
+  }
   nw_protocol_stack_t stack=nw_parameters_copy_default_protocol_stack(parameters);
   nw_protocol_options_t tcp=nw_protocol_stack_copy_transport_protocol(stack);
   nw_tcp_options_set_no_delay(tcp,true);

@@ -68,7 +68,11 @@
     PHPickerViewController *picker=[[PHPickerViewController alloc] initWithConfiguration:configuration];picker.delegate=self;_photoPicker=picker;
     [presenter presentViewController:picker animated:YES completion:nil];return;
   }
-  UIDocumentPickerViewController *picker=[[UIDocumentPickerViewController alloc] initForOpeningContentTypes:@[UTTypeData] asCopy:NO];
+  // Some file providers expose Nikon presets as generic items until downloaded.
+  // Let the shared importer validate local presets by filename and contents.
+  UTType *contentType = preset && kind.length == 0 ? UTTypeItem : UTTypeData;
+  UIDocumentPickerViewController *picker = [[UIDocumentPickerViewController alloc]
+    initForOpeningContentTypes:@[contentType] asCopy:NO];
   picker.delegate=self;picker.allowsMultipleSelection=NO;picker.shouldShowFileExtensions=YES;
   _activePicker=picker;
   [presenter presentViewController:picker animated:YES completion:nil];
