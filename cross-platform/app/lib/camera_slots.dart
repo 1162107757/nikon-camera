@@ -39,6 +39,7 @@ class _CameraSlotsPageState extends State<CameraSlotsPage> {
   String? sourcePath, sourceName;
   int? sourceTarget;
   Json parameters = {}, resultRecord = {};
+  bool presetUseReported = false;
   bool resultVisible = false;
   bool restartAfterDeletion = false;
   String resultKind = 'write',
@@ -179,6 +180,28 @@ class _CameraSlotsPageState extends State<CameraSlotsPage> {
                   resultRecord['phase'] == 'verifiedByReadback'))) &&
       selectedSlot?['empty'] == true;
 
+  bool get verifiedWriteResult =>
+      resultError.isEmpty &&
+      (resultRecord['presetVerified'] == true ||
+          (resultRecord['pending'] != true &&
+              resultRecord['presetVerified'] != false &&
+              (resultRecord['phase'] == 'verified' ||
+                  resultRecord['phase'] == 'verifiedByReadback')));
+
+  void reportVerifiedPresetUse() {
+    final preset = widget.initialPreset;
+    if (!presetUseReported &&
+        resultKind == 'write' &&
+        verifiedWriteResult &&
+        preset != null) {
+      presetUseReported = true;
+      widget.state.reportPresetActivity(
+        preset.data['sha256'] ?? preset.id,
+        'use',
+      );
+    }
+  }
+
   Future<void> reopenDeletedSlots() => run(() async {
     final expected = session;
     final status = await core.call('camera.status');
@@ -229,6 +252,8 @@ class _CameraSlotsPageState extends State<CameraSlotsPage> {
     });
     if (current && resultVisible && verifiedDeletion) {
       await continueAfterDeletion();
+    } else if (current && resultVisible) {
+      reportVerifiedPresetUse();
     }
   }
 
@@ -354,6 +379,7 @@ class _CameraSlotsPageState extends State<CameraSlotsPage> {
     if (!current || confirmed != true) return;
     resultRecord = {};
     resultKind = kind;
+    presetUseReported = false;
     resultName = confirmation['name'] as String? ?? presetName;
     resultTarget =
         confirmation['targetLabel'] as String? ?? 'C${selectedTarget - 200}';
@@ -380,6 +406,7 @@ class _CameraSlotsPageState extends State<CameraSlotsPage> {
         resultVisible = true;
         resultError = error ?? '';
       });
+      reportVerifiedPresetUse();
     }
   }
 
@@ -1016,12 +1043,7 @@ class _CameraSlotsPageState extends State<CameraSlotsPage> {
   Widget resultPage(BuildContext context) {
     final p = HuePalette.of(context);
     final phase = resultRecord['phase'];
-    final verified =
-        resultError.isEmpty &&
-        (resultRecord['presetVerified'] == true ||
-            (resultRecord['pending'] != true &&
-                resultRecord['presetVerified'] != false &&
-                (phase == 'verified' || phase == 'verifiedByReadback')));
+    final verified = verifiedWriteResult;
     final unknown =
         resultError.isNotEmpty ||
         (!verified && resultRecord['pending'] == true);

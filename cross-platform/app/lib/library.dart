@@ -42,6 +42,7 @@ class _LibraryPageState extends State<LibraryPage> {
   Timer? searchDelay;
   String notice = '';
   bool searching = false;
+  bool showPopular = false, popularFeatured = false;
   String format = '', download = 'all';
   final filters = <int, ({String category, String format, String download})>{};
 
@@ -246,6 +247,23 @@ class _LibraryPageState extends State<LibraryPage> {
     super.dispose();
   }
 
+  void selectOnlineOrder(bool popular) {
+    if (showPopular == popular) return;
+    searchDelay?.cancel();
+    generation++;
+    pendingLoad = null;
+    setState(() {
+      showPopular = popular;
+      popularFeatured = false;
+      online = [];
+      onlineTotal = 0;
+      hasMore = failedNext = false;
+      error = null;
+      notice = '';
+    });
+    unawaited(load());
+  }
+
   void searchChanged(String value) {
     searchDelay?.cancel();
     generation++;
@@ -294,22 +312,34 @@ class _LibraryPageState extends State<LibraryPage> {
           format.isNotEmpty ||
           download != 'all' ||
           category == '未分类';
-      final value = await widget.state.core.call(
-        searching ? 'online.search' : 'online.page',
-        searching
-            ? {'query': query, 'category': category, 'refresh': refresh}
-            : {
-                'page': next ? page + 1 : 1,
-                'pageSize': 24,
-                'category': category,
-                'fileFormat': format,
-              },
-      );
+      final ranking = showPopular
+          ? await widget.state.loadPopularPresets(refresh: refresh)
+          : null;
+      final value = ranking != null
+          ? {
+              'items': ranking.items.map((preset) => preset.data).toList(),
+              'categories': {
+                ...categories,
+                for (final preset in ranking.items) preset.category,
+              }.toList(),
+            }
+          : await widget.state.core.call(
+              searching ? 'online.search' : 'online.page',
+              searching
+                  ? {'query': query, 'category': category, 'refresh': refresh}
+                  : {
+                      'page': next ? page + 1 : 1,
+                      'pageSize': 24,
+                      'category': category,
+                      'fileFormat': format,
+                    },
+            );
       if (!accepted()) return;
       final rows = (value['items'] as List)
           .map((row) => Preset(object(row), online: true))
           .toList();
       setState(() {
+        popularFeatured = ranking?.featured == true;
         final cached = value['fromCache'] == true;
         final unavailable = value['available'] == false;
         final diagnostic = value['message'] as String? ?? '';
@@ -484,10 +514,10 @@ class _LibraryPageState extends State<LibraryPage> {
         },
         onDownload: () async {
           try {
-            await widget.state.core.call('online.download', {
-              'preset': preset.data,
-              'owner': widget.state.session['user']?['id'] as String? ?? '',
-            });
+            await widget.state.downloadOnlinePreset(
+              preset,
+              widget.state.session['user']?['id'] as String? ?? '',
+            );
             await widget.state.refreshLibrary();
             if (page.mounted) Navigator.pop(page);
           } catch (failure) {
@@ -623,16 +653,16 @@ class _LibraryPageState extends State<LibraryPage> {
                   download == 'all' ||
                   (saved.contains(preset.data['sha256']) ==
                       (download == 'saved'))) &&
-              (tab == 1 ||
+              (tab == 1 && !showPopular ||
                   category.isEmpty ||
                   (category == '未分类'
                       ? preset.category.isEmpty
                       : preset.category == category)) &&
-              (tab == 1 ||
-                  query.isEmpty ||
-                  '${preset.name} ${preset.author} ${preset.category}'
+              (tab == 1 && !showPopular ||
+                  query.trim().isEmpty ||
+                  '${preset.name} ${preset.cameraName} ${preset.author} ${preset.category}'
                       .toLowerCase()
-                      .contains(query.toLowerCase())),
+                      .contains(query.trim().toLowerCase())),
         )
         .toList();
     final allCategories = {
@@ -678,8 +708,8 @@ class _LibraryPageState extends State<LibraryPage> {
             ? TextField(
                 autofocus: true,
                 onChanged: searchChanged,
-                decoration: const InputDecoration(
-                  hintText: '搜索预设',
+                decoration: InputDecoration(
+                  hintText: tab == 1 ? '搜索预设或原名' : '搜索预设',
                   isDense: true,
                 ),
               )
@@ -799,8 +829,45 @@ class _LibraryPageState extends State<LibraryPage> {
                           state: widget.state,
                         ),
                       ] else ...[
-                        Expanded(child: sectionTitle),
-                        sectionCount,
+                        Expanded(
+                          child: Row(
+                            children: [
+                              for (final option in [
+                                (false, '最新'),
+                                (true, '热门'),
+                              ])
+                                Semantics(
+                                  selected: showPopular == option.$1,
+                                  child: TextButton(
+                                    onPressed: () =>
+                                        selectOnlineOrder(option.$1),
+                                    style: TextButton.styleFrom(
+                                      foregroundColor: palette.ink,
+                                      minimumSize: const Size(48, 48),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                      ),
+                                    ),
+                                    child: Text(
+                                      option.$2,
+                                      style: TextStyle(
+                                        fontWeight: showPopular == option.$1
+                                            ? FontWeight.w700
+                                            : FontWeight.w400,
+                                        decoration: showPopular == option.$1
+                                            ? TextDecoration.underline
+                                            : null,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                        if (showPopular && online.isNotEmpty)
+                          Text(popularFeatured ? '编辑精选' : '近 7 天')
+                        else
+                          sectionCount,
                       ],
                       HueIconButton(
                         kind: HueIconKind.adjust,

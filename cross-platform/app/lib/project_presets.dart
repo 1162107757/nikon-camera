@@ -174,7 +174,8 @@ class _ProjectPresetsPageState extends State<ProjectPresetsPage> {
           value: presetId,
           child: PresetDisplayName(
             state: widget.state,
-            title: '${project?['presetName']} · 项目快照',
+            title: project?['presetName'] as String? ?? '默认预设',
+            titleSuffix: ' · 项目快照',
             presetId: presetId,
             projectId: model.selected,
           ),
@@ -522,8 +523,8 @@ class _ProjectTasksPage extends StatelessWidget {
               ),
               subtitle: PresetDisplayName(
                 state: model.state,
-                title:
-                    '${task['presetName']} · $label${status == 'error' ? '\n${task['error']}' : ''}',
+                title: task['presetName'] as String? ?? '',
+                titleSuffix: ' · $label${status == 'error' ? '\n${task['error']}' : ''}',
                 presetId: task['presetId'] as String? ?? '',
                 projectId: model.selected,
                 maxLines: null,

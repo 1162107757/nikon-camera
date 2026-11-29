@@ -311,6 +311,7 @@ class Preset {
   bool get pinned => !online && data['pinned'] == true;
   String get id => data['id'] as String;
   String get name => (data[online ? 'name' : 'displayName'] ?? '') as String;
+  String get cameraName => data['cameraName'] as String? ?? '';
   String get category => (data['category'] ?? '') as String;
   String get format => (data['fileFormat'] ?? 'NCP') as String;
   String get description => (data['description'] ?? '') as String;
@@ -318,6 +319,8 @@ class Preset {
   String get preview =>
       (data[online ? 'previewUrl' : 'previewUri'] ?? '') as String;
 }
+
+typedef PopularPresets = ({List<Preset> items, bool featured});
 
 class Photo {
   const Photo(this.path, this.name, this.info);
@@ -355,6 +358,86 @@ class Recipe {
 }
 
 class AppState extends ChangeNotifier {
+  PopularPresets? _popularPresets;
+  DateTime? _popularFetchedAt;
+  Future<PopularPresets>? _popularRequest;
+  void Function(String sha256, String kind)? presetActivityReporter;
+
+  Future<PopularPresets> loadPopularPresets({bool refresh = false}) {
+    final pending = _popularRequest;
+    if (pending != null) return pending;
+    final previous = _popularPresets;
+    final fetchedAt = _popularFetchedAt;
+    final now = DateTime.now();
+    if (!refresh &&
+        previous != null &&
+        fetchedAt != null &&
+        !now.isBefore(fetchedAt) &&
+        now.difference(fetchedAt) < const Duration(minutes: 5)) {
+      return Future.value(previous);
+    }
+    return _popularRequest = _fetchPopularPresets();
+  }
+
+  Future<PopularPresets> _fetchPopularPresets() async {
+    try {
+      final data = await core.call('community.get', {
+        'path': '/community/popular',
+      });
+      final raw = data['items'];
+      if (raw is! List || raw.length > 40 || data['featured'] is! bool) {
+        throw const AppFailure('热门预设资料无效，请重试。');
+      }
+      final rows = <Preset>[];
+      for (final value in raw) {
+        final row = object(value);
+        if (row['id'] is! String || row['name'] is! String) {
+          throw const AppFailure('热门预设资料无效，请重试。');
+        }
+        final author = row['author'];
+        rows.add(
+          Preset({
+            ...row,
+            if (author is Map && author['nickname'] is String)
+              'authorName': author['nickname'],
+          }, online: true),
+        );
+      }
+      final result = (
+        items: List<Preset>.unmodifiable(rows),
+        featured: data['featured'] == true,
+      );
+      _popularPresets = result;
+      _popularFetchedAt = DateTime.now();
+      return result;
+    } finally {
+      _popularRequest = null;
+    }
+  }
+
+  void reportPresetActivity(Object? sha256, String kind) {
+    if (sha256 is String && RegExp(r'^[a-f0-9]{64}$').hasMatch(sha256)) {
+      presetActivityReporter?.call(sha256, kind);
+    }
+  }
+
+  void reportPresetUse(Json recipe) {
+    final strength = recipe['strength'];
+    if (strength is num && strength > 0) {
+      reportPresetActivity(recipe['presetId'], 'use');
+    }
+  }
+
+  Future<void> downloadOnlinePreset(Preset preset, String owner) async {
+    final result = await core.call('online.download', {
+      'preset': preset.data,
+      'owner': owner,
+    });
+    if (result['added'] == true) {
+      reportPresetActivity(preset.data['sha256'], 'download');
+    }
+  }
+
   final cameraVisible = ValueNotifier<bool>(false);
   CameraLive? _cameraLive;
   CameraLive get cameraLive => _cameraLive ??= CameraLive(this);

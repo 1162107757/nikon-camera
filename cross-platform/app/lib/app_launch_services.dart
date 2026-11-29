@@ -64,6 +64,10 @@ class AppLaunchServices with WidgetsBindingObserver {
   static final endpoint = Uri.parse(
     'https://nikon-d8girdjsr252fd90e-1252602548.ap-shanghai.app.tcloudbase.com/preset-library/app/usage',
   );
+  static final presetUsageEndpoint = Uri.https(
+    'huevia.cc',
+    '/preset-library/app/preset-usage',
+  );
   static const android = MethodChannel('cc.huevia/updates');
   static const ios = MethodChannel('cc.huevia/distribution');
   final gate = LaunchUpdateGate();
@@ -83,11 +87,14 @@ class AppLaunchServices with WidgetsBindingObserver {
   Timer? heartbeat, retry, pendingPrompt, stateDebounce;
   Json? available;
   Uri? iosDownload;
+  final _pendingPresetActivity = <(String, String), DateTime>{};
+  bool _reportingPresets = false;
 
   bool get loggedIn =>
       state.session['user'] is Map && state.session['logoutPending'] != true;
 
   void attach() {
+    state.presetActivityReporter = recordPresetActivity;
     state.addListener(changed);
     WidgetsBinding.instance.addObserver(this);
     changed();
@@ -195,6 +202,7 @@ class AppLaunchServices with WidgetsBindingObserver {
   }
 
   Future<void> report() async {
+    unawaited(_flushPresetActivity());
     if (disposed || reporting || metadata.isEmpty || installationId.isEmpty) {
       return;
     }
@@ -232,6 +240,52 @@ class AppLaunchServices with WidgetsBindingObserver {
     } finally {
       reporting = false;
       if (!disposed && login != loggedIn) unawaited(report());
+    }
+  }
+
+  void recordPresetActivity(String presetSha256, String kind) {
+    if (disposed || (!Platform.isAndroid && !Platform.isIOS)) return;
+    final key = (presetSha256, kind);
+    // Keep the most recent action per preset and kind, including during retries.
+    _pendingPresetActivity.remove(key);
+    _pendingPresetActivity[key] = DateTime.now().toUtc();
+    if (_pendingPresetActivity.length > 64) {
+      _pendingPresetActivity.remove(_pendingPresetActivity.keys.first);
+    }
+    unawaited(_flushPresetActivity());
+  }
+
+  Future<void> _flushPresetActivity() async {
+    if (disposed ||
+        _reportingPresets ||
+        installationId.isEmpty ||
+        metadata.isEmpty ||
+        _pendingPresetActivity.isEmpty) {
+      return;
+    }
+    _reportingPresets = true;
+    try {
+      while (!disposed && _pendingPresetActivity.isNotEmpty) {
+        final entry = _pendingPresetActivity.entries.first;
+        await request(
+          presetUsageEndpoint,
+          body: {
+            'installationId': installationId,
+            'platform': Platform.isAndroid ? 'android' : 'ios',
+            'packageName': metadata['packageName'] ?? metadata['bundleId'],
+            'presetSha256': entry.key.$1,
+            'kind': entry.key.$2,
+            'occurredAt': entry.value.toIso8601String(),
+          },
+        );
+        if (_pendingPresetActivity[entry.key] == entry.value) {
+          _pendingPresetActivity.remove(entry.key);
+        }
+      }
+    } catch (_) {
+      // Retry on the next foreground heartbeat or confirmed action.
+    } finally {
+      _reportingPresets = false;
     }
   }
 
@@ -386,6 +440,9 @@ class AppLaunchServices with WidgetsBindingObserver {
 
   void dispose() {
     disposed = true;
+    if (state.presetActivityReporter == recordPresetActivity) {
+      state.presetActivityReporter = null;
+    }
     state.removeListener(changed);
     WidgetsBinding.instance.removeObserver(this);
     heartbeat?.cancel();

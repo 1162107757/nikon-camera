@@ -109,18 +109,6 @@ class _UpdatesPageState extends State<UpdatesPage> {
               '当前版本 ${updateVersionLabel(status['versionName'], status['versionCode'])}',
               style: Theme.of(context).textTheme.titleLarge,
             ),
-            const SizedBox(height: 16),
-            DropdownButtonFormField<String>(
-              initialValue: status['channel'] as String? ?? 'stable',
-              decoration: const InputDecoration(labelText: '更新通道'),
-              items: const [
-                DropdownMenuItem(value: 'stable', child: Text('正式版')),
-                DropdownMenuItem(value: 'beta', child: Text('测试版')),
-              ],
-              onChanged: busy || status['mandatory'] == true
-                  ? null
-                  : (value) => run('channel', {'channel': value}),
-            ),
             const SizedBox(height: 24),
             Text(status['status'] as String? ?? '正在检查新版本…'),
             if (busy)

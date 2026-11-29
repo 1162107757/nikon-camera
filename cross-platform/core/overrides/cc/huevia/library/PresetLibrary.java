@@ -19,6 +19,7 @@ public final class PresetLibrary {
     private static final Object DISK_LOCK = new Object();
     private final File root;
     private final Map<String, PresetRecord> records = new LinkedHashMap<>();
+    private final Map<String, String> cameraNames = new LinkedHashMap<>();
     private final List<String> diagnostics = new ArrayList<>();
 
     public static final class AddResult {
@@ -64,7 +65,7 @@ public final class PresetLibrary {
             name = safeFileName(name + PresetFile.extension(format));
         }
         if (format.isEmpty()) throw new IOException("请选择 NCP、NP2 或 NP3 文件。");
-        return add(bytes, name, "", "phone", "", "", "", format);
+        return add(bytes, name, importedTitle(name), "phone", "", "", "", format);
     }
 
     synchronized AddResult addDownloaded(OnlinePreset online, byte[] bytes) throws IOException {
@@ -95,9 +96,9 @@ public final class PresetLibrary {
         // cleared/custom category, rather than silently replacing it with publisher metadata.
         if (existing != null && !removedFile(hash).exists()) { readPreset(existing.id); return new AddResult(existing, false); }
         if (records.size() >= 5000) throw new IOException("本地预设数量超过本版上限。");
-        String name = displayName.isEmpty() ? (!PresetFile.NCP.equals(file.fileFormat)
+        String name = displayName.isEmpty()
                 ? (file.registrationName.isEmpty() ? fallbackName(originalName) : file.registrationName)
-                : registrationName(bytes, originalName)) : displayName;
+                : displayName;
         PresetRecord record = new PresetRecord(name, originalName, hash, source, preview, description,
                 file.version, bytes.length, System.currentTimeMillis(), PresetCategories.normalize(category), file.fileFormat);
         File data = dataFile(hash, file.fileFormat);
@@ -112,6 +113,7 @@ public final class PresetLibrary {
         // migration never clears this durable removal marker automatically.
         java.nio.file.Files.deleteIfExists(removedFile(hash).toPath());
         records.put(hash, record);
+        cameraNames.put(hash, file.registrationName);
         return new AddResult(record, true);
     }
 
@@ -127,7 +129,26 @@ public final class PresetLibrary {
         PresetFile file = PresetFile.validate(bytes);
         if (!file.fileFormat.equals(record.fileFormat) || !file.version.equals(record.ncpVersion))
             throw new IOException("本地预设的格式或版本与记录不符，请重新添加原文件。");
+        cameraNames.put(hash, file.registrationName);
         return bytes;
+    }
+
+    public synchronized Map<String, Object> displayMetadata(PresetRecord record) {
+        Map<String, Object> metadata = record.toMap();
+        String cameraName = cameraNames.getOrDefault(record.id, "");
+        metadata.put("displayName", displayName(record));
+        if (!cameraName.isEmpty()) metadata.put("cameraName", cameraName);
+        return metadata;
+    }
+
+    public synchronized String displayName(PresetRecord record) {
+        // Earlier phone imports used the registration name as their generated title.
+        // Recover the file title for display without rewriting synchronized metadata.
+        if ("phone".equals(record.source) && record.displayName.equals(cameraNames.get(record.id))) {
+            String title = importedTitle(record.originalFileName);
+            if (!title.isEmpty()) return title;
+        }
+        return record.displayName;
     }
 
     /** Camera conversion stays restricted to the researched legacy NCP 0100 format. */
@@ -200,6 +221,7 @@ public final class PresetLibrary {
             records.clear(); diagnostics.clear();
             try { load(); }
             catch (IOException failure) { records.clear(); records.putAll(previous); diagnostics.clear(); diagnostics.addAll(oldDiagnostics); throw failure; }
+            cameraNames.keySet().retainAll(records.keySet());
         }
     }
 
@@ -217,6 +239,7 @@ public final class PresetLibrary {
             Map<String, Object> marker = new LinkedHashMap<>(); marker.put("schemaVersion", 1); marker.put("record", record.toMap());
             LibraryFiles.atomicWrite(removedFile(hash), LibraryJson.stringify(marker).getBytes(StandardCharsets.UTF_8));
             records.remove(hash);
+            cameraNames.remove(hash);
             return new RemoveResult(record, cleanupRemovedFiles(record));
         }
     }
@@ -318,34 +341,15 @@ public final class PresetLibrary {
         for (int i = 0; i < name.length(); i++) if (name.charAt(i) < 0x20) throw new IOException("文件名含控制字符。");
         return name;
     }
-    private static String registrationName(byte[] bytes, String fileName) {
-        int offset = 4;
-        // NcpFile.validate already bounded these records; unknown records may precede record 1.
-        while (offset + 8 <= bytes.length) {
-            long id = uint32be(bytes, offset);
-            if (id == 0) break;
-            int length = (int) uint32be(bytes, offset + 4); offset += 8;
-            if (id == 1) {
-                int start = offset + 4, limit = start + 20, end = start;
-                while (end < limit && bytes[end] != 0 && bytes[end] >= 0x20 && bytes[end] <= 0x7e) end++;
-                if (end > start && (end == limit || bytes[end] == 0)) {
-                    String name = new String(bytes, start, end - start, StandardCharsets.US_ASCII).trim();
-                    if (!name.isEmpty()) return name;
-                }
-                break;
-            }
-            offset += length;
-        }
-        return fallbackName(fileName);
+    private static String importedTitle(String fileName) {
+        String name = fallbackName(fileName);
+        return "导入预设".equals(name) || "未命名预设".equals(name) ? "" : name;
     }
+
     private static String fallbackName(String fileName) {
         String lower = fileName.toLowerCase(Locale.ROOT);
         String fallback = lower.endsWith(".ncp") || lower.endsWith(".np2") || lower.endsWith(".np3")
                 ? fileName.substring(0, fileName.length() - 4).trim() : fileName.trim();
         return fallback.isEmpty() ? "未命名预设" : fallback;
-    }
-    private static long uint32be(byte[] b, int o) {
-        return ((long) (b[o] & 255) << 24) | ((long) (b[o + 1] & 255) << 16)
-                | ((long) (b[o + 2] & 255) << 8) | (b[o + 3] & 255);
     }
 }

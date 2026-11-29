@@ -136,6 +136,32 @@ void main() {
     },
   );
 
+  testWidgets('An indexed camera name is visible even when both names match', (
+    tester,
+  ) async {
+    final core = _Core();
+    final app = AppState(core);
+    addTearDown(app.dispose);
+    const preset = Preset({
+      'id': 'same',
+      'displayName': 'Host NCP',
+      'cameraName': 'Host NCP',
+    });
+    await tester.pumpWidget(
+      MaterialApp(home: PresetDisplayName(state: app, preset: preset)),
+    );
+    expect(find.text('Host NCP'), findsOneWidget);
+    expect(find.text('机内名称 Host NCP'), findsNothing);
+    await app.saveUiPreferences({'showPresetCameraNames': true});
+    await tester.pumpAndSettle();
+    expect(find.text('机内名称 Host NCP'), findsOneWidget);
+    expect(core.calls.where((call) => call.$1.endsWith('.cameraName')), isEmpty);
+    await app.saveUiPreferences({'showPresetCameraNames': false});
+    await tester.pumpAndSettle();
+    expect(find.text('Host NCP'), findsOneWidget);
+    expect(find.text('机内名称 Host NCP'), findsNothing);
+  });
+
   testWidgets('An unavailable embedded name does not show the file name', (
     tester,
   ) async {

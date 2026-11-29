@@ -20,6 +20,7 @@ class PresetDisplayName extends StatelessWidget {
     required this.state,
     this.preset,
     this.title,
+    this.titleSuffix = '',
     this.presetId = '',
     this.sourcePath = '',
     this.projectId = '',
@@ -34,6 +35,7 @@ class PresetDisplayName extends StatelessWidget {
   final AppState state;
   final Preset? preset;
   final String? title;
+  final String titleSuffix;
   final String presetId, sourcePath, projectId, cameraName;
   final TextStyle? style, cameraStyle;
   final int? maxLines;
@@ -42,21 +44,13 @@ class PresetDisplayName extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final name = title ?? preset?.name ?? '';
-    final primary = Text(
-      name,
-      style: style,
-      maxLines: maxLines,
-      overflow: maxLines == null ? null : TextOverflow.ellipsis,
-      textAlign: textAlign,
-    );
-    Widget names(String original) {
-      if (original.isEmpty || !copyCameraName && original == name) {
+    Widget names(String original, String title, Widget primary) {
+      if (original.isEmpty) {
         return primary;
       }
       final theme = Theme.of(context);
       final secondary = Text(
-        copyCameraName ? '机内名称 $original' : original,
+        copyCameraName || original == title ? '机内名称 $original' : original,
         style:
             cameraStyle ??
             TextStyle(
@@ -108,8 +102,33 @@ class PresetDisplayName extends StatelessWidget {
     return ListenableBuilder(
       listenable: state,
       builder: (context, _) {
+        final catalogPreset =
+            preset ??
+            (presetId.isEmpty
+                ? null
+                : state.presets
+                      .where((item) => item.id == presetId)
+                      .firstOrNull);
+        final indexedName = catalogPreset?.cameraName ?? '';
+        // A saved draft may still carry the old automatically generated title.
+        final displayTitle =
+            title == null || indexedName.isNotEmpty && title == indexedName
+            ? catalogPreset?.name ?? title ?? ''
+            : title!;
+        final primary = Text(
+          '$displayTitle$titleSuffix',
+          style: style,
+          maxLines: maxLines,
+          overflow: maxLines == null ? null : TextOverflow.ellipsis,
+          textAlign: textAlign,
+        );
         if (!state.showPresetCameraNames) return primary;
-        if (cameraName.isNotEmpty) return names(cameraName);
+        if (cameraName.isNotEmpty) {
+          return names(cameraName, displayTitle, primary);
+        }
+        if (indexedName.isNotEmpty) {
+          return names(indexedName, displayTitle, primary);
+        }
         if (preset == null && presetId.isEmpty && sourcePath.isEmpty) {
           return primary;
         }
@@ -122,7 +141,8 @@ class PresetDisplayName extends StatelessWidget {
         return FutureBuilder<String>(
           key: ValueKey(result),
           future: result,
-          builder: (context, snapshot) => names(snapshot.data ?? ''),
+          builder: (context, snapshot) =>
+              names(snapshot.data ?? '', displayTitle, primary),
         );
       },
     );

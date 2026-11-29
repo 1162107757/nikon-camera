@@ -951,7 +951,8 @@ class _EditorPageState extends State<EditorPage> {
               value: selected,
               child: PresetDisplayName(
                 state: widget.state,
-                title: '${recipe.data['presetName'] ?? '已保存滤镜'} · 草稿',
+                title: recipe.data['presetName'] as String? ?? '已保存滤镜',
+                titleSuffix: ' · 草稿',
                 presetId: selected,
                 cameraName: recipe.data['presetCameraName'] as String? ?? '',
               ),

@@ -548,6 +548,9 @@ class BatchExport extends ChangeNotifier {
           }
         }
       }
+      if (presetBatch && done && strength > 0) {
+        state.reportPresetActivity(preset, 'use');
+      }
     } on AppFailure {
       if (!stopped && !accountInvalid && _alive) rethrow;
     } finally {

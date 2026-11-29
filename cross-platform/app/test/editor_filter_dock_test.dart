@@ -40,6 +40,7 @@ class _FilterDockCore extends HueviaCore {
       'id': 'catalog-$index',
       'sha256': identity(index),
       'name': '在线滤镜${index.toString().padLeft(2, '0')}',
+      if (index == 0) 'cameraName': 'Negative Cyan01a',
       'category': index.isEven ? '风景' : '人像',
       'fileFormat': 'NCP',
     },
@@ -61,6 +62,11 @@ class _FilterDockCore extends HueviaCore {
         return catalogFails
             ? {'status': 'network_error', 'message': '离线'}
             : {'status': 'ok', 'items': catalog};
+      case 'community.get':
+        return {
+          'featured': false,
+          'items': [catalog[28], catalog[27]],
+        };
       case 'editor.prepare':
         final id = object(payload['preset'])['sha256'] as String;
         if (rejected.contains(id)) throw const AppFailure('准备失败');
@@ -285,6 +291,12 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('filter-source-online')));
       await _frames(tester);
       expect(find.byKey(const ValueKey('filter-category-风景')), findsOneWidget);
+      await tester.tap(
+        find.byKey(const ValueKey('filter-category-__popular__')),
+      );
+      await _frames(tester);
+      expect(find.text('在线滤镜28'), findsOneWidget);
+      expect(find.text('在线滤镜00'), findsNothing);
       expect(core.editFingerprint, before);
       expect(tester.takeException(), isNull);
     },
@@ -321,6 +333,16 @@ void main() {
         find.descendant(of: _picker(), matching: find.text('在线滤镜00')),
         findsNothing,
       );
+      await tester.enterText(
+        find.byKey(const ValueKey('filter-picker-search')),
+        'CYAN01',
+      );
+      await _frames(tester);
+      expect(
+        find.descendant(of: _picker(), matching: find.text('在线滤镜00')),
+        findsOneWidget,
+      );
+      expect(find.text('Negative Cyan01a'), findsNothing);
       await tester.tap(find.byKey(const ValueKey('filter-source-mine')).last);
       await _frames(tester);
       expect(

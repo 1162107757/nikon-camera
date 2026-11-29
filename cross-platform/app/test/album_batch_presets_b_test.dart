@@ -30,6 +30,20 @@ class _Core extends AlbumPresetPreviewTestCore {
     String? jobId,
   ]) async {
     if (operation == 'gallery.thumbnail') return {'path': importedPath};
+    if (operation == 'editor.catalog') return {'status': 'ok', 'items': []};
+    if (operation == 'community.get') {
+      return {
+        'featured': false,
+        'items': [
+          {
+            'id': 'ranked',
+            'sha256': 'a' * 64,
+            'name': '榜单样片',
+            'fileFormat': 'NCP',
+          },
+        ],
+      };
+    }
     if (operation == 'media.export') {
       exports.add(object(jsonDecode(jsonEncode(payload))));
       if (holdExport != null) {
@@ -145,7 +159,9 @@ void main() {
           files.add(file);
         }
         core.importedPath = files.first.path;
+        final activities = <(String, String)>[];
         final state = AppState(core)
+          ..uiPreferences = {'showPresetCameraNames': !phone}
           ..session = {
             'user': {'id': 'account-a'},
           }
@@ -161,9 +177,13 @@ void main() {
             Preset({
               'id': 'b' * 64,
               'displayName': '暖调胶片',
+              'cameraName': 'WARM FILM',
               'fileFormat': 'NCP',
             }),
           ];
+        state.presetActivityReporter = (hash, kind) {
+          activities.add((hash, kind));
+        };
         final rows = [
           for (var i = 0; i < 2; i++)
             <String, dynamic>{
@@ -198,6 +218,15 @@ void main() {
         await tester.tap(find.text('原相册'));
         await tester.pumpAndSettle();
         expect(find.text('批量套用预设'), findsOneWidget);
+        expect(find.text('WARM FILM'), phone ? findsNothing : findsOneWidget);
+        await tester.tap(find.text('在线预设'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('热门'));
+        await _until(tester, () => find.text('榜单样片').evaluate().isNotEmpty);
+        expect(find.text('近 7 天'), findsOneWidget);
+        expect(activities, isEmpty);
+        await tester.tap(find.text('我的预设'));
+        await tester.pumpAndSettle();
         await _until(
           tester,
           () => core.calls.any((c) => c.operation == 'media.reviewPreview'),
@@ -238,6 +267,7 @@ void main() {
         core.saveAllowed = false;
         await tester.tap(find.byKey(const Key('album-batch-preset-run')));
         await _until(tester, () => find.text('新建批量任务').evaluate().isNotEmpty);
+        expect(find.text('WARM FILM'), phone ? findsNothing : findsOneWidget);
         expect(core.exports, isEmpty);
         final reset = tester
             .widget<TextButton>(
@@ -275,6 +305,7 @@ void main() {
         );
         expect(core.exports, hasLength(2));
         expect(core.publications, hasLength(2));
+        expect(activities, [('b' * 64, 'use')]);
         expect(
           core.exports.every(
             (v) => object(v['recipe'])['presetId'] == 'b' * 64,

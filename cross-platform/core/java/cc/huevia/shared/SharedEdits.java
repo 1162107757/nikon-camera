@@ -71,7 +71,7 @@ public final class SharedEdits {
             }else{
                 if(!visible.test(recipe.presetId))throw new IOException("此预设不属于当前账号。");
                 bytes=library.readPreset(recipe.presetId);PresetRecord record=library.findBySha256(recipe.presetId);
-                if(record==null)throw new IOException("预设已移除，请重新选择滤镜。");name=record.displayName;
+                if(record==null)throw new IOException("预设已移除，请重新选择滤镜。");name=library.displayName(record);
             }
         }
         PhotoEditStore.Draft next=new PhotoEditStore.Draft(sha,bytes,name,recipe.strength,recipe.adjustments,recipe.geometry,recipe.border,recipe.local,false);

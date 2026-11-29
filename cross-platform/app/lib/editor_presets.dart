@@ -15,6 +15,9 @@ class EditorPresets extends ChangeNotifier {
   final Photo photo;
   final String owner;
   List<Preset> online = [];
+  List<Preset> popular = [];
+  bool loadingPopular = false, popularFeatured = false;
+  String? popularError;
   bool loading = false, alive = true;
   String? error;
   String notice = '';
@@ -57,6 +60,24 @@ class EditorPresets extends ChangeNotifier {
       if (valid) error = '$failure';
     } finally {
       loading = false;
+      if (valid) notifyListeners();
+    }
+  }
+
+  Future<void> loadPopular({bool refresh = false}) async {
+    if (loadingPopular || !valid) return;
+    loadingPopular = true;
+    popularError = null;
+    notifyListeners();
+    try {
+      final value = await state.loadPopularPresets(refresh: refresh);
+      check();
+      popular = value.items;
+      popularFeatured = value.featured;
+    } catch (_) {
+      if (valid) popularError = '热门预设暂不可用，轻点重试。';
+    } finally {
+      loadingPopular = false;
       if (valid) notifyListeners();
     }
   }

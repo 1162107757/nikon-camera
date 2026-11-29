@@ -229,7 +229,7 @@ public final class SharedRuntime {
             case "library.list":{
                 library.refresh();personal.restoreMetadata();List<Object> rows=new ArrayList<>();Map<String,String> links=discussionLinks.optionalSnapshot();
                 for(PresetRecord r:library.list())if(personal.visible(r.id)){
-                    Map<String,Object> value=r.toMap();if(links.containsKey(r.sha256))value.put("discussionId",links.get(r.sha256));rows.add(value);
+                    Map<String,Object> value=library.displayMetadata(r);if(links.containsKey(r.sha256))value.put("discussionId",links.get(r.sha256));rows.add(value);
                 }
                 List<String> diagnostics=new ArrayList<>(library.diagnostics());
                 try{new SharedPresetPins(root).order(SharedPersonal.currentOwner(accounts),rows);}
@@ -242,7 +242,7 @@ public final class SharedRuntime {
                 if(length<1||length>1024*1024)throw new IOException("预设文件大小无效。");
                 PresetLibrary.AddResult added=library.importFile(text(p,"name",240),Files.readAllBytes(file.toPath()));
                 personal.added(added.record);
-                result=map("record",added.record.toMap(),"added",added.added);break;
+                result=map("record",library.displayMetadata(added.record),"added",added.added);break;
             }
             case "library.pin":{
                 String owner=text(p,"owner",64);guardOwner(owner);String id=text(p,"id",64);requirePreset(id);
@@ -256,7 +256,7 @@ public final class SharedRuntime {
                 result=map("warnings",warnings);break;
             }
             case "library.category":{
-                guardOwner(text(p,"owner",64));String id=text(p,"id",64);requirePreset(id);PresetRecord changed=library.setCategory(id,text(p,"category",100));personal.added(changed);result=changed.toMap();break;
+                guardOwner(text(p,"owner",64));String id=text(p,"id",64);requirePreset(id);PresetRecord changed=library.setCategory(id,text(p,"category",100));personal.added(changed);result=library.displayMetadata(changed);break;
             }
             case "library.export":{
                 String id=text(p,"id",64);byte[] bytes=preset(id);PresetRecord record=library.findBySha256(id);
@@ -290,7 +290,7 @@ public final class SharedRuntime {
                 OnlinePreset selected=OnlinePreset.fromMap(object(p.get("preset")));
                 PresetLibrary.AddResult added=online.download(selected,null);
                 personal.added(added.record);
-                Map<String,Object> record=added.record.toMap();String warning="";
+                Map<String,Object> record=library.displayMetadata(added.record);String warning="";
                 try{CommunityRepository.id(selected.id);record.put("discussionId",selected.id);discussionLinks.remember(added.record.sha256,selected.id);}
                 catch(IOException associationFailure){warning="预设已下载，评论关联暂未保存，可在详情中重试。";}
                 result=map("record",record,"added",added.added,"discussionWarning",warning);break;
@@ -520,7 +520,7 @@ public final class SharedRuntime {
         if(value!=accounts.cachedSession())throw new AccountException("SESSION_CHANGED",0,"登录状态已变化，请重试。");
         storageWarning="";return session(value);
     }
-    private static Object onlineMap(OnlinePreset r){return map("id",r.id,"name",r.name,"description",r.description,"fileUrl",r.fileUrl,"sha256",r.sha256,"byteLength",r.byteLength,"previewUrl",r.previewUrl,"compatibleModels",r.compatibleModels,"category",r.category,"authorName",r.authorName,"source",r.source,"fileFormat",r.fileFormat);}
+    private static Object onlineMap(OnlinePreset r){return map("id",r.id,"name",r.name,"description",r.description,"fileUrl",r.fileUrl,"sha256",r.sha256,"byteLength",r.byteLength,"previewUrl",r.previewUrl,"compatibleModels",r.compatibleModels,"category",r.category,"authorName",r.authorName,"source",r.source,"fileFormat",r.fileFormat,"cameraName",r.cameraName);}
     private static String installationId(File root,String preferred)throws IOException{
         if(preferred!=null&&preferred.matches("(?i)[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}"))return preferred;
         File target=new File(root,"account-installation.txt");

@@ -57,7 +57,16 @@ public final class CoreBoundary {
             yes(capture.field(cc.huevia.ncp.PhotoBorder.NONE,4).equals("2026-11-10 08:09:10"));
             File source=root.resolve("source.jpg").toFile();Files.write(source.toPath(),new byte[]{10,20,30,40});
             PresetLibrary presets=new PresetLibrary(root.toFile());byte[] original=NcpCompatibilityFixtures.ncp();
-            String presetId=presets.importFile("frozen.ncp",original).record.sha256;
+            String presetId=presets.importFile("旧版色彩.ncp",original).record.sha256;
+            yes(presets.findBySha256(presetId).displayName.equals("旧版色彩"));
+            presets.updatePersonalMetadata(presetId,SharedRuntime.map("displayName","HOST NCP"));
+            presets.refresh();
+            Map<String,Object> restoredTitle=presets.displayMetadata(presets.findBySha256(presetId));
+            yes(restoredTitle.get("displayName").equals("旧版色彩"));
+            yes(restoredTitle.get("cameraName").equals("HOST NCP"));
+            yes(presets.findBySha256(presetId).displayName.equals("HOST NCP"));
+            presets.updatePersonalMetadata(presetId,SharedRuntime.map("displayName","我重命名的预设"));
+            yes(presets.displayName(presets.findBySha256(presetId)).equals("我重命名的预设"));
             SharedEdits edits=new SharedEdits(root.toFile(),presets);
             String edit=SharedJson.encode(SharedRuntime.map("presetId",presetId,"strength",75));
             PhotoEditStore.Draft frozen=edits.freeze(source,"alice",edit);

@@ -75,6 +75,9 @@ class _AlbumBatchPresetsState extends State<AlbumBatchPresets> {
   );
   Preset? selected;
   List<Preset> online = [];
+  PopularPresets? ranking;
+  bool showPopular = false;
+  int catalogRequest = 0;
   bool useOnline = false, loadingOnline = false, starting = false;
   String? catalogError, actionError;
   int photoIndex = 0;
@@ -118,15 +121,24 @@ class _AlbumBatchPresetsState extends State<AlbumBatchPresets> {
     );
   }
 
-  Future<void> loadOnline() async {
-    if (loadingOnline || batch.accountInvalid) return;
+  Future<void> loadOnline({bool refresh = false}) async {
+    if (batch.accountInvalid) return;
+    final request = ++catalogRequest;
+    final popular = showPopular;
+    bool accepted() =>
+        mounted && !batch.accountInvalid && catalogRequest == request;
     setState(() {
       loadingOnline = true;
       catalogError = null;
     });
     try {
+      if (popular) {
+        final value = await widget.state.loadPopularPresets(refresh: refresh);
+        if (accepted()) setState(() => ranking = value);
+        return;
+      }
       final value = await widget.state.core.call('editor.catalog');
-      if (!mounted || batch.accountInvalid) return;
+      if (!accepted()) return;
       if (!['ok', 'cached'].contains(value['status'])) {
         throw const AppFailure('在线预设暂不可用，请重试。');
       }
@@ -140,11 +152,11 @@ class _AlbumBatchPresetsState extends State<AlbumBatchPresets> {
       }
       setState(() => online = distinct.values.toList());
     } catch (_) {
-      if (mounted && !batch.accountInvalid) {
-        setState(() => catalogError = '在线预设加载失败，本地预设仍可使用。');
+      if (accepted()) {
+        setState(() => catalogError = popular ? '热门预设加载失败。' : '在线预设加载失败。');
       }
     } finally {
-      if (mounted) setState(() => loadingOnline = false);
+      if (accepted()) setState(() => loadingOnline = false);
     }
   }
 
@@ -264,7 +276,11 @@ class _AlbumBatchPresetsState extends State<AlbumBatchPresets> {
 
   Widget picker(BuildContext context) {
     final p = HuePalette.of(context);
-    final presets = useOnline ? online : widget.state.presets;
+    final presets = !useOnline
+        ? widget.state.presets
+        : showPopular
+        ? ranking?.items ?? const <Preset>[]
+        : online;
     final frame = preview.frame;
     return ListView(
       padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -331,9 +347,40 @@ class _AlbumBatchPresetsState extends State<AlbumBatchPresets> {
           selected: useOnline ? 1 : 0,
           onSelected: (index) {
             setState(() => useOnline = index == 1);
-            if (useOnline && online.isEmpty) unawaited(loadOnline());
+            if (useOnline && (showPopular ? ranking == null : online.isEmpty)) {
+              unawaited(loadOnline());
+            }
           },
         ),
+        if (useOnline)
+          Row(
+            children: [
+              Expanded(
+                child: Wrap(
+                  spacing: 8,
+                  children: [
+                    for (final option in [(false, '全部'), (true, '热门')])
+                      ChoiceChip(
+                        label: Text(option.$2),
+                        selected: showPopular == option.$1,
+                        showCheckmark: false,
+                        selectedColor: p.action,
+                        labelStyle: TextStyle(
+                          color: showPopular == option.$1 ? p.onAction : p.ink,
+                        ),
+                        onSelected: (selected) {
+                          if (!selected) return;
+                          setState(() => showPopular = option.$1);
+                          unawaited(loadOnline());
+                        },
+                      ),
+                  ],
+                ),
+              ),
+              if (showPopular && ranking != null)
+                Text(ranking!.featured ? '编辑精选' : '近 7 天'),
+            ],
+          ),
         const SizedBox(height: 10),
         if (useOnline && loadingOnline) const Text('正在加载在线预设…'),
         if (useOnline && catalogError != null)
@@ -345,14 +392,19 @@ class _AlbumBatchPresetsState extends State<AlbumBatchPresets> {
                   style: TextStyle(color: p.secondary),
                 ),
               ),
-              TextButton(onPressed: loadOnline, child: const Text('重试')),
+              TextButton(
+                onPressed: () => loadOnline(refresh: true),
+                child: const Text('重试'),
+              ),
             ],
           ),
         if (presets.isEmpty && !loadingOnline)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 20),
             child: Text(
-              useOnline ? '暂无可用在线预设' : '暂无本地预设，可切换到在线预设',
+              useOnline
+                  ? (showPopular ? '暂无热门预设' : '暂无可用在线预设')
+                  : '暂无本地预设，可切换到在线预设',
               textAlign: TextAlign.center,
             ),
           ),
@@ -500,8 +552,12 @@ class _AlbumBatchPresetsState extends State<AlbumBatchPresets> {
           style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w600),
         ),
         const SizedBox(height: 8),
-        Text(
-          '${selected?.name ?? '原任务预设'} · ${starting ? strength.round() : batch.strength}%',
+        PresetDisplayName(
+          state: widget.state,
+          preset: selected,
+          presetId: batch.preset ?? '',
+          title: selected == null ? '原任务预设' : null,
+          titleSuffix: ' · ${starting ? strength.round() : batch.strength}%',
         ),
         const SizedBox(height: 16),
         if (!batch.done) LinearProgressIndicator(value: fraction),
