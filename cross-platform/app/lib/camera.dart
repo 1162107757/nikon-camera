@@ -87,6 +87,7 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
   late final CameraConnectionRequest connectionRequest;
   late final CameraHotspotDiscovery hotspotDiscovery;
   bool phoneHotspot = false, hotspotAdvancedOpen = false;
+  bool wifiModeChosen = false;
   Future<void>? initialStatus;
   bool cameraStatusKnown = false;
   StreamSubscription<dynamic>? maintenanceEvents;
@@ -169,7 +170,7 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
         (!wasConnected || connectedUsb != previousUsb) &&
         (!firstStatus || widget.attachedUsbId == null || connectedUsb)) {
       connectionUsb = connectedUsb;
-      phoneHotspot = connectedPhoneHotspot;
+      if (!wifiModeChosen) phoneHotspot = connectedPhoneHotspot;
     }
     final notice = value['connectionNotice'];
     if (connected) {
@@ -414,6 +415,7 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
     setState(() {
       protocol = selected;
       phoneHotspot = false;
+      wifiModeChosen = true;
       host.text = protocol == 'nikon' ? '192.168.1.1' : '192.168.0.1';
       port.text = protocol == 'nikon' ? '15740' : '55740';
       error = null;
@@ -530,6 +532,7 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
     hotspotDiscovery.stop();
     setState(() {
       phoneHotspot = phone;
+      wifiModeChosen = true;
       error = connectionNotice = null;
     });
     if (phone) unawaited(searchHotspot());

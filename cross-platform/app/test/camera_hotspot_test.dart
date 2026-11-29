@@ -193,6 +193,31 @@ void main() {
   });
 
   testWidgets(
+    'Late initial status preserves the hotspot method the user just selected',
+    (tester) async {
+      final core = HotspotCore()
+        ..connected = true
+        ..statusReady = Completer<void>();
+      await open(tester, core);
+      await tester.tap(find.byKey(const Key('camera-phone-hotspot')));
+      await tester.pump();
+      core.statusReady!.complete();
+      core.searches.values.single.complete([]);
+      await tester.pumpAndSettle();
+      expect(find.text('暂未找到相机'), findsOneWidget);
+      expect(find.byKey(const Key('hotspot-advanced')), findsOneWidget);
+      expect(core.connected, isTrue);
+      expect(
+        core.calls.where(
+          (call) =>
+              call.$1 == 'camera.connect' || call.$1 == 'camera.disconnect',
+        ),
+        isEmpty,
+      );
+    },
+  );
+
+  testWidgets(
     'Multiple discoveries wait for selection and closing the page retires the scan',
     (tester) async {
       final core = HotspotCore();
