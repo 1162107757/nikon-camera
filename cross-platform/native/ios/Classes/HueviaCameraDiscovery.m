@@ -8,34 +8,6 @@ static BOOL localAddress(struct in_addr address) {
   return (ip>>24)==10 || (ip>>16)==0xc0a8 || (ip>>20)==0xac1 || (ip>>16)==0xa9fe;
 }
 
-NSString *HueviaHotspotSource(NSString *host) {
-  struct in_addr target;
-  if(inet_pton(AF_INET,host.UTF8String,&target)!=1 || !localAddress(target))return nil;
-  struct ifaddrs *interfaces=NULL;
-  if(getifaddrs(&interfaces)!=0)return nil;
-  NSString *selected=nil;
-  uint32_t selectedMask=0;
-  BOOL ambiguous=NO;
-  for(struct ifaddrs *row=interfaces;row;row=row->ifa_next){
-    if(!row->ifa_addr||!row->ifa_netmask||row->ifa_addr->sa_family!=AF_INET||!(row->ifa_flags&IFF_UP)||(row->ifa_flags&(IFF_LOOPBACK|IFF_POINTOPOINT)))continue;
-    NSString *name=[NSString stringWithUTF8String:row->ifa_name];
-    // Personal Hotspot may be an AP/bridge, rather than the Wi-Fi client path.
-    if(![name hasPrefix:@"en"]&&![name hasPrefix:@"ap"]&&![name hasPrefix:@"bridge"])continue;
-    struct in_addr local=((struct sockaddr_in *)row->ifa_addr)->sin_addr;
-    uint32_t mask=((struct sockaddr_in *)row->ifa_netmask)->sin_addr.s_addr;
-    if(!localAddress(local)||mask==0||mask==UINT32_MAX||(local.s_addr&mask)!=(target.s_addr&mask))continue;
-    if(local.s_addr==target.s_addr){selected=nil;ambiguous=YES;break;}
-    char text[INET_ADDRSTRLEN];
-    if(!inet_ntop(AF_INET,&local,text,sizeof(text)))continue;
-    NSString *source=[NSString stringWithUTF8String:text];
-    uint32_t rank=ntohl(mask);
-    if(!selected||rank>selectedMask){selected=source;selectedMask=rank;ambiguous=NO;}
-    else if(rank==selectedMask&&![selected isEqualToString:source])ambiguous=YES;
-  }
-  freeifaddrs(interfaces);
-  return ambiguous?nil:selected;
-}
-
 @interface HueviaCameraDiscovery () <NSNetServiceBrowserDelegate,NSNetServiceDelegate>
 @property(nonatomic,strong) FlutterMethodChannel *channel;
 @property(nonatomic,strong) NSNetServiceBrowser *browser;

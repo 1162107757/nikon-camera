@@ -37,6 +37,27 @@ Future<void> open(
   double scale = 1,
   Brightness brightness = Brightness.light,
 }) async {
+  var theme = hueviaTheme(brightness);
+  if (Platform.environment.containsKey('HUEVIA_HOTSPOT_REVIEW_DIR')) {
+    // The test fallback font lacks Chinese. Keep all real sizes and colors.
+    ButtonStyle? review(ButtonStyle? style) => style?.copyWith(
+      textStyle: WidgetStateProperty.resolveWith(
+        (states) => (style.textStyle?.resolve(states) ?? const TextStyle())
+            .copyWith(fontFamily: 'Roboto'),
+      ),
+    );
+    theme = theme.copyWith(
+      filledButtonTheme: FilledButtonThemeData(
+        style: review(theme.filledButtonTheme.style),
+      ),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: review(theme.outlinedButtonTheme.style),
+      ),
+      textButtonTheme: TextButtonThemeData(
+        style: review(theme.textButtonTheme.style),
+      ),
+    );
+  }
   final state = AppState(core);
   addTearDown(() async {
     await tester.pumpWidget(const SizedBox());
@@ -47,7 +68,8 @@ Future<void> open(
     RepaintBoundary(
       key: reviewBoundary,
       child: MaterialApp(
-        theme: hueviaTheme(brightness),
+        debugShowCheckedModeBanner: false,
+        theme: theme,
         builder: (context, child) => MediaQuery(
           data: MediaQuery.of(context)
               .copyWith(textScaler: TextScaler.linear(scale)),
