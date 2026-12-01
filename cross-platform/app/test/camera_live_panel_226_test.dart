@@ -181,7 +181,7 @@ void main() {
       expect(
         find.descendant(
           of: find.byType(Dialog),
-          matching: find.textContaining('新拍摄的 RAW 原片'),
+          matching: find.textContaining('接收 RAW 原片'),
         ),
         findsOneWidget,
       );

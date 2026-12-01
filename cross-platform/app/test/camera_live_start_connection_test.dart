@@ -13,11 +13,13 @@ import 'camera_reconnect_226_test.dart' as reconnect;
 
 class StartConnectionCore extends reconnect.ReconnectCore226 {
   bool supportsRaw = true;
+  bool supportsNikonSendQueue = false;
 
   @override
   Json snapshot({String? session, bool? isConnected}) => {
     ...super.snapshot(session: session, isConnected: isConnected),
     'liveFormats': ['jpeg', if (supportsRaw) 'raw'],
+    'nikonSendQueue': (isConnected ?? connected) && supportsNikonSendQueue,
   };
 }
 
@@ -97,7 +99,9 @@ void main() {
       'Live tab and disconnected Start connect before one ${format.name} confirmation without loading camera photos',
       (tester) async {
         portraitStartSize(tester);
-        final core = StartConnectionCore();
+        final usesSendQueue = format == CameraLiveFormat.mixed;
+        final core = StartConnectionCore()
+          ..supportsNikonSendQueue = usesSendQueue;
         final state = reconnect.ReconnectState226(core);
         addTearDown(() => closeStartConnection(tester, state, core));
         await reconnect.mountCamera226(tester, state);
@@ -126,9 +130,10 @@ void main() {
           await reconnect.tapReconnectUi(tester, find.text('RAW 原片'));
         }
         final selector = find.byKey(const Key('live-transfer-format'));
+        final selectedFormat = usesSendQueue ? CameraLiveFormat.jpeg : format;
         expect(
           tester.widget<SegmentedButton<CameraLiveFormat>>(selector).selected,
-          {format},
+          {selectedFormat},
         );
 
         final nativeConnect = core.connection = Completer<Json>();
@@ -157,11 +162,26 @@ void main() {
         expect(find.byType(AlertDialog), findsOneWidget);
         expect(core.operations('camera.live.start'), isEmpty);
         expect(core.operations('project.live.start'), isEmpty);
-        expect(state.live.selectedFormat, format);
         expect(
-          tester.widget<SegmentedButton<CameraLiveFormat>>(selector).selected,
-          {format},
+          find.descendant(
+            of: find.byType(AlertDialog),
+            matching: find.textContaining('接收 ${format.label}'),
+          ),
+          findsOneWidget,
         );
+        expect(state.live.selectedFormat, selectedFormat);
+        if (usesSendQueue) {
+          final receiveMarked = find.widgetWithText(
+            CheckboxListTile,
+            '接收机身待发送',
+          );
+          expect(tester.widget<CheckboxListTile>(receiveMarked).value, isFalse);
+        } else {
+          expect(
+            tester.widget<SegmentedButton<CameraLiveFormat>>(selector).selected,
+            {format},
+          );
+        }
         if (parentStatus != null) {
           expect(parentStatus.isCompleted, isFalse);
           expect(core.heldStatuses, contains(parentStatus));

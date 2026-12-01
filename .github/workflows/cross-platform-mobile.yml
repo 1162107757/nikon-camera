@@ -10,6 +10,7 @@ on:
         options:
           - full
           - native-diagnostic
+          - flutter-diagnostic
           - portrait-pixels
           - portrait-geometry
       apple_runner:
@@ -26,8 +27,17 @@ concurrency:
   group: shared-mobile-${{ github.ref }}-${{ inputs.verification }}
   cancel-in-progress: true
 jobs:
+  flutter-diagnostic:
+    if: inputs.verification == 'flutter-diagnostic'
+    runs-on: ${{ inputs.apple_runner || 'macos-26' }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Run Flutter tests with exact failure output
+        run: bash cross-platform/tool/mobile_apple.sh flutter-diagnostic
+
   apple-app:
-    if: inputs.verification != 'portrait-pixels' && inputs.verification != 'portrait-geometry'
+    if: inputs.verification == 'full' || inputs.verification == 'native-diagnostic'
     runs-on: ${{ inputs.apple_runner || 'macos-26' }}
     timeout-minutes: 120
     steps:
@@ -83,6 +93,10 @@ jobs:
         if: failure()
         run: |
           shopt -s nullglob
+          unit_log=cross-platform/.build/mobile-apple/flutter-tests.log
+          if [[ -f "$unit_log" ]]; then
+            grep -F -B 24 '[E]' "$unit_log" || true
+          fi
           for f in cross-platform/.build/mobile-apple/*.log; do
             echo "Log: $f"
             tail -n 35 "$f"

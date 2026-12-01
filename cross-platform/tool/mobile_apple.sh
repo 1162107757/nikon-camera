@@ -25,6 +25,12 @@ import json,sys
 value=json.load(open(sys.argv[1]));assert value['frameworkRevision']==sys.argv[2]
 assert value['frameworkVersion']=='3.47.9'
 PY
+if [[ "${1:-all}" == flutter-diagnostic ]]; then
+  cd "$ROOT/cross-platform/app"
+  flutter pub get
+  flutter test --no-pub --concurrency=4 --reporter expanded
+  exit 0
+fi
 if [[ "${1:-all}" != build && "${1:-all}" != native-diagnostic ]]; then
 bash "$ROOT/cross-platform/tool/core_ios.sh"
 # core_ios also runs the mandatory Foundation public-I/O gate and mirrors its receipts here.
