@@ -84,7 +84,7 @@
     "app/src/main/java/cc/huevia/ncp/NcpPreviewProfile.java",
     "app/src/main/java/cc/huevia/ncp/Np3MonochromePreviewProfile.java",
     "cross-platform/core/overrides/cc/huevia/ncp/Np3PresetDetails.java",
-    "app/src/main/java/cc/huevia/ncp/Np3PreviewProfile.java",
+    "cross-platform/core/overrides/cc/huevia/ncp/Np3PreviewProfile.java",
     "app/src/main/java/cc/huevia/ncp/PhotoAdjustments.java",
     "app/src/main/java/cc/huevia/ncp/PhotoBodyShape.java",
     "app/src/main/java/cc/huevia/ncp/PhotoBodyWarp.java",
