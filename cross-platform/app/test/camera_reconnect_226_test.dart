@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:huevia/camera.dart';
 import 'package:huevia/camera_connection_view.dart';
+import 'package:huevia/camera_downloads.dart';
 import 'package:huevia/camera_live.dart';
 import 'package:huevia/camera_photo_toolbar.dart';
 import 'package:huevia/domain.dart';
@@ -455,18 +456,14 @@ void main() {
       expect(parentStatus.isCompleted, isFalse);
       expect(core.operations('camera.page'), isEmpty);
 
-      // The live task still owns the camera while its status is pending.
-      // Its reconnect action must be able to open the route again.
-      await tapReconnectUi(
-        tester,
-        find.byKey(const Key('live-transfer-action')),
-      );
+      // Opening the download queue uses the same navigation lease without
+      // requiring a new camera session while the current status is pending.
+      await tapReconnectUi(tester, find.byTooltip('相机工具'));
+      await tapReconnectUi(tester, find.text('下载队列'));
       await untilReconnect(
         tester,
-        () =>
-            find.byType(CameraConnectionView).evaluate().length == 1 &&
-            find.byKey(const Key('camera-reconnect')).evaluate().length == 1,
-        'The live task must reopen the connection route before status returns',
+        () => find.byType(CameraDownloadsPage).evaluate().length == 1,
+        'The download queue must open before camera status returns',
       );
       expect(parentStatus.isCompleted, isFalse);
       expect(core.operations('camera.connect'), hasLength(1));
@@ -476,8 +473,8 @@ void main() {
       parentStatus.complete(core.snapshot());
       await untilReconnect(
         tester,
-        () => find.byType(CameraConnectionView).evaluate().isEmpty,
-        'Canceling the second route must return to the live task',
+        () => find.byType(CameraDownloadsPage).evaluate().isEmpty,
+        'Closing downloads must return to the live task',
       );
     },
   );
