@@ -2,6 +2,8 @@ package cc.huevia.shared;
 
 import cc.huevia.album.PhotoCameraClient;
 import cc.huevia.album.PhotoFormat;
+import cc.huevia.album.PtpIpClient;
+import cc.huevia.album.ConnectionTrace;
 import cc.huevia.ptp.PtpDeviceInfo;
 import cc.huevia.ptp.PtpObjectHandles;
 import cc.huevia.ptp.PtpObjectInfo;
@@ -9,6 +11,7 @@ import cc.huevia.ptp.PtpResponseException;
 import cc.huevia.ptp.PtpStorageIds;
 import java.io.IOException;
 import java.io.InterruptedIOException;
+import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -24,6 +27,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
+import java.util.function.DoubleConsumer;
 import java.util.function.LongSupplier;
 
 /** Worker-owned discovery only. Event callbacks enqueue bounded hints and never issue PTP I/O. */
@@ -31,6 +35,10 @@ final class SharedCameraLiveDiscovery {
     static final int MAX_HANDLES=20000,MAX_HINTS=512,MAX_PENDING=128;
     private static final long SCAN_NANOS=3000000000L,STABLE_NANOS=250000000L;
     private final PhotoCameraClient client;
+    private final PtpIpClient nikonQueue;
+    private String queueScope;
+    private String replayedKey="";
+    private int consecutiveReplays;
     private final String session,cameraId,watchId=UUID.randomUUID().toString();
     private final boolean trusted;
     private final LongSupplier clock;
@@ -59,13 +67,17 @@ final class SharedCameraLiveDiscovery {
     }
     private static final class Ready {
         final String key;final PtpObjectInfo info;
+        String verifiedHash="";
         Ready(String key,PtpObjectInfo info){this.key=key;this.info=info;}
     }
     SharedCameraLiveDiscovery(PhotoCameraClient client,PtpDeviceInfo device,String session,LongSupplier clock){
         this(client,session,clock,cameraId(client,device,session),trusted(client));
     }
     SharedCameraLiveDiscovery(PhotoCameraClient client,String session,LongSupplier clock,String cameraId,boolean trusted){
-        this.client=client;this.session=session;this.clock=clock;this.trusted=trusted;this.cameraId=cameraId;
+        this(client,session,clock,cameraId,trusted,null);
+    }
+    SharedCameraLiveDiscovery(PhotoCameraClient client,String session,LongSupplier clock,String cameraId,boolean trusted,PtpIpClient nikonQueue){
+        this.client=client;this.session=session;this.clock=clock;this.trusted=trusted;this.cameraId=cameraId;this.nikonQueue=nikonQueue;
     }
     static boolean trusted(PhotoCameraClient client){String id=client.cameraIdentity();return id!=null&&id.matches("[0-9a-fA-F]{32}")&&!id.matches("0+");}
     static String cameraId(PhotoCameraClient client,PtpDeviceInfo device,String session){
@@ -75,19 +87,34 @@ final class SharedCameraLiveDiscovery {
     Map<String,Object> start(Map<String,Object> p,BooleanSupplier cancel)throws IOException{
         check(cancel);
         format=format(p);
+        if(nikonQueue!=null){
+            queueScope=p.containsKey("queueScope")?queueScope(p):"cameraQueue";
+        }
+        if(format.equals("mixed")&&nikonQueue==null)throw new IOException("当前连接不支持同时接收 JPEG 和 RAW。");
         if(p.containsKey("cameraId")&&!cameraId.equals(p.get("cameraId")))throw new IOException("相机身份已改变，未开始边拍边传。");
         Object cursor=p.get("cursor");
+        boolean savedNewBaseline=false;
         if(cursor!=null){
             if(!trusted||!cameraId.equals(p.get("cameraId")))throw new IOException("相机身份未确认，不能继续旧边拍边传记录。");
             if(!(cursor instanceof Map))throw new IOException("边拍边传基线无效。");
-            if(!format.equals(format((Map<?,?>)cursor)))throw new IOException("上次拍摄格式不同，请选择原格式后继续。");
-            restore((Map<?,?>)cursor);
+            if(!format.equals("mixed")&&!format.equals(format((Map<?,?>)cursor)))throw new IOException("上次拍摄格式不同，请选择原格式后继续。");
+            savedNewBaseline="newPhotos".equals(queueScope)
+                    &&"newPhotos".equals(((Map<?,?>)cursor).get("queueScope"));
+            if(nikonQueue==null||savedNewBaseline)restore((Map<?,?>)cursor);
         }
-        client.setOnObjectAdded(this::hint);
         try{
-            scan(cancel,cursor==null);
-            if(unavailable.size()>0&&references.isEmpty())throw new IOException("相机存储卡暂不可读取，请确认存储卡后重试。");
-            if(cursor!=null)for(long handle:restored.keySet())enqueue(handle);
+            if(nikonQueue!=null){
+                if("newPhotos".equals(queueScope)&&!savedNewBaseline){
+                    scan(cancel,true);
+                    if(initialized.isEmpty())throw new IOException("读不到存储卡目录，暂时无法区分新拍与历史照片。");
+                }
+                nikonQueue.startNikonTransferQueue();
+            }else{
+                client.setOnObjectAdded(this::hint);
+                scan(cancel,cursor==null);
+                if(unavailable.size()>0&&references.isEmpty())throw new IOException("相机存储卡暂不可读取，请确认存储卡后重试。");
+                if(cursor!=null)for(long handle:restored.keySet())enqueue(handle);
+            }
             return SharedRuntime.map("session",session,"watchId",watchId,"cameraId",cameraId,"format",format,"trustedCamera",trusted,"cursor",cursor(),"unavailableStorages",unavailable.size());
         }catch(IOException|RuntimeException failure){stop();throw failure;}
     }
@@ -116,6 +143,7 @@ final class SharedCameraLiveDiscovery {
     }
     Map<String,Object> poll(Map<String,Object> p,BooleanSupplier cancel)throws IOException{
         require(p);check(cancel);int limit=SharedRuntime.integer(p,"limit",12);if(limit<1||limit>60)throw new IOException("边拍边传读取数量无效。");
+        if(nikonQueue!=null)return pollNikonQueue(cancel);
         updates.clear();removed.clear();
         otherFormatCount=unsupportedRawCount=0;
         List<Long> events;
@@ -151,6 +179,34 @@ final class SharedCameraLiveDiscovery {
         Map<String,Object> result=SharedRuntime.map("session",session,"watchId",watchId,"cameraId",cameraId,"format",format,"items",items,"otherFormatCount",otherFormatCount,"unsupportedRawCount",unsupportedRawCount,"baselineUpdates",new ArrayList<>(updates.subList(0,Math.min(1000,updates.size()))),"baselineRemoved",new ArrayList<>(removed.subList(0,Math.min(1000,removed.size()))),"initializedStorages",new ArrayList<>(initialized),"unavailable",new ArrayList<>(unavailableObjects.values()),"unavailableStorages",unavailable.size(),"pending",ready.size(),"inspecting",inspect.size(),"totalHandles",references.size());
         if(updates.size()>1000||removed.size()>1000)result.put("cursor",cursor());
         unavailableObjects.clear();return result;
+    }
+    private Map<String,Object> pollNikonQueue(BooleanSupplier cancel)throws IOException{
+        long handle=nikonQueue.pollNikonTransfer();
+        if(handle!=0&&!ready.containsKey(handle)){
+            check(cancel);
+            PtpObjectInfo info=PtpObjectInfo.parse(client.getData(0x1008,65536,handle));
+            PhotoFormat actual=SharedCamera.photoFormat(info);
+            if(actual!=PhotoFormat.JPEG&&actual!=PhotoFormat.NEF)
+                throw new IOException("机身发送了暂不支持的文件格式。边拍边传支持 JPEG 和尼康 NEF。");
+            if(!format.equals("mixed")&&(actual==PhotoFormat.NEF)!=format.equals("raw"))
+                throw new IOException("机身发送的照片与本次接收格式不同。请停止接收后重新开始。");
+            String key=objectKey(cameraId,handle,info);
+            if("newPhotos".equals(queueScope)){
+                if(!initialized.contains(info.storageId()))
+                    throw new IOException("这张待发送照片来自开始时无法核对的存储卡。可停止后选择「接收机身待发送」。");
+                if(baseline.containsKey(handle)&&!key.equals(restored.get(handle)))
+                    throw new IOException("相机还有开拍前标记的待发送照片。请停止接收，在机身取消旧照片的发送标记后再开始，或选择「接收机身待发送」。");
+            }
+            initialized.add(info.storageId());
+            ready.put(handle,new Ready(key,info));
+        }
+        List<Object> items=new ArrayList<>();
+        for(Map.Entry<Long,Ready> entry:ready.entrySet())items.add(row(entry.getKey(),entry.getValue()));
+        return SharedRuntime.map("session",session,"watchId",watchId,"cameraId",cameraId,
+                "format",format,"items",items,"baselineUpdates",Collections.emptyList(),
+                "baselineRemoved",Collections.emptyList(),"initializedStorages",new ArrayList<>(initialized),
+                "unavailable",Collections.emptyList(),"unavailableStorages",0,
+                "pending",ready.size(),"inspecting",0,"totalHandles",ready.size());
     }
     private void inspect(long handle,long storage,long now,BooleanSupplier cancel)throws IOException{
         PtpObjectInfo info;
@@ -203,7 +259,7 @@ final class SharedCameraLiveDiscovery {
         for(long storage:storages){
             check(cancel);id(storage);long[] values;
             try{
-                if(format.equals("raw")){
+                if(format.equals("raw")||format.equals("mixed")){
                     // NEF vendor object-format codes vary. Inspect the complete
                     // bounded inventory, then require NEF descriptors and bytes.
                     values=PtpObjectHandles.parse(client.getData(0x1007,1024*1024,storage,0,0));
@@ -232,15 +288,56 @@ final class SharedCameraLiveDiscovery {
         references.clear();references.putAll(next);unavailable.clear();unavailable.addAll(missing);
         acknowledged.keySet().retainAll(next.keySet());probes.keySet().retainAll(next.keySet());ready.keySet().retainAll(next.keySet());inspect.retainAll(next.keySet());lastScan=clock.getAsLong();
     }
-    Map<String,Object> ack(Map<String,Object> p)throws IOException{
+    Map<String,Object> ack(Map<String,Object> p,String original,BooleanSupplier cancel,DoubleConsumer progress)throws IOException{
         require(p);String key=requiredKey(p.get("objectKey"));
-        for(Iterator<Map.Entry<Long,Ready>> it=ready.entrySet().iterator();it.hasNext();){Map.Entry<Long,Ready> entry=it.next();if(entry.getValue().key.equals(key)){acknowledged.put(entry.getKey(),key);it.remove();return SharedRuntime.map("acknowledged",true);}}
+        for(Iterator<Map.Entry<Long,Ready>> it=ready.entrySet().iterator();it.hasNext();){
+            Map.Entry<Long,Ready> entry=it.next();
+            if(entry.getValue().key.equals(key)){
+                if(nikonQueue!=null)advanceNikonQueue(entry.getKey(),entry.getValue(),original,cancel,progress);
+                else acknowledged.put(entry.getKey(),key);
+                it.remove();
+                return SharedRuntime.map("acknowledged",true);
+            }
+        }
         return SharedRuntime.map("acknowledged",false);
+    }
+    private void advanceNikonQueue(long handle,Ready entry,String original,BooleanSupplier cancel,
+                                   DoubleConsumer progress)throws IOException{
+        if(!original.equals(entry.verifiedHash)){
+            if(!entry.key.equals(replayedKey)){replayedKey=entry.key;consecutiveReplays=0;}
+            if(consecutiveReplays>=2)
+                throw new IOException("相机仍在重发同一张已保存的照片。请在机身查看待发送标记，再继续收片。");
+            ConnectionTrace.mark("NIKON_QUEUE_VERIFY_REPLAY");
+            MessageDigest bytes=digest();
+            OutputStream verify=new OutputStream(){
+                @Override public void write(int value){bytes.update((byte)value);}
+                @Override public void write(byte[] data,int offset,int size){bytes.update(data,offset,size);}
+            };
+            check(cancel);
+            nikonQueue.readNikonAssignedPhotoTo(handle,entry.info.compressedSize(),verify,
+                    (received,total)->progress.accept(received/(double)total));
+            check(cancel);
+            if(!hex(bytes.digest()).equals(original)){
+                nikonQueue.stopNikonTransferQueue(false);
+                throw new IOException("机身重发的原片与已保存文件的校验不一致，已停止该发送队列。");
+            }
+            entry.verifiedHash=original;
+            consecutiveReplays++;
+        }else if(!entry.key.equals(replayedKey)){
+            replayedKey="";consecutiveReplays=0;
+        }
+        nikonQueue.acknowledgeNikonTransfer(handle);
+    }
+    void verifiedTransfer(long handle,String sha){
+        Ready assigned=ready.get(handle);
+        if(assigned!=null)assigned.verifiedHash=sha;
     }
     PtpObjectInfo authorize(Map<String,Object> p,long handle)throws IOException{
         require(p);String key=requiredKey(p.get("objectKey"));Ready candidate=ready.get(handle);
-        if(Boolean.TRUE.equals(p.get("raw"))!=format.equals("raw"))throw new IOException("相机原片格式与本次边拍边传不符。");
-        if(candidate==null||!candidate.key.equals(key))throw new IOException("边拍边传照片已改变或未确认，未下载。");return candidate.info;
+        if(candidate==null||!candidate.key.equals(key))throw new IOException("边拍边传照片已改变或未确认，未下载。");
+        if(Boolean.TRUE.equals(p.get("raw"))!=(SharedCamera.photoFormat(candidate.info)==PhotoFormat.NEF))
+            throw new IOException("相机原片格式与本次边拍边传不符。");
+        return candidate.info;
     }
     void invalidate(long handle)throws IOException{markUnavailable(handle,"changed");enqueue(handle);}
     void missing(long handle)throws IOException{markUnavailable(handle,"missing");}
@@ -248,17 +345,32 @@ final class SharedCameraLiveDiscovery {
         List<Object> rows=new ArrayList<>();for(Map.Entry<Long,Baseline> entry:baseline.entrySet())rows.add(baselineRow(entry.getKey(),entry.getValue()));
         List<Object> first=new ArrayList<>(rows.subList(0,Math.min(1000,rows.size()))),pages=new ArrayList<>();
         for(int offset=1000;offset<rows.size();offset+=1000)pages.add(new ArrayList<>(rows.subList(offset,Math.min(offset+1000,rows.size()))));
-        Map<String,Object> value=SharedRuntime.map("format",format,"baseline",first,"baselineCount",rows.size(),"initializedStorages",new ArrayList<>(initialized));if(!pages.isEmpty())value.put("baselinePages",pages);return value;
+        Map<String,Object> value=SharedRuntime.map("format",format,"baseline",first,"baselineCount",rows.size(),"initializedStorages",new ArrayList<>(initialized));
+        if(queueScope!=null)value.put("queueScope",queueScope);
+        if(!pages.isEmpty())value.put("baselinePages",pages);
+        return value;
     }
     void require(Map<String,Object> p)throws IOException{if(stopped||!watchId.equals(p.get("watchId")))throw new IOException("边拍边传会话已改变，请重新开始。");if(p.containsKey("format")&&!format.equals(format(p)))throw new IOException("拍摄期间不能切换接收格式。");}
-    void stop(){stopped=true;client.setOnObjectAdded(null);synchronized(hints){hints.clear();}inspect.clear();ready.clear();probes.clear();}
+    void stop(){stop(false);}
+    void stop(boolean preserveConnection){
+        stopped=true;client.setOnObjectAdded(null);
+        if(nikonQueue!=null)nikonQueue.stopNikonTransferQueue(preserveConnection);
+        synchronized(hints){hints.clear();}
+        inspect.clear();ready.clear();probes.clear();
+    }
+    boolean usesNikonQueue(){return nikonQueue!=null;}
     String cameraId(){return cameraId;}
     String watchId(){return watchId;}
     private void hint(long handle){if(handle<1||handle>=0xffffffffL)return;synchronized(hints){if(!stopped&&hints.size()<MAX_HINTS)hints.add(handle);}}
     private void enqueue(long handle){if(inspect.size()<MAX_HINTS)inspect.add(handle);}
     private static Map<String,Object> baselineRow(long handle,Baseline row){Map<String,Object> value=SharedRuntime.map("storage",row.storage,"handle",handle);if(!row.key.isEmpty())value.put("objectKey",row.key);return value;}
     private static Map<String,Object> row(long handle,Ready value){PtpObjectInfo info=value.info;return SharedRuntime.map("objectKey",value.key,"storage",info.storageId(),"handle",handle,"name",info.filename(),"bytes",info.compressedSize(),"width",info.imagePixWidth(),"height",info.imagePixHeight(),"capturedAt",info.captureDate(),"raw",SharedCamera.photoFormat(info)==PhotoFormat.NEF);}
-    private static String format(Map<?,?> p)throws IOException{Object value=p.get("format");if(value==null)return "jpeg";if(!(value instanceof String)||!value.equals("jpeg")&&!value.equals("raw"))throw new IOException("边拍边传格式无效。");return (String)value;}
+    private static String format(Map<?,?> p)throws IOException{Object value=p.get("format");if(value==null)return "jpeg";if(!value.equals("jpeg")&&!value.equals("raw")&&!value.equals("mixed"))throw new IOException("边拍边传格式无效。");return (String)value;}
+    static String queueScope(Map<?,?> request)throws IOException{
+        Object scope=request.get("queueScope");
+        if(!"newPhotos".equals(scope)&&!"cameraQueue".equals(scope))throw new IOException("尼康收片范围无效。");
+        return (String)scope;
+    }
     static String objectKey(String camera,long handle,PtpObjectInfo info){MessageDigest digest=digest();digest.update((camera+"\n"+info.storageId()+"\n"+handle+"\n").getBytes(StandardCharsets.UTF_8));digest.update(info.toBytes());return hex(digest.digest());}
     private static long id(Object value)throws IOException{if(!(value instanceof Number)||((Number)value).doubleValue()!=((Number)value).longValue()||((Number)value).longValue()<1||((Number)value).longValue()>=0xffffffffL)throw new IOException("边拍边传照片或存储卡索引无效。");return ((Number)value).longValue();}
     private static String optionalKey(Object value)throws IOException{if(value==null)return "";return requiredKey(value);}

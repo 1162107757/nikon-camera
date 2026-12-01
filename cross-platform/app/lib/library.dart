@@ -14,6 +14,7 @@ import 'legacy_preset_details.dart';
 import 'submission_editor.dart';
 import 'personal_sync.dart';
 import 'preset_context_menu.dart';
+import 'preset_display_name.dart';
 
 class LibraryPage extends StatefulWidget {
   const LibraryPage({super.key, required this.state});
@@ -41,12 +42,14 @@ class _LibraryPageState extends State<LibraryPage> {
   Timer? searchDelay;
   String notice = '';
   bool searching = false;
+  bool showPopular = false, popularFeatured = false;
   String format = '', download = 'all';
   final filters = <int, ({String category, String format, String download})>{};
 
   Future<void> showFilters(List<String> choices) async {
     FocusManager.instance.primaryFocus?.unfocus();
     var nextCategory = category, nextFormat = format, nextDownload = download;
+    var showCameraNames = widget.state.showPresetCameraNames;
     final ordered = <String>[
       for (final value in ['人像', '风景', '胶片', '黑白', '日常', '夜景'])
         if (choices.contains(value)) value,
@@ -90,9 +93,20 @@ class _LibraryPageState extends State<LibraryPage> {
               ),
             HueSheetChoices(
               title: '预设类型',
-              values: const [('', '全部'), ('NCP', 'NCP'), ('NP3', 'NP3')],
+              values: [
+                ('', '全部'),
+                ('NCP', 'NCP'),
+                if (tab == 0) ('NP2', 'NP2'),
+                ('NP3', 'NP3'),
+              ],
               selected: nextFormat,
               onSelected: (value) => refresh(() => nextFormat = value),
+            ),
+            SwitchListTile.adaptive(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('显示预设原名'),
+              value: showCameraNames,
+              onChanged: (enabled) => refresh(() => showCameraNames = enabled),
             ),
           ],
         ),
@@ -104,7 +118,7 @@ class _LibraryPageState extends State<LibraryPage> {
         format = nextFormat;
         download = nextDownload;
       });
-      unawaited(rememberFilters());
+      unawaited(rememberFilters(showCameraNames: showCameraNames));
       if (tab == 1) await load();
     }
   }
@@ -151,7 +165,7 @@ class _LibraryPageState extends State<LibraryPage> {
     }
   }
 
-  Future<void> rememberFilters() async {
+  Future<void> rememberFilters({bool? showCameraNames}) async {
     filters[tab] = (category: category, format: format, download: download);
     Json row(int index) {
       final value =
@@ -168,6 +182,9 @@ class _LibraryPageState extends State<LibraryPage> {
         'presetSource': tab == 1 ? 'online' : 'local',
         'presetLocal': row(0),
         'presetOnline': row(1),
+        if (showCameraNames != null &&
+            showCameraNames != widget.state.showPresetCameraNames)
+          'showPresetCameraNames': showCameraNames,
       });
     } catch (failure) {
       if (mounted) report(context, '筛选已应用，暂时无法记住筛选条件。');
@@ -230,6 +247,23 @@ class _LibraryPageState extends State<LibraryPage> {
     super.dispose();
   }
 
+  void selectOnlineOrder(bool popular) {
+    if (showPopular == popular) return;
+    searchDelay?.cancel();
+    generation++;
+    pendingLoad = null;
+    setState(() {
+      showPopular = popular;
+      popularFeatured = false;
+      online = [];
+      onlineTotal = 0;
+      hasMore = failedNext = false;
+      error = null;
+      notice = '';
+    });
+    unawaited(load());
+  }
+
   void searchChanged(String value) {
     searchDelay?.cancel();
     generation++;
@@ -273,27 +307,40 @@ class _LibraryPageState extends State<LibraryPage> {
       error = null;
     });
     try {
+      final hasQuery = query.trim().isNotEmpty;
       final searching =
-          query.trim().isNotEmpty ||
+          hasQuery ||
           format.isNotEmpty ||
           download != 'all' ||
           category == '未分类';
-      final value = await widget.state.core.call(
-        searching ? 'online.search' : 'online.page',
-        searching
-            ? {'query': query, 'category': category, 'refresh': refresh}
-            : {
-                'page': next ? page + 1 : 1,
-                'pageSize': 24,
-                'category': category,
-                'fileFormat': format,
-              },
-      );
+      final ranking = showPopular && !hasQuery
+          ? await widget.state.loadPopularPresets(refresh: refresh)
+          : null;
+      final value = ranking != null
+          ? {
+              'items': ranking.items.map((preset) => preset.data).toList(),
+              'categories': {
+                ...categories,
+                for (final preset in ranking.items) preset.category,
+              }.toList(),
+            }
+          : await widget.state.core.call(
+              searching ? 'online.search' : 'online.page',
+              searching
+                  ? {'query': query, 'category': category, 'refresh': refresh}
+                  : {
+                      'page': next ? page + 1 : 1,
+                      'pageSize': 24,
+                      'category': category,
+                      'fileFormat': format,
+                    },
+            );
       if (!accepted()) return;
       final rows = (value['items'] as List)
           .map((row) => Preset(object(row), online: true))
           .toList();
       setState(() {
+        popularFeatured = ranking?.featured == true;
         final cached = value['fromCache'] == true;
         final unavailable = value['available'] == false;
         final diagnostic = value['message'] as String? ?? '';
@@ -388,7 +435,7 @@ class _LibraryPageState extends State<LibraryPage> {
                     leading: const HueIcon(HueIconKind.file),
                     title: const Text('从文件导入', style: TextStyle(fontSize: 14)),
                     subtitle: const Text(
-                      'NCP · NP3',
+                      'NCP · NP2 · NP3',
                       style: TextStyle(fontSize: 12),
                     ),
                     trailing: const HueIcon(HueIconKind.chevron, size: 16),
@@ -429,10 +476,8 @@ class _LibraryPageState extends State<LibraryPage> {
     if (importing) return;
     setState(() => importing = true);
     try {
-      if (!await widget.state.pickPreset()) return;
-      if (mounted && widget.state.presets.isNotEmpty) {
-        await detail(widget.state.presets.first);
-      }
+      final preset = await widget.state.pickPreset();
+      if (mounted && preset != null) await detail(preset);
     } catch (error) {
       if (mounted) report(context, error);
     } finally {
@@ -470,10 +515,10 @@ class _LibraryPageState extends State<LibraryPage> {
         },
         onDownload: () async {
           try {
-            await widget.state.core.call('online.download', {
-              'preset': preset.data,
-              'owner': widget.state.session['user']?['id'] as String? ?? '',
-            });
+            await widget.state.downloadOnlinePreset(
+              preset,
+              widget.state.session['user']?['id'] as String? ?? '',
+            );
             await widget.state.refreshLibrary();
             if (page.mounted) Navigator.pop(page);
           } catch (failure) {
@@ -495,6 +540,8 @@ class _LibraryPageState extends State<LibraryPage> {
       context: context,
       presetName: preset.name,
       pinned: pinned,
+      state: widget.state,
+      preset: preset,
     );
     if (!current() || action == null) return;
     if (action == PresetContextAction.remove) {
@@ -554,10 +601,20 @@ class _LibraryPageState extends State<LibraryPage> {
       context: context,
       builder: (dialog) => AlertDialog(
         title: const Text('移除预设？'),
-        content: Text(
-          owner.isEmpty
-              ? preset.name
-              : '${preset.name}\n\n从本机和当前账号的云端预设中移除，云端变更会在下次同步时提交。',
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            PresetDisplayName(
+              state: widget.state,
+              preset: preset,
+              maxLines: null,
+            ),
+            if (owner.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              const Text('从本机和当前账号的云端预设中移除，云端变更会在下次同步时提交。'),
+            ],
+          ],
         ),
         actions: [
           TextButton(
@@ -589,6 +646,8 @@ class _LibraryPageState extends State<LibraryPage> {
     final saved = widget.state.presets
         .map((preset) => preset.data['sha256'] ?? preset.id)
         .toSet();
+    final searchTerm = query.trim().toLowerCase();
+    final showingRanking = tab == 1 && showPopular && searchTerm.isEmpty;
     final rows = source
         .where(
           (preset) =>
@@ -597,16 +656,22 @@ class _LibraryPageState extends State<LibraryPage> {
                   download == 'all' ||
                   (saved.contains(preset.data['sha256']) ==
                       (download == 'saved'))) &&
-              (tab == 1 ||
+              (tab == 1 && !showingRanking ||
                   category.isEmpty ||
                   (category == '未分类'
                       ? preset.category.isEmpty
                       : preset.category == category)) &&
               (tab == 1 ||
-                  query.isEmpty ||
-                  '${preset.name} ${preset.author} ${preset.category}'
-                      .toLowerCase()
-                      .contains(query.toLowerCase())),
+                  searchTerm.isEmpty ||
+                  [
+                    preset.name,
+                    preset.cameraName,
+                    preset.data['originalFileName'],
+                    preset.author,
+                    preset.category,
+                  ].whereType<String>().any(
+                    (name) => name.toLowerCase().contains(searchTerm),
+                  )),
         )
         .toList();
     final allCategories = {
@@ -627,6 +692,23 @@ class _LibraryPageState extends State<LibraryPage> {
         : rows.length;
     final palette = HuePalette.of(context);
     final compact = MediaQuery.sizeOf(context).height < 480;
+    final sectionTitle = Text(
+      tab == 0 ? '我的色彩' : '发现色彩',
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: TextStyle(
+        fontSize: 13,
+        height: 1.2,
+        fontWeight: FontWeight.w700,
+        color: palette.ink,
+      ),
+    );
+    final sectionCount = Text(
+      '$displayedCount 份',
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: TextStyle(fontSize: 12, height: 1.2, color: palette.secondary),
+    );
     return Scaffold(
       appBar: HueHeader(
         title: '预设',
@@ -635,8 +717,8 @@ class _LibraryPageState extends State<LibraryPage> {
             ? TextField(
                 autofocus: true,
                 onChanged: searchChanged,
-                decoration: const InputDecoration(
-                  hintText: '搜索预设',
+                decoration: InputDecoration(
+                  hintText: tab == 1 ? '搜索预设或原名' : '搜索预设',
                   isDense: true,
                 ),
               )
@@ -683,37 +765,6 @@ class _LibraryPageState extends State<LibraryPage> {
                     onSelected: (value) => selectSource(1 - value),
                   ),
                 ),
-                if (tab == 0)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 20),
-                    child: SizedBox(
-                      height: 44,
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: InkWell(
-                          onTap: () => widget.state.session['user'] == null
-                              ? context.push('/account')
-                              : hueRootPage<void>(
-                                  context,
-                                  MaterialPageRoute(
-                                    builder: (_) =>
-                                        PersonalSyncPage(state: widget.state),
-                                  ),
-                                ),
-                          child: Text(
-                            widget.state.session['user'] == null
-                                ? '仅保存在本机 · 登录后可同步云端 ›'
-                                : '个人预设 · 管理云端同步 ›',
-                            style: TextStyle(
-                              fontSize: 12,
-                              height: 1.2,
-                              color: palette.secondary,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
                 const SizedBox(height: 10),
                 SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
@@ -773,25 +824,60 @@ class _LibraryPageState extends State<LibraryPage> {
                   padding: const EdgeInsets.fromLTRB(20, 2, 20, 10),
                   child: Row(
                     children: [
-                      Expanded(
-                        child: Text(
-                          tab == 0 ? '我的色彩' : '发现色彩',
-                          style: TextStyle(
-                            fontSize: 13,
-                            height: 1.2,
-                            fontWeight: FontWeight.w700,
-                            color: palette.ink,
+                      if (tab == 0) ...[
+                        Expanded(
+                          child: Wrap(
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            spacing: 6,
+                            children: [sectionTitle, sectionCount],
                           ),
                         ),
-                      ),
-                      Text(
-                        '$displayedCount 份',
-                        style: TextStyle(
-                          fontSize: 12,
-                          height: 1.2,
-                          color: palette.secondary,
+                        const SizedBox(width: 6),
+                        PersonalPresetSyncButton(
+                          key: ValueKey((widget.state, currentSessionIdentity)),
+                          state: widget.state,
                         ),
-                      ),
+                      ] else ...[
+                        Expanded(
+                          child: Row(
+                            children: [
+                              for (final option in [
+                                (false, '最新'),
+                                (true, '热门'),
+                              ])
+                                Semantics(
+                                  selected: showPopular == option.$1,
+                                  child: TextButton(
+                                    onPressed: () =>
+                                        selectOnlineOrder(option.$1),
+                                    style: TextButton.styleFrom(
+                                      foregroundColor: palette.ink,
+                                      minimumSize: const Size(48, 48),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                      ),
+                                    ),
+                                    child: Text(
+                                      option.$2,
+                                      style: TextStyle(
+                                        fontWeight: showPopular == option.$1
+                                            ? FontWeight.w700
+                                            : FontWeight.w400,
+                                        decoration: showPopular == option.$1
+                                            ? TextDecoration.underline
+                                            : null,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                        if (showingRanking && online.isNotEmpty)
+                          Text(popularFeatured ? '编辑精选' : '近 7 天')
+                        else
+                          sectionCount,
+                      ],
                       HueIconButton(
                         kind: HueIconKind.adjust,
                         label:
@@ -904,7 +990,7 @@ class _LibraryPageState extends State<LibraryPage> {
                                 activeFilters && error == null
                                     ? '试试其他筛选条件。'
                                     : tab == 0
-                                    ? '添加 NCP、NP3，或从在线预设库下载喜欢的色彩。'
+                                    ? '添加 NCP、NP2、NP3，或从在线预设库下载喜欢的色彩。'
                                     : '可稍后刷新，或先使用我的预设。',
                                 textAlign: TextAlign.center,
                                 style: TextStyle(
@@ -959,7 +1045,7 @@ class _LibraryPageState extends State<LibraryPage> {
                 )
               : LegacyPresetGrid(
                   rows: rows,
-                  core: widget.state.core,
+                  state: widget.state,
                   owner: widget.state.session['user']?['id'] as String? ?? '',
                   onOpen: detail,
                   onRemove: presetActions,

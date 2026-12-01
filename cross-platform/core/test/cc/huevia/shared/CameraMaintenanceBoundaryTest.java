@@ -34,12 +34,15 @@ public final class CameraMaintenanceBoundaryTest {
         Thread work=new Thread(()->{try{call(camera,"camera.keepAlive",SharedRuntime.map("session",firstSession),"busy-read");}catch(Throwable error){failed.set(error);}});
         work.start();yes(first.entered.await(2,TimeUnit.SECONDS));before=first.reads.get();yes(!camera.maintain(()->false));yes(first.reads.get()==before);
         first.release.countDown();work.join(2000);yes(!work.isAlive());yes(failed.get()==null);first.block=false;
-        // A real scheduled blocked read is cancelled immediately when foreground/protection ends.
+        // Leaving the foreground retires future ticks without aborting the active PTP read.
         Peer held=new Peer();next.set(held);connected=connect(camera,"held");held.block=true;camera.setMaintenanceAllowed(true);
         yes(held.entered.await(5,TimeUnit.SECONDS));String retiredJob=camera.maintenanceJob();yes(!retiredJob.isEmpty());
-        camera.setMaintenanceAllowed(false);yes(!camera.maintenanceActive());yes(held.closed.get()==1);
+        camera.setMaintenanceAllowed(false);yes(!camera.maintenanceActive());yes(held.isOpen());
+        held.release.countDown();
+        yes(Boolean.TRUE.equals(call(camera,"camera.status",Collections.emptyMap(),"held-status").get("connected")));
+        yes(held.closed.get()==0);
         Peer replacement=new Peer();next.set(replacement);connect(camera,"replacement");
-        camera.cancelMaintenance(retiredJob);camera.cancel(retiredJob);yes(replacement.isOpen());yes(replacement.closed.get()==0);
+        camera.cancel(retiredJob);yes(replacement.isOpen());yes(replacement.closed.get()==0);
         camera.setMaintenanceAllowed(true);camera.disconnect();yes(!camera.maintenanceActive());yes(!replacement.isOpen());
         Peer preparing=new Peer();preparing.holdConnect=true;next.set(preparing);failed.set(null);
         Thread opening=new Thread(()->{try{connect(camera,"preparing");}catch(Throwable error){failed.set(error);}});opening.start();

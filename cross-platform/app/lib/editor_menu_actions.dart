@@ -20,11 +20,13 @@ extension _EditorMenuActions on _EditorPageState {
           : HueIconKind.star,
     EditorMoreAction.histogram => HueIconKind.histogram,
     EditorMoreAction.versions => HueIconKind.stack,
+    EditorMoreAction.info => HueIconKind.file,
     EditorMoreAction.detail => HueIconKind.detail,
     EditorMoreAction.allFilters => HueIconKind.grid,
     EditorMoreAction.optimize => HueIconKind.cleanup,
     EditorMoreAction.recipes || EditorMoreAction.copy => HueIconKind.recipe,
     EditorMoreAction.composition => HueIconKind.crop,
+    EditorMoreAction.lighting => HueIconKind.adjust,
     EditorMoreAction.undoCopy => HueIconKind.undo,
     EditorMoreAction.continueDraft => HueIconKind.receipts,
     EditorMoreAction.resetColour => HueIconKind.adjust,
@@ -65,6 +67,8 @@ extension _EditorMenuActions on _EditorPageState {
         histogram.toggle(recipe.clone().data, sourceSha);
       case EditorMoreAction.versions:
         await openTool(savedVersions: true);
+      case EditorMoreAction.info:
+        await showPhotoInfo();
       case EditorMoreAction.detail:
         await openDetails();
       case EditorMoreAction.allFilters:
@@ -76,6 +80,8 @@ extension _EditorMenuActions on _EditorPageState {
         await openTool();
       case EditorMoreAction.composition:
         await openCrop();
+      case EditorMoreAction.lighting:
+        await openLegacyTools(lighting: true);
       case EditorMoreAction.copy:
         await openTool(copying: true);
       case EditorMoreAction.undoCopy:
@@ -89,6 +95,17 @@ extension _EditorMenuActions on _EditorPageState {
       case EditorMoreAction.delete:
         await deleteFromEditor();
     }
+  }
+
+  Future<void> showPhotoInfo() async {
+    final photo = widget.photo;
+    await showPhotoDetails(
+      context,
+      initial: PhotoDetails.local(photo),
+      details: readPhotoDetails(widget.state, photo, owner),
+      state: widget.state,
+      owner: owner,
+    );
   }
 
   Future<void> toggleFavourite() async {

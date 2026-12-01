@@ -44,6 +44,32 @@ const previewPhoto = <String, dynamic>{
 };
 
 void main() {
+  test(
+    'A catalog preview denial drains queued thumbnails until a new session',
+    () async {
+      final core = PreviewCore();
+      final previews = CameraPreviews(core)..setSession('hotspot');
+      final photo = {...previewPhoto, 'catalogOnly': true};
+      final active = previews.load(photo);
+      final queued = previews.load({...photo, 'handle': 2});
+      core.replies.first.complete({
+        'session': 'hotspot',
+        'handle': 1,
+        'catalogPreviewUnavailable': true,
+      });
+      expect((await active).unavailable, isTrue);
+      expect((await queued).unavailable, isTrue);
+      previews.reset('hotspot');
+      expect((await previews.load(photo, refresh: true)).unavailable, isTrue);
+      expect(core.calls, hasLength(1));
+
+      previews.setSession('camera-hotspot');
+      final next = previews.load(photo);
+      core.replies[1].complete(core.response(1));
+      expect((await next).path, isNotNull);
+      previews.dispose();
+    },
+  );
   test('Visible thumbnails share one serialized camera read and one future per object', () async {
     final core = PreviewCore();
     final loader = CameraPreviews(core)..setSession('session');

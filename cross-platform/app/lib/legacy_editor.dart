@@ -3,6 +3,8 @@ part of 'editor.dart';
 const _editorYellow = Color(0xffffe335);
 const _editorWhite = Color(0xfff4f5f7);
 const _editorMuted = Color(0xffc8cdca);
+const _editorFilterSurface = Color(0xe5232b26);
+const _editorActionSurface = Color(0x9c101412);
 
 extension _LegacyWorkspace on _EditorPageState {
   Future<void> openRetouch({bool patch = false}) async {
@@ -432,7 +434,7 @@ extension _LegacyWorkspace on _EditorPageState {
         height: 48,
         child: Center(
           child: Material(
-            color: disk ? const Color(0x9c101412) : Colors.transparent,
+            color: disk ? _editorActionSurface : Colors.transparent,
             shape: const CircleBorder(),
             child: InkWell(
               customBorder: const CircleBorder(),
@@ -660,6 +662,8 @@ extension _LegacyWorkspace on _EditorPageState {
     Json? heldComparisonRecipe,
     BuildContext? viewContext,
     bool showCompareButton = true,
+    bool compareButtonAtBottom = false,
+    bool compareReadOnly = false,
   }) {
     final details = editorDetailBindings(
       viewContext: viewContext ?? context,
@@ -685,6 +689,7 @@ extension _LegacyWorkspace on _EditorPageState {
                 detailController: details.effect,
                 originalDetailController: details.original,
                 viewportState: editingViewport,
+                fitPreview: tab == 4 && embeddedTool == null,
                 viewportPlane: EditingViewportPlane.fromRecipe(
                   object(displayedOverlay?['recipe'] ?? recipe.data),
                   sourceSize: Size(
@@ -751,8 +756,12 @@ extension _LegacyWorkspace on _EditorPageState {
               ),
             if (showCompareButton)
               Positioned(
-                top: 9,
-                right: 9,
+                top: compareButtonAtBottom ? null : 9,
+                bottom: compareButtonAtBottom ? 12 : null,
+                right: math.max(
+                  12,
+                  MediaQuery.systemGestureInsetsOf(context).right + 8,
+                ),
                 child: SizedBox(
                   width: 48,
                   height: 48,
@@ -760,6 +769,7 @@ extension _LegacyWorkspace on _EditorPageState {
                     color: const Color(0x9c101412),
                     shape: const CircleBorder(),
                     child: IconButton(
+                      key: const Key('editor-compare-toggle'),
                       tooltip: compare ? '显示效果' : '对比原图',
                       onPressed:
                           toolsEnabled && widget.photo.info['raw'] != true
@@ -767,7 +777,7 @@ extension _LegacyWorkspace on _EditorPageState {
                               refreshWorkspace(() => compare = !compare);
                               revision++;
                               debounce?.cancel();
-                              unawaited(render());
+                              unawaited(render(readOnly: compareReadOnly));
                             }
                           : null,
                       icon: const HueIcon(
@@ -848,12 +858,19 @@ extension _LegacyWorkspace on _EditorPageState {
           ),
           Expanded(
             child: Center(
-              child: Text(
-                recipe.data['presetId'] == ''
+              child: PresetDisplayName(
+                state: widget.state,
+                title: recipe.data['presetId'] == ''
                     ? '原图'
                     : '${recipe.data['presetName']}',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+                preset: selectedFilter,
+                presetId: recipe.data['presetId'] as String? ?? '',
+                cameraName: recipe.data['presetCameraName'] as String? ?? '',
+                textAlign: TextAlign.center,
+                cameraStyle: const TextStyle(
+                  color: Colors.white70,
+                  fontSize: 11,
+                ),
                 style: const TextStyle(color: _editorWhite, fontSize: 11),
               ),
             ),
@@ -870,6 +887,10 @@ extension _LegacyWorkspace on _EditorPageState {
 
   void selectWorkspaceMode(int next) {
     if (!toolsEnabled) return;
+    if (next == 10) {
+      unawaited(openLegacyTools(lighting: true));
+      return;
+    }
     if (next == 8) {
       unawaited(openRetouch());
       return;
@@ -886,6 +907,7 @@ extension _LegacyWorkspace on _EditorPageState {
           for (final entry in [
             (0, '滤镜', HueIconKind.filter),
             (1, '调节', HueIconKind.adjust),
+            (10, '光影', HueIconKind.brightness),
             (3, '裁切', HueIconKind.crop),
             (8, '人像', HueIconKind.person),
             (4, '边框', HueIconKind.frame),
@@ -1112,6 +1134,8 @@ extension _LegacyWorkspace on _EditorPageState {
         if (!compact) SizedBox(height: 12 * scale),
         Expanded(
           child: SingleChildScrollView(
+            key: const PageStorageKey('editor-adjustment-tools'),
+            controller: adjustmentToolsScroll,
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.symmetric(horizontal: 10),
             child: Row(
@@ -1218,6 +1242,7 @@ extension _LegacyWorkspace on _EditorPageState {
     owner: owner,
     recipe: recipe.data,
     enabled: toolsEnabled,
+    settingsInDock: true,
     canUndo: undo.isNotEmpty,
     canRedo: redo.isNotEmpty,
     onUndo: () => history(false),
@@ -1244,7 +1269,7 @@ extension _LegacyWorkspace on _EditorPageState {
         outlinedButtonTheme: OutlinedButtonThemeData(
           style: OutlinedButton.styleFrom(
             foregroundColor: _editorWhite,
-            backgroundColor: const Color(0x9c101412),
+            backgroundColor: _editorActionSurface,
             side: BorderSide.none,
             minimumSize: const Size(48, 48),
             shape: const StadiumBorder(),
@@ -1345,7 +1370,15 @@ extension _LegacyWorkspace on _EditorPageState {
                           : tab == 1
                           ? adjustmentDock(scale, compact)
                           : tab == 0
-                          ? filterDock()
+                          ? DecoratedBox(
+                              decoration: const BoxDecoration(
+                                color: _editorFilterSurface,
+                                borderRadius: BorderRadius.vertical(
+                                  top: Radius.circular(20),
+                                ),
+                              ),
+                              child: filterDock(),
+                            )
                           : tab == 4
                           ? borderDock()
                           : tab == 3

@@ -14,11 +14,13 @@ Future<T?> hueDialog<T>({
   required BuildContext context,
   required WidgetBuilder builder,
   Color? barrierColor,
+  bool barrierDismissible = true,
 }) async {
   final route = DialogRoute<T>(
     context: context,
     builder: builder,
     barrierColor: barrierColor ?? const Color(0x8a000000),
+    barrierDismissible: barrierDismissible,
     themes: InheritedTheme.capture(
       from: context,
       to: Navigator.of(context, rootNavigator: true).context,

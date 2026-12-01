@@ -11,14 +11,40 @@ import java.util.function.*;
 
 /** Shared read-only photo session. Handles are scoped to the connection that enumerated them. */
 public final class SharedCamera {
-    public interface Connectors { PtpIpClient.SocketConnector create(String host,int port,boolean fuji)throws IOException; }
+    private static final int[] ALBUM_READ_OPERATIONS = {
+        PtpConstants.GET_STORAGE_IDS, PtpConstants.GET_OBJECT_HANDLES,
+        PtpConstants.GET_OBJECT_INFO, PtpConstants.GET_OBJECT
+    };
+
+    public interface Connectors {
+        PtpIpClient.SocketConnector create(String host,int port,boolean fuji)throws IOException;
+        default PtpIpClient.SocketConnector createHotspot(String host,int port)throws IOException {
+            throw new IOException("当前平台尚未提供手机热点连接通道。");
+        }
+    }
+    public interface FujifilmRoute { WifiEndpoint select(int port)throws IOException; }
+    public interface FujifilmWifiJoin {
+        WifiEndpoint select(String ssid,String password,int port,BooleanSupplier cancel)throws IOException;
+    }
+    public static final class WifiEndpoint implements AutoCloseable {
+        public final String host;
+        public final PtpIpClient.SocketConnector connector;
+        private final Runnable release;
+        public WifiEndpoint(String host,PtpIpClient.SocketConnector connector){this(host,connector,()->{});}
+        public WifiEndpoint(String host,PtpIpClient.SocketConnector connector,Runnable release){this.host=host;this.connector=connector;this.release=release;}
+        @Override public void close(){release.run();}
+    }
     public interface WiredConnections {
         String devices()throws IOException;
         PhotoCameraClient create(String id)throws IOException;
+        default PhotoCameraClient createForRecovery(String id)throws IOException{throw new IOException("当前平台未提供 USB 会话恢复。");}
         default SharedSlots.Transport openSlots(String id)throws IOException{throw new IOException("此设备未提供原始 PTP 优化校准通道。");}
+        default SharedSlots.Transport adoptSlots(String id,PhotoCameraClient photo)throws IOException{return null;}
+        default SharedWiredRemote.Wire remoteWire(PhotoCameraClient photo)throws IOException{return null;}
     }
     private WiredConnections wired;
     private volatile String transport="wifi";
+    private volatile boolean phoneHotspot;
     private volatile SharedCameraMaintenance maintenance;
     private volatile Runnable maintenanceObserver;
     private volatile boolean maintenanceConnecting;
@@ -26,6 +52,9 @@ public final class SharedCamera {
     interface Clients { PhotoCameraClient create(PtpIpClient.SocketConnector connector,boolean fuji); }
     private final File root;
     private final Connectors connectors;
+    private FujifilmRoute fujifilmRoute;
+    private FujifilmWifiJoin fujifilmWifiJoin;
+    private WifiEndpoint joinedWifi;
     private final Clients clients;
     private final SharedCameraPreviews previews;
     private final LongSupplier clock;
@@ -50,13 +79,33 @@ public final class SharedCamera {
     private boolean downloadTrusted;
     private List<Long> resolveHandles;
     private PtpDeviceInfo device;
+    private volatile HotspotPairing pendingHotspotPairing;
+    private static final class HotspotPairing {
+        final PtpIpClient client;
+        final String id=UUID.randomUUID().toString();
+        final String code;
+        final long created;
+        HotspotPairing(PtpIpClient client,String code,long created){this.client=client;this.code=code;this.created=created;}
+        boolean expired(long now){return now-created>=60_000_000_000L;}
+    }
     private boolean largeThumbnailUnavailable;
-    private boolean indexedRaw,indexReady;
+    private boolean indexedRaw,indexReady,photoReadsAvailable,nikonHotspotAlbumDenied;
     private int unavailableStorages;
     private final List<Long> handles=new ArrayList<>();
     private final Map<Long,PtpObjectInfo> observed=new LinkedHashMap<>();
+    private static final class CatalogOriginal {
+        final PtpObjectInfo info,listed;
+        final int operation;
+        CatalogOriginal(PtpObjectInfo info,PtpObjectInfo listed,int operation){this.info=info;this.listed=listed;this.operation=operation;}
+    }
+    private final Map<Long,CatalogOriginal> catalogOriginals=new LinkedHashMap<>();
+    private Map<Long,PtpObjectInfo> nikonCatalog;
+    private boolean catalogPreviewUnavailable,nikonGeneratedPreviewUnsupported;
+    private String failedNikonPreviewEndpoint="",previewRecoverySession="";
     public SharedCamera(String root,Connectors connectors)throws IOException{this(root,connectors,(connector,fuji)->fuji?new FujifilmPhotoClient(connector):new PtpIpClient(connector));ConnectionTrace.configure(new File(this.root,"camera-trace.log"));}
     public SharedCamera(String root,Connectors connectors,WiredConnections wired)throws IOException{this(root,connectors);this.wired=wired;}
+    public void setFujifilmRoute(FujifilmRoute route){fujifilmRoute=route;}
+    public void setFujifilmWifiJoin(FujifilmWifiJoin join){fujifilmWifiJoin=join;}
     SharedCamera(String root,Connectors connectors,WiredConnections wired,LongSupplier clock)throws IOException{this(root,connectors,(connector,fuji)->fuji?new FujifilmPhotoClient(connector):new PtpIpClient(connector),clock);this.wired=wired;}
     SharedCamera(String root,Connectors connectors,Clients clients)throws IOException{this(root,connectors,clients,System::nanoTime);}
     SharedCamera(String root,Connectors connectors,Clients clients,LongSupplier clock)throws IOException{this.root=new File(root).getCanonicalFile();this.connectors=connectors;this.clients=clients;this.clock=clock;previews=new SharedCameraPreviews(this.root);}
@@ -71,12 +120,14 @@ public final class SharedCamera {
     }
     /** Includes Wi-Fi connection preparation for Android's local-network demand, never heartbeats before readiness. */
     public boolean maintenanceActive(){SharedCameraMaintenance clock=maintenance;return clock!=null&&clock.allowed()&&(clock.active()||maintenanceConnecting&&transport.equals("wifi"));}
+    /** A phone-hosted AP has no client Wi-Fi Network to request or retain. */
+    public boolean requiresCameraWifiNetwork(){return maintenanceActive()&&!phoneHotspot;}
     public boolean maintenanceConnection(){PhotoCameraClient photo=client;SharedSlots control=slots;return transport.equals("wifi")&&(photo!=null&&photo.isOpen()||control!=null&&control.isConnected());}
+    public boolean maintenancePhoneHotspot(){return phoneHotspot&&maintenanceConnection();}
     boolean maintenancePreparing(){return transport.equals("wifi")&&maintenanceConnecting;}
     void notifyMaintenanceObserver(){Runnable observer=maintenanceObserver;if(observer!=null)try{observer.run();}catch(RuntimeException ignored){}}
     private void maintenanceChanged(){SharedCameraMaintenance clock=maintenance;if(clock!=null)clock.reconcile();}
     String maintenanceJob(){return maintenanceJob;}
-    void cancelMaintenance(String job){if(!job.isEmpty())abortTransport(job);}
     private void heartbeatFailure(){
         connectionNotice="相机 Wi-Fi 连接已断开，请重新连接后继续。";String owned;
         synchronized(transportOwnership){if(activeRequest==null)return;owned=activeRequest.job;}
@@ -91,12 +142,12 @@ public final class SharedCamera {
             if(remote!=null)return false;
             String expected=slots!=null&&slots.isConnected()?slotsSession:session;
             String job="camera-heartbeat-"+UUID.randomUUID();maintenanceJob=job;
-            try{request("camera.keepAlive",SharedJson.encode(SharedRuntime.map("session",expected)),job,cancelled,value->{});return true;}
+            try{request("camera.keepAlive",SharedJson.encode(SharedRuntime.map("session",expected)),job,()->false,value->{});return true;}
             finally{if(maintenanceJob.equals(job))maintenanceJob="";}
         }
     }
     private void abortTransport(String expectedJob){
-        PhotoCameraClient current;SharedSlots.Transport channel;
+        PhotoCameraClient current;SharedSlots.Transport channel;WifiEndpoint wifi;
         synchronized(transportOwnership){
             ActiveRequest request=activeRequest;
             if(expectedJob!=null){
@@ -105,15 +156,16 @@ public final class SharedCamera {
             }else if(request!=null)request.cancelled=true;
             // Detach before closing so no later operation can reuse an in-flight owner.
             maintenanceConnecting=false;transportRevision++;current=client;client=null;channel=slots==null?null:slots.transportSnapshot();
+            wifi=joinedWifi;joinedWifi=null;
             if(channel!=null)slots.detachTransport(channel);
-            if(current!=null||channel!=null)transportsClosing++;
+            if(current!=null||channel!=null||wifi!=null)transportsClosing++;
         }
-        closeDetachedTransport(current,channel);
+        closeDetachedTransport(current,channel,wifi);
     }
     /** The caller has already detached and registered these exact owners. */
-    private void closeDetachedTransport(PhotoCameraClient current,SharedSlots.Transport channel){
-        if(current==null&&channel==null)return;
-        try{try{if(current!=null)current.close();}finally{if(channel!=null)channel.close();}}
+    private void closeDetachedTransport(PhotoCameraClient current,SharedSlots.Transport channel,WifiEndpoint wifi){
+        if(current==null&&channel==null&&wifi==null)return;
+        try{try{if(current!=null)current.close();}finally{try{if(channel!=null)channel.close();}finally{if(wifi!=null)wifi.close();}}}
         finally{synchronized(transportOwnership){transportsClosing--;transportOwnership.notifyAll();}}
     }
     public synchronized String request(String operation,String json,String job,BooleanSupplier cancel,DoubleConsumer progress)throws IOException{
@@ -136,7 +188,10 @@ public final class SharedCamera {
         if(operation.equals("camera.usb.devices")){if(wired==null)throw new IOException("本平台未提供 USB 相机接口。");return SharedJson.object(wired.devices());}
         if(operation.equals("camera.diagnostics"))return SharedRuntime.map("connected",client!=null&&client.isOpen(),"totalHandles",handles.size(),"observedObjects",observed.size(),"trace",ConnectionTrace.snapshot());
         if(operation.equals("camera.keepAlive")){
-            check(cancel);if(!transport.equals("wifi")||remote!=null)return status();
+            check(cancel);
+            HotspotPairing pairing=pendingHotspotPairing;
+            if(!transport.equals("wifi")||remote!=null||live!=null&&live.usesNikonQueue()
+                    ||pairing!=null&&!pairing.expired(clock.getAsLong()))return status();
             String expected=SharedRuntime.text(p,"session",64);
             if(slots!=null&&slots.isConnected()){
                 if(!expected.equals(slotsSession))return status();
@@ -146,7 +201,7 @@ public final class SharedCamera {
             }else{
                 require(p);PhotoCameraClient photo=client;
                 try{
-                    if(photo instanceof PtpIpClient&&device!=null&&device.supportsOperation(0x1004)){
+                    if(photoReadsAvailable&&photo instanceof PtpIpClient){
                         if(PtpStorageIds.parse(photo.getData(0x1004,4096)).length>64)throw new IOException("相机存储空间数量超过浏览上限。");
                     }else PtpDeviceInfo.parseRedacted(photo.readAlbumDeviceInfo());
                 }catch(PtpResponseException response){throw response;}
@@ -162,38 +217,86 @@ public final class SharedCamera {
         }
         if(operation.equals("camera.connect")){
             String selected=SharedRuntime.text(p,"transport",16);boolean usb=selected.equals("usb");
+            boolean recoverUsb=Boolean.TRUE.equals(p.get("recoverUsbSession"));
             if(!selected.isEmpty()&&!selected.equals("wifi")&&!usb)throw new IOException("相机连接方式无效。");
-            String host=usb?"usb":SharedRuntime.text(p,"host",253);int port=usb?0:SharedRuntime.integer(p,"port",15740);
-            if(!usb&&(host.isEmpty()||port<1||port>65535))throw new IOException("相机地址或端口无效。");
             String protocol=SharedRuntime.text(p,"protocol",32);if(!protocol.equals("nikon")&&!protocol.equals("fujifilm")||usb&&!protocol.equals("nikon"))throw new IOException("请选择受支持的相机协议。");
+            boolean fuji=protocol.equals("fujifilm");
+            String wifiMode=SharedRuntime.text(p,"wifiMode",32);
+            if(!wifiMode.isEmpty()&&!wifiMode.equals("cameraHotspot")&&!wifiMode.equals("phoneHotspot"))throw new IOException("请选择受支持的 Wi-Fi 连接方式。");
+            boolean hotspot=!usb&&wifiMode.equals("phoneHotspot");
+            if(hotspot&&fuji)throw new IOException("手机热点连接目前仅用于尼康相机。");
+            String ssid=fuji?SharedRuntime.text(p,"wifiSsid",32):"";
+            if(!ssid.isEmpty()&&fujifilmWifiJoin==null)throw new IOException("当前系统请通过 Wi-Fi 设置连接相机热点。");
+            String host=usb?"usb":SharedRuntime.text(p,"host",253).trim();
+            if(!usb&&fuji&&host.isEmpty())host="192.168.0.1";
+            int port=usb?0:SharedRuntime.integer(p,"port",fuji?55740:15740);
+            if(!usb&&(host.isEmpty()||port<1||port>65535))throw new IOException("相机地址或端口无效。");
             if(usb&&wired==null)throw new IOException("本平台未提供 USB 相机接口。");
+            if(recoverUsb&&!usb)throw new IOException("仅 USB 连接支持此会话恢复。");
+            if(usb&&(recoverUsb||Boolean.TRUE.equals(p.get("requireDisconnected")))&&Boolean.TRUE.equals(status().get("connected")))throw new IOException("已有相机连接，请断开后再连接这台相机。");
             if(usb&&live!=null)throw new IOException("请先停止边拍边传，再切换为有线连接。");
             String usbId=usb?SharedRuntime.text(p,"deviceId",256):"";if(usb&&usbId.isEmpty())throw new IOException("请选择 USB 相机。");
-            disconnect();boolean fuji=protocol.equals("fujifilm");transport=usb?"usb":"wifi";maintenanceConnecting=!usb;notifyMaintenanceObserver();
-            ConnectAttempt attempt=new ConnectAttempt(cancel,progress);PhotoCameraClient next=null;
+            String replaceSession=SharedRuntime.text(p,"replaceSession",64);
+            if(!replaceSession.isEmpty()){
+                Map<String,Object> current=status();
+                if(Boolean.TRUE.equals(current.get("connected"))&&!replaceSession.equals(current.get("session")))throw new IOException("相机连接已改变，请确认后重试连接。");
+            }
+            // Reject an invalid local route before replacing a healthy session.
+            PtpIpClient.SocketConnector hotspotConnector=hotspot?connectors.createHotspot(host,port):null;
+            disconnect();transport=usb?"usb":"wifi";phoneHotspot=hotspot;maintenanceConnecting=!usb;notifyMaintenanceObserver();
+            ConnectAttempt attempt=new ConnectAttempt(cancel,progress);PhotoCameraClient next=null;WifiEndpoint joined=null;
             try{
                 attempt.stage(usb?"等待外接相机授权":"检查相机 Wi-Fi 通道",.05);check(attempt);
-                next=usb?wired.create(usbId):clients.create(connectors.create(host,port,fuji),fuji);attempt.own(next);check(attempt);
+                if(!ssid.isEmpty()){
+                    attempt.stage("等待系统连接相机 Wi-Fi",.065);
+                    joined=fujifilmWifiJoin.select(ssid,SharedRuntime.text(p,"wifiPassword",64),port,attempt);
+                    host=joined.host;next=clients.create(joined.connector,true);
+                }else if(!usb&&fuji&&Boolean.TRUE.equals(p.get("automaticHost"))&&fujifilmRoute!=null){
+                    WifiEndpoint endpoint=fujifilmRoute.select(port);
+                    host=endpoint.host;
+                    next=clients.create(endpoint.connector,true);
+                }else if(usb){
+                    next=recoverUsb?wired.createForRecovery(usbId):wired.create(usbId);
+                }else next=clients.create(hotspot?hotspotConnector:connectors.create(host,port,fuji),fuji);
+                attempt.own(next);check(attempt);
                 attempt.stage(usb?"打开外接相机会话并准备目录":"连接相机通道",usb?.4:.1);
                 final int[] channels={0};
                 next.setConnectionStageListener(stage->{
                     if(stage==PhotoCameraClient.ConnectionStage.WAITING_CONFIRMATION)attempt.stage("等待相机确认连接",.2);
-                    else if(stage==PhotoCameraClient.ConnectionStage.READING_PHOTOS)attempt.stage("读取相机信息",.55);
+                    else if(stage==PhotoCameraClient.ConnectionStage.READING_PHOTOS)attempt.stage("准备读取相机照片",.55);
+                    else if(fuji)attempt.stage("建立富士传图会话",.4);
                     else attempt.stage(channels[0]++==0?"连接相机通道":"建立事件通道与相机会话",channels[0]==1?.1:.4);
                 });
-                byte[] guid=guid(),info=next.connect(host,port,guid,"Huevia");device=PtpDeviceInfo.parseRedacted(info);
+                byte[] guid=guid(),info=next.connect(host,port,guid,"Huevia");
+                PtpDeviceInfo capabilities=PtpDeviceInfo.parseRedacted(info);
                 check(attempt);attempt.stage("检查相机读取能力",.6);
-                if(!fuji&&!device.isNikonCamera())throw new IOException("相机未确认尼康协议身份。");
-                for(int op:new int[]{0x1004,0x1007,0x1008,0x1009})if(!device.supportsOperation(op))throw new IOException("相机未提供照片读取能力。");
+                if(!fuji&&!capabilities.isNikonCamera())throw new IOException("相机未确认尼康协议身份。");
+                boolean canReadAlbum=hasAlbumReadOperations(capabilities,hotspot?"HOTSPOT_ALBUM_INITIAL_MISSING":null);
+                if(hotspot&&!canReadAlbum){
+                    // The first GetDeviceInfo preceded OpenSession. Recheck capabilities in the open session.
+                    info=next.readAlbumDeviceInfo();
+                    check(attempt);
+                    capabilities=PtpDeviceInfo.parseRedacted(info);
+                    if(!capabilities.isNikonCamera())throw new IOException("相机未确认尼康协议身份。");
+                    canReadAlbum=hasAlbumReadOperations(capabilities,"HOTSPOT_ALBUM_SESSION_MISSING");
+                }
+                if(!canReadAlbum&&!hotspot)throw new IOException("相机未提供照片读取能力。");
+                photoReadsAvailable=canReadAlbum;
+                if(hotspot)traceHotspotToolCapabilities(capabilities);
+                device=capabilities;
                 session=UUID.randomUUID().toString();PtpDeviceInfo identityInfo=device;
                 try{identityInfo=PtpDeviceInfo.parse(info);}catch(PtpProtocolException optionalSerial){}
                 downloadIdentity(next,identityInfo);resolveHandles=null;largeThumbnailUnavailable=false;
+                nikonCatalog=null;catalogOriginals.clear();catalogPreviewUnavailable=false;
+                nikonGeneratedPreviewUnsupported=failedNikonPreviewEndpoint.equals(nikonPreviewEndpoint(next));
+                previewRecoverySession="";
                 attempt.stage("相机连接已建立",.7);check(attempt);
-                attempt.complete();connectionNotice="";progress.accept(1);return status();
+                attempt.complete(joined);joined=null;connectionNotice="";progress.accept(1);return status();
             }catch(IOException|RuntimeException failure){if(next!=null)next.close();client=null;session="";attempt.rethrowIfStopped();throw failure;}
-            finally{attempt.close();if(next!=null)next.setConnectionStageListener(null);}
+            finally{attempt.close();if(next!=null)next.setConnectionStageListener(null);if(joined!=null)joined.close();}
         }
         if(operation.equals("camera.status"))return status();
+        if(operation.startsWith("camera.pairing."))return hotspotPairing(operation,p,cancel);
         // Remote and Picture Control each own a separate, explicitly granted state machine.
         if(operation.equals("camera.slots.open")){maintenanceConnecting=transport.equals("wifi");return openSlots(p,cancel);}
         if(operation.startsWith("camera.slots.")){
@@ -210,8 +313,11 @@ public final class SharedCamera {
         if(operation.equals("camera.remote.open")){
             require(p);if(live!=null)throw new IOException("请先停止边拍边传，再打开遥控拍摄。");
             if(remote!=null){remote.close();remote=null;}
+            rawPairing=null;
             SharedRemote next=new SharedRemote(root);
-            try{Object opened=next.open(client,device,session);remote=next;return opened;}
+            try{Object opened=transport.equals("usb")&&wired!=null
+                    ?next.openWired(client,wired.remoteWire(client),session):next.open(client,device,session,phoneHotspot);
+                remote=next;return opened;}
             catch(IOException|RuntimeException error){next.close();throw error;}
         }
         if(operation.startsWith("camera.remote.")){
@@ -220,6 +326,41 @@ public final class SharedCamera {
         }
         if(remote!=null)throw new IOException("遥控正在使用此会话，请返回相册后再操作。");
         require(p);PhotoCameraClient current=client;
+        if(operation.equals("camera.live.start")){
+            if(!device.isNikonCamera())throw new IOException("富士相机的无线模式暂不支持边拍边传，请拍摄后手动接收。");
+            if(live!=null)throw new IOException("边拍边传已开启，请先停止当前拍摄项目。");
+            PtpIpClient queue=usesNikonHotspotTransfer()? (PtpIpClient)current : null;
+            if(queue==null&&!photoReadsAvailable)throw new IOException("当前连接未开放照片接收。");
+            SharedCameraLiveDiscovery next=new SharedCameraLiveDiscovery(current,session,clock,liveCameraId(),liveTrusted(),queue);
+            Map<String,Object> result=next.start(p,cancel);live=next;return result;
+        }
+        if(operation.startsWith("camera.live.")){
+            if(live==null)throw new IOException("边拍边传尚未开启。");
+            if(operation.equals("camera.live.poll"))return live.poll(p,cancel);
+            if(operation.equals("camera.live.ack")){
+                live.require(p);
+                String original=live.usesNikonQueue()?new SharedLiveIngest(root).committedOriginalHash(p,live.cameraId()):null;
+                if(live.usesNikonQueue()&&original==null)
+                    throw new IOException("原片尚未保存到本次拍摄项目。已保留相机端的发送记录。");
+                return live.ack(p,original,cancel,progress);
+            }
+            if(operation.equals("camera.live.stop")){
+                live.require(p);
+                return stopLive(current,!Boolean.FALSE.equals(p.get("preserveConnection")),cancel,progress);
+            }
+            throw new IOException("未知的边拍边传操作。");
+        }
+        boolean queuedDownload=live!=null&&live.usesNikonQueue()
+                &&operation.equals("camera.download")&&p.containsKey("watchId");
+        if(live!=null&&live.usesNikonQueue()&&!queuedDownload)
+            throw new IOException("相机正在发送照片，请先停止边拍边传。");
+        if(!photoReadsAvailable&&!queuedDownload)
+            throw new IOException(usesNikonHotspotTransfer()
+                    ?"当前手机热点连接只接收相机发送的照片。请使用「边拍边传」，或切换到相机热点浏览存储卡。"
+                    :"当前连接未开放照片读取。要浏览或传照片，请使用相机热点或 USB 有线连接。");
+        if(operation.equals("camera.catalog.prepareDownload"))return prepareCatalogDownloads(p,cancel);
+        if(nikonCatalog!=null&&operation.startsWith("camera.raw."))
+            throw new IOException("请切换到 RAW 原片查看，再选择要接收的照片。");
         if(operation.equals("camera.resolve"))return resolve(p,cancel);
         if(operation.equals("camera.raw.pair")){
             if(live!=null)throw new IOException("请先停止边拍边传，再核对 RAW 原文件。");
@@ -233,89 +374,204 @@ public final class SharedCamera {
             if(operation.equals("camera.raw.select")){PtpObjectInfo selected=rawPairing.select(p,cancel);long handle=number(p,"handle");observed.put(handle,selected);return SharedRuntime.map("session",session,"item",SharedCameraRawPairing.row(handle,selected));}
             throw new IOException("未知的 RAW 配对操作。");
         }
-        if(operation.equals("camera.live.start")){
-            if(!device.isNikonCamera())throw new IOException("富士 X-T20 的无线模式暂不支持边拍边传，请拍摄后手动接收。");
-            if(live!=null)throw new IOException("边拍边传已开启，请先停止当前拍摄项目。");
-            SharedCameraLiveDiscovery next=new SharedCameraLiveDiscovery(current,session,clock,liveCameraId(),liveTrusted());
-            Map<String,Object> result=next.start(p,cancel);live=next;return result;
-        }
-        if(operation.startsWith("camera.live.")){
-            if(live==null)throw new IOException("边拍边传尚未开启。");
-            if(operation.equals("camera.live.poll"))return live.poll(p,cancel);
-            if(operation.equals("camera.live.ack"))return live.ack(p);
-            if(operation.equals("camera.live.stop")){live.require(p);live.stop();live=null;return SharedRuntime.map("stopped",true);}
-            throw new IOException("未知的边拍边传操作。");
-        }
         if(operation.equals("camera.page")){
             int offset=SharedRuntime.integer(p,"offset",0),limit=SharedRuntime.integer(p,"limit",24);
             boolean raw=Boolean.TRUE.equals(p.get("raw")),refresh=Boolean.TRUE.equals(p.get("refresh"));
             if(refresh||!indexReady||indexedRaw!=raw){if(offset!=0)throw new IOException("刷新或切换相机格式须从第一页开始。");inventory(cancel,raw);}
             if(offset<0||offset>handles.size()||limit<1||limit>60)throw new IOException("相机分页参数无效。");
+            if(nikonCatalog!=null)return nikonCatalogPage(offset,limit,cancel);
             List<Object> rows=new ArrayList<>();int cursor=offset,scanned=0;
             current.beginPhotoPage();try{
                 while(cursor<handles.size()&&rows.size()<limit&&scanned++<300){check(cancel);long handle=handles.get(cursor++);PtpObjectInfo info;
-                    try{info=PtpObjectInfo.parse(current.getData(0x1008,65536,handle));}catch(PtpResponseException gone){if(gone.responseCode()==0x2009)continue;throw gone;}
+                    try{info=PtpObjectInfo.parse(current.getData(0x1008,65536,handle));}
+                    catch(PtpResponseException rejected){
+                        if(rejected.responseCode()==0x2009)continue;
+                        if(rejected.responseCode()==0x200f&&usesNikonHotspotTransfer()){
+                            if(offset==0&&device.supportsOperation(0x9434)&&openNikonCatalog(cancel,raw)){
+                                // The catalog is independently advertised. It does not authorize original-file reads.
+                                return nikonCatalogPage(0,limit,cancel);
+                            }
+                            nikonHotspotAlbumDenied=true;
+                            photoReadsAvailable=false;
+                            indexReady=false;
+                            ConnectionTrace.mark("NIKON_PC_ALBUM_READ_DENIED");
+                            throw new IOException("当前手机热点连接只接收相机发送的照片。打开「边拍边传」后拍摄新照片，或从机身回放菜单选片发送。",rejected);
+                        }
+                        throw rejected;
+                    }
                     PhotoFormat format=photoFormat(info);if(format!=(raw?PhotoFormat.NEF:PhotoFormat.JPEG))continue;
                     observed.put(handle,info);rows.add(row(handle,info));
                 }
             }finally{current.endPhotoPage();}
-            return SharedRuntime.map("session",session,"items",rows,"nextOffset",cursor,"hasMore",cursor<handles.size(),"totalHandles",handles.size(),"unavailableStorages",unavailableStorages);
+            return photoPage(rows,cursor,false);
         }
         if(operation.equals("camera.thumbnail")){
             check(cancel);long handle=number(p,"handle");PtpObjectInfo info=observed.get(handle);
             if(info==null)throw new IOException("照片不属于当前浏览会话。");
             String key=previews.key(session,handle,info.toBytes());File cached=Boolean.TRUE.equals(p.get("refresh"))?null:previews.cached(key);
             if(cached!=null)return SharedRuntime.map("session",session,"handle",handle,"path",cached.getPath());
-            same(info,PtpObjectInfo.parse(current.getData(0x1008,65536,handle)));check(cancel);
+            if(nikonCatalog!=null&&catalogPreviewUnavailable)return catalogPreviewUnavailable(handle);
+            if(nikonCatalog==null)same(info,PtpObjectInfo.parse(current.getData(0x1008,65536,handle)));
+            check(cancel);
             byte[] jpeg=null;
-            if(device.isNikonCamera()&&device.supportsOperation(0x90c4)&&!largeThumbnailUnavailable){
-                try{jpeg=current.getLargeThumbnail(handle);}
-                catch(PtpResponseException unsupported){int code=unsupported.responseCode();if(code!=0x2005&&code!=0x2010)throw unsupported;if(code==0x2005)largeThumbnailUnavailable=true;}
+            if(nikonCatalog!=null&&device.supportsOperation(PtpIpClient.NIKON_CATALOG_PREVIEW)
+                    &&!nikonGeneratedPreviewUnsupported){
+                String endpoint=nikonPreviewEndpoint(current);
+                try{jpeg=((PtpIpClient)current).getNikonCatalogPreview(device,handle,cancel);}
+                catch(PtpResponseException refused){
+                    int code=refused.responseCode();
+                    if(code==0x200f)return retireCatalogPreviews(handle,PtpIpClient.NIKON_CATALOG_PREVIEW,code);
+                    if(code!=0x2005&&code!=0x2010)throw refused;
+                    if(code==0x2005)nikonGeneratedPreviewUnsupported=true;
+                }
+                catch(IOException failure){
+                    if(current.isOpen()||cancel.getAsBoolean())throw failure;
+                    failedNikonPreviewEndpoint=endpoint;
+                    previewRecoverySession=session;
+                    connectionNotice="相机预览通道已断开，正在恢复手机热点连接。";
+                    ConnectionTrace.mark("NIKON_PC_PREVIEW_TRANSPORT_LOST");
+                    return SharedRuntime.map("session",session,"handle",handle,"catalogPreviewUnavailable",true,
+                            "catalogPreviewTransportLost",true);
+                }
             }
-            if(jpeg==null){check(cancel);if(!device.supportsOperation(0x100a))throw new IOException("相机未提供缩略图，可接收原文件后查看。");jpeg=current.getData(0x100a,8*1024*1024,handle);}
-            check(cancel);same(info,PtpObjectInfo.parse(current.getData(0x1008,65536,handle)));check(cancel);
+            if(jpeg==null&&device.isNikonCamera()&&device.supportsOperation(0x90c4)&&!largeThumbnailUnavailable){
+                try{jpeg=current.getLargeThumbnail(handle);}
+                catch(PtpResponseException unsupported){
+                    int code=unsupported.responseCode();
+                    if(code==0x200f&&nikonCatalog!=null)return retireCatalogPreviews(handle,0x90c4,code);
+                    if(code!=0x2005&&code!=0x2010)throw unsupported;
+                    if(code==0x2005)largeThumbnailUnavailable=true;
+                }
+            }
+            if(jpeg==null){
+                check(cancel);
+                if(!device.supportsOperation(0x100a)){
+                    if(nikonCatalog!=null)return retireCatalogPreviews(handle,0x100a,0x2005);
+                    throw new IOException("相机未提供缩略图，可接收原文件后查看。");
+                }
+                try{jpeg=current.getData(0x100a,8*1024*1024,handle);}
+                catch(PtpResponseException refused){
+                    int code=refused.responseCode();
+                    if((code==0x200f||code==0x2005)&&nikonCatalog!=null)
+                        return retireCatalogPreviews(handle,0x100a,code);
+                    throw refused;
+                }
+            }
+            check(cancel);
+            if(nikonCatalog==null)same(info,PtpObjectInfo.parse(current.getData(0x1008,65536,handle)));
+            check(cancel);
             File preview=previews.store(key,jpeg,cancel);return SharedRuntime.map("session",session,"handle",handle,"path",preview.getPath());
         }
         if(operation.equals("camera.download")){
             long handle=number(p,"handle");boolean liveDownload=p.containsKey("objectKey")||p.containsKey("watchId");
-            PtpObjectInfo before=liveDownload?(live==null?null:live.authorize(p,handle)):observed.get(handle);
+            CatalogOriginal catalog=nikonCatalog!=null&&!liveDownload?catalogOriginals.get(handle):null;
+            PtpObjectInfo before=liveDownload?(live==null?null:live.authorize(p,handle))
+                    :nikonCatalog==null?observed.get(handle):catalog==null?null:catalog.info;
+            if(before==null&&nikonCatalog!=null&&!liveDownload)
+                throw new IOException("请在相机照片中重新选择要下载的原片。");
             if(before==null)throw new IOException("照片不属于当前浏览会话。");
             PhotoFormat format=photoFormat(before);if(format==PhotoFormat.NEF&&!Boolean.TRUE.equals(p.get("raw")))throw new IOException("请明确选择下载 RAW 原文件。");
             if(before.compressedSize()<4||before.compressedSize()>512L*1024*1024)throw new IOException("相机照片大小超出范围。");
-            PtpObjectInfo fresh=downloadInfo(current,handle,liveDownload);
-            try{same(before,fresh);}catch(IOException changed){if(liveDownload)live.invalidate(handle);throw changed;}
+            boolean catalogSegments=catalog!=null&&catalog.operation!=0x1009;
+            if(catalogSegments) verifyCatalogOriginal(handle,catalog,cancel);
+            else{
+                PtpObjectInfo fresh=downloadInfo(current,handle,liveDownload);
+                try{same(before,fresh);}catch(IOException changed){if(liveDownload)live.invalidate(handle);throw changed;}
+            }
             if(liveDownload&&p.containsKey("queueId"))throw new IOException("边拍边传与手动接收队列不能混用。");
-            SharedDownloads.validateTransfer(root,p,downloadCameraId,downloadTrusted,session,before);
-            File directory=new File(root,"originals");if(!directory.isDirectory()&&!directory.mkdirs())throw new IOException("无法创建照片目录。");
+            File directory=SharedDownloads.validateTransfer(root,p,downloadCameraId,downloadTrusted,session,before);
+            boolean staged=!directory.getName().equals("originals");
+            if(!directory.isDirectory()&&!directory.mkdirs())throw new IOException("无法创建照片目录。");
             File temporary=File.createTempFile("camera-",".part",directory);MessageDigest digest;
             try{digest=MessageDigest.getInstance("SHA-256");}catch(NoSuchAlgorithmException impossible){throw new AssertionError(impossible);}
             try{
                 try(FileOutputStream output=new FileOutputStream(temporary);OutputStream bytes=new BufferedOutputStream(new DigestOutputStream(output,digest),65536)){
-                    try{current.readTo(0x1009,bytes,512L*1024*1024,before.compressedSize(),(received,total)->{
+                    PhotoCameraClient.Progress transferProgress=(received,total)->{
                         if(total!=before.compressedSize()||received<0||received>total){current.close();throw new TransferSizeChanged();}
                         if(cancel.getAsBoolean())current.close();progress.accept(received/(double)total);
-                    },handle);}catch(TransferSizeChanged changed){throw new IOException("相机文件大小已变化，请刷新目录后重试。",changed);}
+                    };
+                    try{
+                        if(queuedDownload)((PtpIpClient)current).readNikonAssignedPhotoTo(handle,before.compressedSize(),bytes,transferProgress);
+                        else if(catalogSegments)readCatalogOriginal((PtpIpClient)current,handle,catalog,bytes,cancel,transferProgress);
+                        else current.readTo(0x1009,bytes,512L*1024*1024,before.compressedSize(),transferProgress,handle);
+                    }catch(TransferSizeChanged changed){throw new IOException("相机文件大小已变化，请刷新目录后重试。",changed);}
+                    catch(PtpResponseException denied){
+                        if(!liveDownload&&nikonCatalog!=null&&denied.responseCode()==0x200f)
+                            throw new IOException("相机拒绝读取所选原片。请刷新目录后重试。",denied);
+                        throw denied;
+                    }
                     bytes.flush();output.getFD().sync();
                 }
                 check(cancel);if(temporary.length()!=before.compressedSize())throw new IOException("原文件接收不完整。");
-                PtpObjectInfo after=downloadInfo(current,handle,liveDownload);
-                try{same(before,after);}catch(IOException changed){if(liveDownload)live.invalidate(handle);throw changed;}
+                // Nikon may retire the queue's one-file read grant as soon as its
+                // last byte is served. The assigned handle and complete byte
+                // count were verified during this transfer.
+                if(catalogSegments)verifyCatalogOriginal(handle,catalog,cancel);
+                else if(!queuedDownload){
+                    PtpObjectInfo after=downloadInfo(current,handle,liveDownload);
+                    try{same(before,after);}catch(IOException changed){if(liveDownload)live.invalidate(handle);throw changed;}
+                }
                 if(format==PhotoFormat.NEF)PhotoFormat.validateNef(temporary,before.compressedSize());else validateJpeg(temporary);
                 StringBuilder hash=new StringBuilder();for(byte value:digest.digest())hash.append(String.format(Locale.ROOT,"%02x",value&255));
-                check(cancel);File target=new File(directory,hash+(format==PhotoFormat.NEF?".nef":".jpg"));
+                check(cancel);String stem=staged?SharedRuntime.text(p,"itemId",32)+"-"+hash:hash.toString();
+                File target=new File(directory,stem+(format==PhotoFormat.NEF?".nef":".jpg"));
+                if(Files.isSymbolicLink(target.toPath()))throw new IOException("照片保存位置已变化。");
                 if(target.exists()){if(!sameBytes(temporary,target))throw new IOException("已有原文件校验失败。");}else Files.move(temporary.toPath(),target.toPath(),StandardCopyOption.ATOMIC_MOVE);
                 Map<String,Object> result=SharedRuntime.map("path",target.getPath(),"name",before.filename(),"sha256",hash.toString(),"bytes",target.length(),"raw",format==PhotoFormat.NEF);
                 result.put("downloadCameraId",downloadCameraId);result.put("downloadTrusted",downloadTrusted);result.put("descriptor",SharedCameraMutationStore.sha(before.toBytes()));result.put("storage",before.storageId());result.put("capturedAt",before.captureDate());
                 if(liveDownload){result.put("cameraId",live.cameraId());result.put("watchId",live.watchId());result.put("session",session);result.put("objectKey",p.get("objectKey"));result.put("storage",before.storageId());result.put("handle",handle);}
-                SharedDownloads.recordTransfer(root,p,result);
+                try{if(!SharedDownloads.recordTransfer(root,p,result)&&staged)Files.deleteIfExists(target.toPath());}
+                catch(IOException failure){if(staged)Files.deleteIfExists(target.toPath());throw failure;}
+                if(queuedDownload)live.verifiedTransfer(handle,hash.toString());
                 return result;
             }finally{Files.deleteIfExists(temporary.toPath());}
         }
         throw new IOException("未知的相机操作。");
     }
+    private Map<String,Object> stopLive(PhotoCameraClient current,boolean preserveConnection,
+                                        BooleanSupplier cancel,DoubleConsumer progress)throws IOException{
+        boolean hotspotQueue=live.usesNikonQueue();
+        live.stop(preserveConnection);
+        live=null;
+        if(preserveConnection&&hotspotQueue&&!current.isOpen()){
+            check(cancel);
+            String model=device.model(),cameraId=downloadCameraId;
+            boolean trusted=downloadTrusted;
+            long until=System.nanoTime()+10_000_000_000L;
+            try{
+                execute("camera.connect",SharedRuntime.map("transport","wifi","wifiMode","phoneHotspot","protocol","nikon",
+                        "host",current.connectedHost(),"port",current.connectedPort()),
+                        ()->cancel.getAsBoolean()||System.nanoTime()>=until,progress);
+                if(!model.equals(device.model())||trusted&&(!downloadTrusted||!cameraId.equals(downloadCameraId)))
+                    throw new IOException("恢复时相机身份已改变。");
+                ConnectionTrace.mark("NIKON_QUEUE_STOP_RECONNECTED");
+            }catch(IOException failure){
+                disconnect();
+                check(cancel);
+                connectionNotice="边拍边传已停止，未能恢复手机热点连接，请重新连接相机。";
+                ConnectionTrace.mark("NIKON_QUEUE_STOP_RECONNECT_FAILED");
+            }finally{maintenanceConnecting=false;}
+        }
+        Map<String,Object> result=status();
+        result.put("stopped",true);
+        return result;
+    }
+
     private void inventory(BooleanSupplier cancel,boolean raw)throws IOException{
         ConnectionTrace.mark("SHARED_INVENTORY_BEGIN");
         long[] storages=PtpStorageIds.parse(client.getData(0x1004,4096));if(storages.length>64)throw new IOException("相机存储空间数量过多。");Set<Long> unique=new LinkedHashSet<>();int unavailable=0;
+        if(nikonCatalog!=null){
+            try{
+                readNikonCatalog(storages,cancel,raw);
+                return;
+            }catch(PtpResponseException rejected){
+                if(rejected.responseCode()==0x200f||rejected.responseCode()==0x2005){
+                    nikonCatalog=null;nikonHotspotAlbumDenied=true;photoReadsAvailable=false;indexReady=false;
+                    ConnectionTrace.mark("NIKON_PC_ALBUM_READ_DENIED");
+                    throw new IOException("相机当前会话未开放存储卡浏览。请使用「边拍边传」，或切换到相机热点。",rejected);
+                }else throw rejected;
+            }
+        }
         for(long storage:storages){check(cancel);long[] values;
             try{
                 if(raw)values=PtpObjectHandles.parse(client.getData(0x1007,1024*1024,storage,0,0));
@@ -330,6 +586,171 @@ public final class SharedCamera {
         check(cancel);handles.clear();observed.clear();handles.addAll(unique);Collections.reverse(handles);
         indexedRaw=raw;indexReady=true;unavailableStorages=unavailable;
         ConnectionTrace.mark("SHARED_INVENTORY_COMPLETE");
+    }
+    private boolean openNikonCatalog(BooleanSupplier cancel,boolean raw)throws IOException{
+        long[] storages=PtpStorageIds.parse(client.getData(0x1004,4096));
+        if(storages.length>64)throw new IOException("相机存储空间数量过多。");
+        try{
+            readNikonCatalog(storages,cancel,raw);
+            return true;
+        }catch(PtpResponseException rejected){
+            if(rejected.responseCode()==0x2005||rejected.responseCode()==0x200f)return false;
+            throw rejected;
+        }
+    }
+    private Map<String,Object> nikonCatalogPage(int offset,int limit,BooleanSupplier cancel)throws IOException{
+        List<Object> rows=new ArrayList<>();
+        int end=Math.min(offset+limit,handles.size());
+        for(int cursor=offset;cursor<end;cursor++){
+            check(cancel);
+            long handle=handles.get(cursor);
+            PtpObjectInfo info=nikonCatalog.get(handle);
+            observed.put(handle,info);
+            Map<String,Object> photo=row(handle,info);
+            photo.put("catalogOnly",true);
+            rows.add(photo);
+        }
+        return photoPage(rows,end,true);
+    }
+    private Map<String,Object> prepareCatalogDownloads(Map<String,Object> p,BooleanSupplier cancel)throws IOException{
+        if(nikonCatalog==null||live!=null)throw new IOException("相机目录已改变，请刷新后重新选择照片。");
+        Object items=p.get("items");
+        if(!(items instanceof List)||((List<?>)items).isEmpty()||((List<?>)items).size()>100)
+            throw new IOException("每次请选择 1–100 张照片。");
+        Map<Long,CatalogOriginal> granted=new LinkedHashMap<>();
+        List<Object> result=new ArrayList<>();
+        for(Object item:(List<?>)items){
+            Map<String,Object> selection=SharedRuntime.object(item);
+            long handle=number(selection,"handle");
+            PtpObjectInfo listed=observed.get(handle);
+            String descriptor=SharedRuntime.text(selection,"descriptor",64);
+            if(listed==null||!descriptor.equals(SharedCameraMutationStore.sha(listed.toBytes()))
+                    ||granted.containsKey(handle))
+                throw new IOException("照片目录已改变，请刷新后重新选择。");
+            CatalogOriginal original=resolveCatalogOriginal(handle,listed,cancel);
+            if(original==null)return SharedRuntime.map("session",session,"originalsUnavailable",true);
+            granted.put(handle,original);
+            result.add(row(handle,original.info));
+        }
+        check(cancel);
+        catalogOriginals.putAll(granted);
+        return SharedRuntime.map("session",session,"items",result,"originalsUnavailable",false);
+    }
+
+    private CatalogOriginal resolveCatalogOriginal(long handle,PtpObjectInfo listed,BooleanSupplier cancel)throws IOException{
+        PtpObjectInfo original=null;
+        try{
+            original=resolveInfo(handle,cancel);
+            if(original==null||original.storageId()!=listed.storageId()||photoFormat(original)!=photoFormat(listed)
+                    ||listed.compressedSize()>0&&listed.compressedSize()!=original.compressedSize()
+                    ||!listed.captureDate().isEmpty()&&!original.captureDate().isEmpty()
+                        &&!original.captureDate().startsWith(listed.captureDate()))
+                throw new IOException("相机照片已变化，请刷新后重新选择。");
+        }catch(PtpResponseException rejected){if(!catalogReadRejected(rejected))throw rejected;}
+
+        PtpIpClient camera=(PtpIpClient)client;
+        long size=original==null?listed.compressedSize():original.compressedSize();
+        if(device.supportsOperation(PtpIpClient.NIKON_GET_OBJECT_SIZE)){
+            check(cancel);
+            try{
+                long reported=camera.getNikonCatalogObjectSize(device,handle);
+                if(reported<4||size>0&&reported!=size)throw new IOException("相机原片大小已变化，请刷新目录后重试。");
+                size=reported;
+            }catch(PtpResponseException rejected){if(!catalogReadRejected(rejected))throw rejected;}
+        }
+        if(size>=4&&size<=512L*1024*1024){
+            for(int operation:new int[]{PtpIpClient.NIKON_GET_PARTIAL_OBJECT_EX,0x101b}){
+                if(!device.supportsOperation(operation))continue;
+                check(cancel);
+                try{
+                    byte[] header=camera.readNikonCatalogSegment(device,operation,handle,0,4);
+                    if(!originalHeader(photoFormat(listed),header))
+                        throw new IOException("相机返回的原片格式与所选照片不符。");
+                    PtpObjectInfo info=original!=null?original:size==listed.compressedSize()?listed:
+                            new PtpObjectInfo.Builder().storageId(listed.storageId()).objectFormat(listed.objectFormat())
+                                    .compressedSize(size).filename(listed.filename()).captureDate(listed.captureDate()).build();
+                    return new CatalogOriginal(info,listed,operation);
+                }catch(PtpResponseException rejected){if(!catalogReadRejected(rejected))throw rejected;}
+            }
+        }
+        return original==null?null:new CatalogOriginal(original,listed,0x1009);
+    }
+
+    private static boolean catalogReadRejected(PtpResponseException rejected){
+        int code=rejected.responseCode();return code==0x2005||code==0x200f||code==0x201d;
+    }
+
+    private static boolean originalHeader(PhotoFormat format,byte[] header){
+        if(format==PhotoFormat.JPEG)return header.length>=2&&(header[0]&255)==255&&(header[1]&255)==216;
+        return header.length==4&&(Arrays.equals(header,new byte[]{'I','I',42,0})||Arrays.equals(header,new byte[]{'M','M',0,42}));
+    }
+
+    private void verifyCatalogOriginal(long handle,CatalogOriginal original,BooleanSupplier cancel)throws IOException{
+        check(cancel);
+        long storage=original.listed.storageId();
+        Map<Long,PtpObjectInfo> fresh=NikonHotspotCatalog.photos(storage,((PtpIpClient)client).getNikonObjectMetadata(device,storage));
+        PtpObjectInfo current=fresh.get(handle);
+        if(current==null)throw new IOException("相机照片已移除，请刷新目录。");
+        same(original.listed,current);
+    }
+
+    private void readCatalogOriginal(PtpIpClient camera,long handle,CatalogOriginal original,OutputStream output,
+                                     BooleanSupplier cancel,PhotoCameraClient.Progress progress)throws IOException{
+        long total=original.info.compressedSize(),offset=0;
+        while(offset<total){
+            check(cancel);
+            int length=(int)Math.min(1024*1024,total-offset);
+            byte[] data=camera.readNikonCatalogSegment(device,original.operation,handle,offset,length);
+            output.write(data);
+            offset+=data.length;
+            progress.onProgress(offset,total);
+        }
+    }
+    private Map<String,Object> photoPage(List<Object> rows,int cursor,boolean catalogOnly){
+        return SharedRuntime.map("session",session,"items",rows,"nextOffset",cursor,
+                "hasMore",cursor<handles.size(),"totalHandles",handles.size(),
+                "unavailableStorages",unavailableStorages,"catalogOnly",catalogOnly);
+    }
+    private Map<String,Object> retireCatalogPreviews(long handle,int operation,int response){
+        catalogPreviewUnavailable=true;
+        ConnectionTrace.diagnosticReason("NIKON_PC_THUMBNAIL_UNAVAILABLE",response,operation);
+        return catalogPreviewUnavailable(handle);
+    }
+    private Map<String,Object> catalogPreviewUnavailable(long handle){
+        return SharedRuntime.map("session",session,"handle",handle,"catalogPreviewUnavailable",true);
+    }
+    private static String nikonPreviewEndpoint(PhotoCameraClient camera){
+        return camera.connectedHost()+":"+camera.connectedPort();
+    }
+    private void readNikonCatalog(long[] storages,BooleanSupplier cancel,boolean raw)throws IOException{
+        Map<Long,PtpObjectInfo> photos=new LinkedHashMap<>();
+        int unavailable=0;
+        for(long storage:storages){
+            check(cancel);
+            Map<Long,PtpObjectInfo> card;
+            try{
+                byte[] data=((PtpIpClient)client).getNikonObjectMetadata(device,storage);
+                card=NikonHotspotCatalog.photos(storage,data);
+            }catch(PtpResponseException error){
+                if(error.responseCode()==0x2013){unavailable++;continue;}
+                throw error;
+            }
+            for(Map.Entry<Long,PtpObjectInfo> photo:card.entrySet()){
+                if(photos.putIfAbsent(photo.getKey(),photo.getValue())!=null)
+                    throw new IOException("不同存储卡返回重复照片索引。");
+                if(photos.size()>NikonHotspotCatalog.MAX_ENTRIES)
+                    throw new IOException("本版最多浏览 20000 个相机对象。");
+            }
+        }
+        check(cancel);
+        handles.clear();observed.clear();catalogOriginals.clear();
+        PhotoFormat selected=raw?PhotoFormat.NEF:PhotoFormat.JPEG;
+        for(Map.Entry<Long,PtpObjectInfo> photo:photos.entrySet()){
+            if(photoFormat(photo.getValue())==selected)handles.add(photo.getKey());
+        }
+        Collections.reverse(handles);
+        nikonCatalog=photos;indexedRaw=raw;indexReady=true;unavailableStorages=unavailable;
+        ConnectionTrace.mark("NIKON_PC_CATALOG_READY");
     }
     private Object openSlots(Map<String,Object> p,BooleanSupplier cancel)throws IOException {
         String requested=SharedRuntime.text(p,"session",64);check(cancel);
@@ -354,11 +775,14 @@ public final class SharedCamera {
                 if(slotsTransport.equals("wifi")&&original instanceof PtpIpClient){
                     // The original API only transfers ownership here; it sends no PTP packet.
                     synchronized(transportOwnership){check(stopped);dedicated=SharedSlots.fromAlbum((PtpIpClient)original);client=null;slots.stage(dedicated,nextSession,slotsCameraId);slotsSession=nextSession;adopted=true;}
+                }else if(slotsTransport.equals("usb")){
+                    synchronized(transportOwnership){check(stopped);dedicated=wired.adoptSlots(slotsDevice,original);if(dedicated!=null){client=null;slots.stage(dedicated,nextSession,slotsCameraId);slotsSession=nextSession;adopted=true;}}
+                    if(dedicated==null){synchronized(transportOwnership){check(stopped);client=null;}original.close();session="";}
                 }else{synchronized(transportOwnership){check(stopped);client=null;}original.close();session="";}
                 handles.clear();observed.clear();resolveHandles=null;indexReady=false;
             }
             check(stopped);
-            if(dedicated==null)dedicated=slotsTransport.equals("usb")?wired.openSlots(slotsDevice):SharedSlots.wifi(connectors.create(slotsHost,slotsPort,false),slotsHost,slotsPort,guid());
+            if(dedicated==null)dedicated=slotsTransport.equals("usb")?wired.openSlots(slotsDevice):SharedSlots.wifi(phoneHotspot?connectors.createHotspot(slotsHost,slotsPort):connectors.create(slotsHost,slotsPort,false),slotsHost,slotsPort,guid());
             if(!adopted){synchronized(transportOwnership){check(stopped);slots.stage(dedicated,nextSession,slotsCameraId);slotsSession=nextSession;adopted=true;}}
             Object opened=slots.openStagedSession(stopped);
             check(stopped);slotsSession=nextSession;return opened;
@@ -377,9 +801,72 @@ public final class SharedCamera {
         synchronized(transportOwnership){accepted=!stopped&&revision==transportRevision&&album.isOpen();if(accepted){if(session.isEmpty())session=UUID.randomUUID().toString();handles.clear();observed.clear();resolveHandles=null;indexReady=false;client=album;}}
         if(!accepted)album.close();return accepted;
     }
-    private Map<String,Object> status(){boolean photos=client!=null&&client.isOpen(),slot=slots!=null&&slots.isConnected(),supportsLive=photos&&device!=null&&device.isNikonCamera();return SharedRuntime.map("connected",photos||slot,"mode",photos?"photos":slot?"slots":"none","photoConnected",photos,"slotsConnected",slot,"inventoryReady",photos&&indexReady,"session",photos?session:slot?slotsSession:"","model",device==null?"":device.model(),"manufacturer",device==null?"":device.manufacturer(),"totalHandles",handles.size(),"cameraId",photos&&device!=null?liveCameraId():"","trustedCamera",photos&&liveTrusted(),"downloadCameraId",photos?downloadCameraId:"","downloadTrusted",photos&&downloadTrusted,"transport",transport,"connectionNotice",connectionNotice,"supportsLive",supportsLive,"liveFormats",supportsLive?java.util.Arrays.asList("jpeg","raw"):java.util.Collections.emptyList(),"liveRawFormat",supportsLive?"NEF":"","live",live!=null);}
-    private void require(Map<String,Object> p)throws IOException{if(client==null||!client.isOpen()||!session.equals(SharedRuntime.text(p,"session",64)))throw new IOException("相机会话已改变，请重新读取照片。");}
-    public void disconnect(){synchronized(transportOwnership){transportRevision++;}maintenanceConnecting=false;rawPairing=null;resolveHandles=null;downloadCameraId="";downloadTrusted=false;if(remote!=null){remote.close();remote=null;}if(slots!=null){slots.close();slots=null;}slotsSession="";if(live!=null){live.stop();live=null;}PhotoCameraClient current=client;client=null;if(current!=null)current.close();session="";device=null;handles.clear();observed.clear();indexReady=false;indexedRaw=false;unavailableStorages=0;maintenanceChanged();}
+    private Map<String,Object> status(){
+        boolean active=client!=null&&client.isOpen(),slot=slots!=null&&slots.isConnected();
+        boolean photos=active&&photoReadsAvailable,supportsLive=active&&device!=null&&device.isNikonCamera()
+                &&(photos||usesNikonHotspotTransfer());
+        return SharedRuntime.map("connected",active||slot,"mode",photos?"photos":active?"controls":slot?"slots":"none",
+                "photoConnected",photos,"slotsConnected",slot,"inventoryReady",photos&&indexReady,
+                "session",active?session:slot?slotsSession:"","model",device==null?"":device.model(),
+                "manufacturer",device==null?"":device.manufacturer(),"totalHandles",handles.size(),
+                "cameraId",active&&device!=null?liveCameraId():"","trustedCamera",active&&liveTrusted(),
+                "downloadCameraId",photos?downloadCameraId:"","downloadTrusted",photos&&downloadTrusted,
+                "host",active?client.connectedHost():slot?slotsHost:"","port",active?client.connectedPort():slot?slotsPort:0,
+                "transport",transport,"wifiMode",phoneHotspot?"phoneHotspot":"cameraHotspot","connectionNotice",connectionNotice,
+                "previewRecoverySession",active||slot?"":previewRecoverySession,
+                "nikonSendQueue",active&&usesNikonHotspotTransfer(),
+                "hotspotPairingAvailable",active&&phoneHotspot&&!photos&&client instanceof PtpIpClient&&PtpIpClient.supportsNikonWifiPairing(device),
+                "supportsLive",supportsLive,"liveFormats",supportsLive?Arrays.asList("jpeg","raw"):Collections.emptyList(),
+                "liveRawFormat",supportsLive?"NEF":"","live",live!=null);
+    }
+    private boolean usesNikonHotspotTransfer(){
+        if(!phoneHotspot||!photoReadsAvailable&&!nikonHotspotAlbumDenied
+                ||!(client instanceof PtpIpClient)||device==null||!device.isNikonCamera())return false;
+        String model=device.model().toUpperCase(Locale.ROOT).replaceAll("[^A-Z0-9]","");
+        return model.equals("Z62")||model.equals("Z6II");
+    }
+    private void require(Map<String,Object> p)throws IOException{if(client==null||!client.isOpen()||!session.equals(SharedRuntime.text(p,"session",64)))throw new IOException("相机会话已改变，请重新连接后继续。");}
+    public void disconnect(){WifiEndpoint wifi;synchronized(transportOwnership){transportRevision++;wifi=joinedWifi;joinedWifi=null;}pendingHotspotPairing=null;maintenanceConnecting=false;rawPairing=null;resolveHandles=null;downloadCameraId="";downloadTrusted=false;if(remote!=null){remote.close();remote=null;}if(slots!=null){slots.close();slots=null;}slotsSession="";if(live!=null){live.stop();live=null;}PhotoCameraClient current=client;client=null;try{if(current!=null)current.close();}finally{if(wifi!=null)wifi.close();}session="";device=null;handles.clear();observed.clear();indexReady=false;indexedRaw=false;nikonHotspotAlbumDenied=false;unavailableStorages=0;maintenanceChanged();}
+
+    private Object hotspotPairing(String operation,Map<String,Object> p,BooleanSupplier cancel)throws IOException{
+        require(p);check(cancel);
+        PhotoCameraClient current=client;
+        if(!phoneHotspot||photoReadsAvailable||!(current instanceof PtpIpClient)||remote!=null||live!=null||slots!=null&&slots.isConnected())
+            throw new IOException("请从手机热点连接页开始配对。");
+        PtpIpClient camera=(PtpIpClient)current;
+        if(operation.equals("camera.pairing.begin")){
+            pendingHotspotPairing=null;
+            String code=camera.readNikonWifiPairingCode(device);
+            check(cancel);
+            HotspotPairing pairing=new HotspotPairing(camera,code,clock.getAsLong());
+            pendingHotspotPairing=pairing;
+            return SharedRuntime.map("pairingId",pairing.id,"codeLength",code.length());
+        }
+        HotspotPairing pairing=pendingHotspotPairing;
+        if(pairing==null||pairing.client!=camera||!pairing.id.equals(SharedRuntime.text(p,"pairingId",64)))
+            throw new IOException("配对请求已变化，请重新连接相机。");
+        if(operation.equals("camera.pairing.cancel")){
+            pendingHotspotPairing=null;
+            return SharedRuntime.map("cancelled",true);
+        }
+        if(!operation.equals("camera.pairing.confirm"))throw new IOException("未知的相机配对操作。");
+        if(pairing.expired(clock.getAsLong())){
+            pendingHotspotPairing=null;
+            throw new IOException("配对验证码已过期，请重新进入机身等待配对页面。");
+        }
+        if(!pairing.code.equals(SharedRuntime.text(p,"code",16)))return SharedRuntime.map("matched",false);
+        pendingHotspotPairing=null;
+        try{
+            camera.confirmNikonWifiPairing(device);
+        }catch(PtpResponseException refused){
+            throw new IOException("机身未接受配对。请在相机上确认配对状态后重新连接。",refused);
+        }catch(IOException unconfirmed){
+            throw new IOException("未收到配对回执。请在机身核对配对状态后重新连接。",unconfirmed);
+        }finally{
+            disconnect();
+        }
+        return SharedRuntime.map("matched",true);
+    }
     /** Per-phase PTP deadlines do not form a total deadline. This watchdog only
      * closes transport; the worker remains the sole owner of protocol/index state. */
     private final class ConnectAttempt implements BooleanSupplier {
@@ -417,13 +904,13 @@ public final class SharedCamera {
                 PhotoCameraClient candidate=owned;owned=null;
                 if(candidate!=null&&client==candidate){closing=candidate;client=null;transportRevision++;transportsClosing++;}
             }
-            closeDetachedTransport(closing,null);
+            closeDetachedTransport(closing,null,null);
         }
-        void complete()throws IOException{
+        void complete(WifiEndpoint wifi)throws IOException{
             // Check time outside the ownership lock, then compete for one terminal claim.
             boolean cancelled=caller.getAsBoolean();long now=clock.getAsLong();
             if(now-started>=75_000_000_000L)stop(TIMED_OUT);
-            synchronized(transportOwnership){if(terminal==ACTIVE&&!cancelled&&request==activeRequest&&!request.cancelled){terminal=SUCCESS;owned=null;return;}}
+            synchronized(transportOwnership){if(terminal==ACTIVE&&!cancelled&&request==activeRequest&&!request.cancelled){terminal=SUCCESS;joinedWifi=wifi;owned=null;return;}}
             stop(CANCELLED);rethrowIfStopped();throw new InterruptedIOException("相机连接任务已结束。");
         }
         void stage(String text,double value){waiting=text;this.value=value;}
@@ -437,11 +924,32 @@ public final class SharedCamera {
     private static void check(BooleanSupplier cancel)throws IOException{if(cancel.getAsBoolean())throw new InterruptedIOException("相机操作已取消。");}
     private PtpObjectInfo downloadInfo(PhotoCameraClient current,long handle,boolean liveDownload)throws IOException{
         try{return PtpObjectInfo.parse(current.getData(0x1008,65536,handle));}
-        catch(PtpResponseException failure){if(liveDownload&&failure.responseCode()==0x2009)live.missing(handle);throw failure;}
+        catch(PtpResponseException failure){
+            if(liveDownload&&failure.responseCode()==0x2009)live.missing(handle);
+            if(!liveDownload&&nikonCatalog!=null&&failure.responseCode()==0x200f)
+                throw new IOException("相机拒绝读取所选原片。请刷新目录后重试。",failure);
+            throw failure;
+        }
     }
     private byte[] guid()throws IOException{File file=new File(root,"camera-client-guid.bin");if(file.isFile()){byte[] value=Files.readAllBytes(file.toPath());if(value.length==16)return value;}byte[] value=new byte[16];new SecureRandom().nextBytes(value);Files.write(file.toPath(),value);return value;}
     private static long number(Map<String,Object> p,String key)throws IOException{Object value=p.get(key);if(!(value instanceof Number)||((Number)value).doubleValue()!=((Number)value).longValue()||((Number)value).longValue()<1||((Number)value).longValue()>=0xffffffffL)throw new IOException("相机照片索引无效。");return ((Number)value).longValue();}
-    private static Object row(long handle,PtpObjectInfo info){return SharedRuntime.map("handle",handle,"name",info.filename(),"bytes",info.compressedSize(),"width",info.imagePixWidth(),"height",info.imagePixHeight(),"capturedAt",info.captureDate(),"storage",info.storageId(),"descriptor",SharedCameraMutationStore.sha(info.toBytes()),"raw",photoFormat(info)==PhotoFormat.NEF);}
+    private static Map<String,Object> row(long handle,PtpObjectInfo info){return SharedRuntime.map("handle",handle,"name",info.filename(),"bytes",info.compressedSize(),"width",info.imagePixWidth(),"height",info.imagePixHeight(),"capturedAt",info.captureDate(),"storage",info.storageId(),"descriptor",SharedCameraMutationStore.sha(info.toBytes()),"raw",photoFormat(info)==PhotoFormat.NEF);}
+    private static boolean hasAlbumReadOperations(PtpDeviceInfo capabilities,String missingTrace){
+        boolean supported=true;
+        for(int op:ALBUM_READ_OPERATIONS){
+            if(!capabilities.supportsOperation(op)){
+                supported=false;
+                if(missingTrace!=null)ConnectionTrace.diagnosticReason(missingTrace,1,op);
+            }
+        }
+        return supported;
+    }
+    private static void traceHotspotToolCapabilities(PtpDeviceInfo capabilities){
+        for(int op:new int[]{0x9201,0x9202,0x9203,0x9207,0x90cc,0x90cf,0x90cd,0x952b,0x935a,0x9434,0x90c4,0x100a,0x101b,PtpIpClient.NIKON_GET_OBJECT_SIZE,PtpIpClient.NIKON_GET_PARTIAL_OBJECT_EX,PtpIpClient.NIKON_CATALOG_PREVIEW}){
+            ConnectionTrace.diagnosticReason("HOTSPOT_TOOL_CAPABILITY",capabilities.supportsOperation(op)?1:0,op);
+        }
+    }
+
     private String liveCameraId(){return transport.equals("usb")?downloadCameraId:SharedCameraLiveDiscovery.cameraId(client,device,session);}
     private boolean liveTrusted(){return transport.equals("usb")?downloadTrusted:SharedCameraLiveDiscovery.trusted(client);}
     private void downloadIdentity(PhotoCameraClient current,PtpDeviceInfo info){
@@ -457,6 +965,18 @@ public final class SharedCamera {
         if(live!=null)throw new IOException("请先停止边拍边传，再恢复手动接收队列。");
         String descriptor=SharedRuntime.text(p,"descriptor",64);if(!descriptor.matches("[0-9a-f]{64}"))throw new IOException("下载描述符无效。");
         int offset=SharedRuntime.integer(p,"offset",0);if(offset<0)throw new IOException("下载核对位置无效。");
+        if(nikonCatalog==null&&offset==0&&p.containsKey("handle")&&usesNikonHotspotTransfer()
+                &&device.supportsOperation(0x9434))openNikonCatalog(cancel,false);
+        if(nikonCatalog!=null){
+            if(offset!=0||!p.containsKey("handle"))return SharedRuntime.map("match",null,"nextOffset",0,"hasMore",false);
+            long handle=number(p,"handle");
+            PtpObjectInfo listed=nikonCatalog.get(handle);
+            CatalogOriginal original=listed==null?null:resolveCatalogOriginal(handle,listed,cancel);
+            if(original==null||!descriptor.equals(SharedCameraMutationStore.sha(original.info.toBytes())))
+                return SharedRuntime.map("match",null,"nextOffset",0,"hasMore",false);
+            catalogOriginals.put(handle,original);
+            return SharedRuntime.map("match",row(handle,original.info),"nextOffset",0,"hasMore",false);
+        }
         if(offset==0&&p.containsKey("handle")){
             long handle=number(p,"handle");PtpObjectInfo info=resolveInfo(handle,cancel);
             if(info!=null&&descriptor.equals(SharedCameraMutationStore.sha(info.toBytes()))){observed.put(handle,info);return SharedRuntime.map("match",row(handle,info),"nextOffset",0,"hasMore",false);}

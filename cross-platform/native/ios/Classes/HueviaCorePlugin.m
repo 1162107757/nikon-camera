@@ -15,6 +15,7 @@
 #import "IOSPrimitiveArray.h"
 #import "HueviaCoreBootstrap.h"
 #import "HueviaWifiSocket.h"
+#import "HueviaCameraDiscovery.h"
 #import "HueviaStability.h"
 #import "HueviaQqAuthorization.h"
 #import "HueviaDistribution.h"
@@ -25,6 +26,7 @@
 #import "HueviaConnectionProtection.h"
 #import "HueviaPublicInternetQueues.h"
 #import "HueviaCameraPresentation.h"
+#import "HueviaCameraLocation.h"
 #import "cc/huevia/account/AccountException.h"
 #import "java/lang/Runnable.h"
 
@@ -45,6 +47,7 @@
 @property(nonatomic,strong) CcHueviaSharedSharedCamera *camera;
 @property(nonatomic,strong) HueviaWiredCameras *wired;
 @property(nonatomic,strong) HueviaSockets *sockets;
+@property(nonatomic,strong) HueviaCameraDiscovery *cameraDiscovery;
 @property(nonatomic,strong) UIAlertController *networkIntroduction;
 @property(nonatomic,copy) NSString *networkIntroductionJob;
 @property(nonatomic,copy) FlutterResult networkIntroductionReply;
@@ -56,6 +59,7 @@
 @property(nonatomic,strong) HueviaOriginalFiles *originalFiles;
 @property(nonatomic,strong) HueviaAlbumOperations *albumOperations;
 @property(nonatomic,strong) HueviaConnectionProtection *protection;
+@property(nonatomic,strong) HueviaCameraLocation *cameraLocation;
 @property(atomic) BOOL maintenanceAllowed;
 @property(nonatomic) BOOL maintenanceDetached;
 @property(nonatomic) BOOL maintenanceObserved;
@@ -72,6 +76,8 @@
   [HueviaDistribution registerWithRegistrar:registrar];
   [HueviaLegacyFiles registerWithRegistrar:registrar];
   HueviaCorePlugin *host=[[self alloc] init];
+  host.cameraDiscovery=[[HueviaCameraDiscovery alloc] initWithMessenger:registrar.messenger];
+  host.cameraLocation=[[HueviaCameraLocation alloc] initWithMessenger:registrar.messenger];
   host.queue=dispatch_queue_create("cc.huevia.shared.worker",DISPATCH_QUEUE_SERIAL);
   host.publicInternetQueues=[[HueviaPublicInternetQueues alloc] init];
   host.publicInternetJobs=[NSMutableSet set];
@@ -129,7 +135,7 @@
   NSDictionary *connectionPayload=[args[@"payload"] isKindOfClass:NSString.class]?[NSJSONSerialization JSONObjectWithData:[args[@"payload"] dataUsingEncoding:NSUTF8StringEncoding] options:0 error:nil]:nil;
   if([call.method isEqualToString:@"request"]&&[args[@"operation"] isEqualToString:@"camera.connect"]&&![connectionPayload[@"transport"] isEqual:@"usb"]&&![NSUserDefaults.standardUserDefaults boolForKey:@"HueviaCameraNetworkIntroduction"]){
     if(self.networkIntroduction){reply([FlutterError errorWithCode:@"BUSY" message:@"请先完成或取消当前本地网络连接提示。" details:nil]);return;}
-    UIAlertController *intro=[UIAlertController alertControllerWithTitle:@"允许访问相机的本地网络" message:@"请先连接相机 Wi-Fi。接下来的系统授权弹窗请选择“允许”，才能读取和下载相机照片。\n\n如果此前选择了“不允许”，请到 iPhone 设置 → Huevia → 本地网络中开启后重试。" preferredStyle:UIAlertControllerStyleAlert];
+    UIAlertController *intro=[UIAlertController alertControllerWithTitle:@"允许访问相机的本地网络" message:([connectionPayload[@"wifiMode"] isEqual:@"phoneHotspot"]?@"请保持相机加入手机热点。接下来的系统授权弹窗请选择“允许”，才能与相机连接。若曾拒绝，请在 iPhone 设置 → Huevia → 本地网络中开启。":@"请先连接相机 Wi-Fi。接下来的系统授权弹窗请选择“允许”，才能读取和下载相机照片。\n\n如果此前选择了“不允许”，请到 iPhone 设置 → Huevia → 本地网络中开启后重试。") preferredStyle:UIAlertControllerStyleAlert];
     self.networkIntroduction=intro;self.networkIntroductionCall=call;self.networkIntroductionReply=reply;
     self.networkIntroductionJob=[args[@"jobId"] isKindOfClass:NSString.class]?args[@"jobId"]:NSUUID.UUID.UUIDString;
     if(self.events)self.events(@{@"jobId":self.networkIntroductionJob,@"progress":@(0.02)});
@@ -280,6 +286,7 @@
         stage=operation;
         if([operation hasPrefix:@"media."]){NSDictionary *data=[self.media request:operation payload:payload task:task];value=[[NSString alloc] initWithData:[NSJSONSerialization dataWithJSONObject:data options:0 error:nil] encoding:NSUTF8StringEncoding];}
         else if([operation isEqualToString:@"files.publishOriginal"]){NSDictionary *p=[NSJSONSerialization JSONObjectWithData:[payload dataUsingEncoding:NSUTF8StringEncoding] options:0 error:nil];NSDictionary *data=[self.originalFiles publish:p task:task];value=[[NSString alloc] initWithData:[NSJSONSerialization dataWithJSONObject:data options:0 error:nil] encoding:NSUTF8StringEncoding];}
+        else if([operation isEqualToString:@"files.publishExport"]){NSDictionary *p=[NSJSONSerialization JSONObjectWithData:[payload dataUsingEncoding:NSUTF8StringEncoding] options:0 error:nil];NSDictionary *data=[self.originalFiles publishExport:p task:task];value=[[NSString alloc] initWithData:[NSJSONSerialization dataWithJSONObject:data options:0 error:nil] encoding:NSUTF8StringEncoding];}
         else if([operation isEqualToString:@"gallery.delete"]||[operation isEqualToString:@"gallery.publishedCopies"]){NSDictionary *p=[NSJSONSerialization JSONObjectWithData:[payload dataUsingEncoding:NSUTF8StringEncoding] options:0 error:nil];NSDictionary *data=[self.albumOperations request:operation payload:p task:task];value=[[NSString alloc] initWithData:[NSJSONSerialization dataWithJSONObject:data options:0 error:nil] encoding:NSUTF8StringEncoding];}
         else if([operation hasPrefix:@"gallery."]){NSDictionary *data=[self.gallery request:operation payload:payload task:task];value=[[NSString alloc] initWithData:[NSJSONSerialization dataWithJSONObject:data options:0 error:nil] encoding:NSUTF8StringEncoding];}
         else if([operation hasPrefix:@"camera."]){NSDictionary *p=[NSJSONSerialization JSONObjectWithData:[payload dataUsingEncoding:NSUTF8StringEncoding] options:0 error:nil];if(p[@"queueId"])[self.runtime guardOwnerWithNSString:p[@"owner"]];self.sockets.cancellation=task;self.sockets.progress=task;[self.wired prepareRequestWithCancellation:task];value=[self.camera requestWithNSString:operation withNSString:payload withNSString:job withJavaUtilFunctionBooleanSupplier:task withJavaUtilFunctionDoubleConsumer:task];}
@@ -318,6 +325,9 @@
   else dispatch_async(self.queue,perform);
 }
 - (void)detachFromEngineForRegistrar:(NSObject<FlutterPluginRegistrar> *)registrar {
+  [self.cameraDiscovery close];self.cameraDiscovery=nil;
+  [self.cameraLocation detach];
+  self.cameraLocation=nil;
   self.protection.maintenanceChanged=nil;
   self.events=nil;
   CcHueviaSharedSharedCamera *camera;

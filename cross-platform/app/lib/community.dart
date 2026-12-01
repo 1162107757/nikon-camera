@@ -810,10 +810,7 @@ class _CommunityCollectionPageState extends State<CommunityCollectionPage>
               onRemove: () {},
               onDownload: () async {
                 try {
-                  await widget.state.core.call('online.download', {
-                    'preset': preset.data,
-                    'owner': expected,
-                  });
+                  await widget.state.downloadOnlinePreset(preset, expected);
                   if (api.owner != expected) return;
                   await widget.state.refreshLibrary();
                   if (mounted) report(context, '预设已下载');

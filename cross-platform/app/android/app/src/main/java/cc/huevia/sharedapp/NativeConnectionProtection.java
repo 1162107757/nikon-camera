@@ -13,36 +13,53 @@ import io.flutter.embedding.engine.*;
 import io.flutter.plugin.common.*;
 import java.lang.ref.WeakReference;
 
-/** Retains the existing Flutter/native owner only while explicit camera work runs. */
+/** Retains the existing Flutter/native owner for protected camera work or a connected phone hotspot. */
 final class NativeConnectionProtection implements MethodChannel.MethodCallHandler,EventChannel.StreamHandler {
     static final String ENGINE="huevia-camera-background";
     private static WeakReference<NativeConnectionProtection> current=new WeakReference<>(null);
     private static MainActivity retainedHost;
     private static FlutterEngine retainedEngine;
-    private static boolean active,attached=true;
+    private static volatile boolean active;
+    private static boolean attached=true;
     private static String warning="";
     private static long stopRevision;
     private static long serviceRevision,lastServiceStop=-1;
     private final MainActivity activity;
     private final FlutterEngine engine;
+    private volatile boolean hotspotConnected;
     private EventChannel.EventSink events;
     private MethodChannel.Result pending;
     NativeConnectionProtection(MainActivity activity,FlutterEngine engine){
         if(retainedEngine!=null&&retainedEngine!=engine){MainActivity oldHost=retainedHost;FlutterEngine oldEngine=retainedEngine;retainedHost=null;retainedEngine=null;FlutterEngineCache.getInstance().remove(ENGINE);NativeConnectionProtection old=current.get();if(old!=null)old.events=null;if(oldHost!=null)oldHost.retireRetainedBackend();oldEngine.destroy();}
-        this.activity=activity;this.engine=engine;NativeConnectionProtection prior=current.get();if(prior!=null)events=prior.events;current=new WeakReference<>(this);attached=true;
-        if(active&&retainedEngine==engine)retainedHost=activity;
+        this.activity=activity;this.engine=engine;NativeConnectionProtection prior=current.get();
+        if(prior!=null)events=prior.events;
+        hotspotConnected=activity.hasPhoneHotspotCamera();
+        current=new WeakReference<>(this);attached=true;
+        if((active||hotspotConnected)&&retainedEngine==engine)retainedHost=activity;
         new MethodChannel(engine.getDartExecutor().getBinaryMessenger(),"cc.huevia/connection-protection").setMethodCallHandler(this);
         new EventChannel(engine.getDartExecutor().getBinaryMessenger(),"cc.huevia/connection-protection-events").setStreamHandler(this);
     }
     static MainActivity previousHost(FlutterEngine engine){return engine!=null&&engine==retainedEngine&&keepEngine()?retainedHost:null;}
     static FlutterEngine cachedEngine(){return keepEngine()?FlutterEngineCache.getInstance().get(ENGINE):null;}
-    static boolean keepEngine(){return (CameraRetentionService.running||CameraRetentionService.requested)&&active&&retainedEngine!=null;}
-    static boolean wanted(Context context){return active&&context.getSharedPreferences("camera-protection",0).getBoolean("enabled",false);}
+    private static boolean hasWork(){NativeConnectionProtection value=current.get();return active||value!=null&&value.hotspotConnected;}
+    static boolean keepEngine(){return (CameraRetentionService.running||CameraRetentionService.requested)
+            &&retainedHost!=null&&wanted(retainedHost)&&retainedEngine!=null;}
+    static boolean wanted(Context context){return hasWork()&&enabled(context);}
     static long serviceRevision(){return serviceRevision;}
     static long lastServiceStop(){return lastServiceStop;}
-    private boolean enabled(){return activity.getSharedPreferences("camera-protection",0).getBoolean("enabled",false);}
-    private String status(){PowerManager power=activity.getSystemService(PowerManager.class);return SharedJson.encode(SharedRuntime.map("available",true,"enabled",enabled(),"running",CameraRetentionService.running,"backgroundAllowed",enabled()&&active&&CameraRetentionService.running,"limited",false,"batteryExempt",power.isIgnoringBatteryOptimizations(activity.getPackageName()),"warning",warning,"stopRevision",stopRevision));}
-    boolean maintenanceAllowed(){return enabled()&&active&&CameraRetentionService.running;}
+    private static boolean enabled(Context context){
+        NativeConnectionProtection value=current.get();
+        return context.getSharedPreferences("camera-protection",0).getBoolean("enabled",value!=null&&value.hotspotConnected);
+    }
+    private String status(){PowerManager power=activity.getSystemService(PowerManager.class);return SharedJson.encode(SharedRuntime.map("available",true,"enabled",enabled(activity),"running",CameraRetentionService.running,"backgroundAllowed",wanted(activity)&&CameraRetentionService.running,"limited",false,"batteryExempt",power.isIgnoringBatteryOptimizations(activity.getPackageName()),"warning",warning,"stopRevision",stopRevision));}
+    boolean maintenanceAllowed(){return wanted(activity)&&(CameraRetentionService.running||CameraRetentionService.requested);}
+    void updateHotspotConnection(boolean connected){
+        if(current.get()!=this||connected==hotspotConnected)return;
+        boolean previouslyWanted=wanted(activity);
+        hotspotConnected=connected;
+        if(previouslyWanted!=wanted(activity))apply();
+        else emit();
+    }
     private void emit(){activity.updateCameraMaintenance();EventChannel.EventSink sink=events;if(sink!=null)try{sink.success(status());}catch(RuntimeException detached){events=null;}}
     @Override public void onListen(Object arguments,EventChannel.EventSink sink){events=sink;emit();}
     @Override public void onCancel(Object arguments){events=null;}
@@ -59,9 +76,16 @@ final class NativeConnectionProtection implements MethodChannel.MethodCallHandle
         if(enable instanceof Boolean)activity.getSharedPreferences("camera-protection",0).edit().putBoolean("enabled",(Boolean)enable).commit();
         if(work instanceof Boolean)active=(Boolean)work;apply();reply.success(status());
     }
-    void permissionResult(){MethodChannel.Result reply=pending;pending=null;if(reply==null)return;boolean granted=Build.VERSION.SDK_INT<33||activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)==PackageManager.PERMISSION_GRANTED;activity.getSharedPreferences("camera-protection",0).edit().putBoolean("enabled",granted).commit();warning=granted?"":"需要允许通知，才能开启可见的后台接收保护。";apply();reply.success(status());}
+    void permissionResult(){
+        MethodChannel.Result reply=pending;pending=null;if(reply==null)return;
+        // The notification grant controls its visibility in the notification
+        // drawer. Android lets the requested connected-device service run either way.
+        activity.getSharedPreferences("camera-protection",0).edit().putBoolean("enabled",true).commit();
+        apply();reply.success(status());
+    }
     private void apply(){
         if(wanted(activity)){
+            if(retainedHost==activity&&keepEngine()&&serviceRevision>lastServiceStop){emit();return;}
             warning="";retainedHost=activity;retainedEngine=engine;FlutterEngineCache.getInstance().put(ENGINE,engine);CameraRetentionService.requested=true;
             try{activity.startForegroundService(new Intent(activity,CameraRetentionService.class).putExtra("generation",++serviceRevision));}catch(RuntimeException failure){failed(failure);}
         }else {lastServiceStop=++serviceRevision;CameraRetentionService.markStopping(lastServiceStop);activity.stopService(new Intent(activity,CameraRetentionService.class));}

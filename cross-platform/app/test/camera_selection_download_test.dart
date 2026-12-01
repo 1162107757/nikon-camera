@@ -10,6 +10,8 @@ import 'package:huevia/theme.dart';
 import 'camera_reconnect_226_test.dart' as fixtures;
 
 class SelectionCameraCore extends fixtures.ReconnectCore226 {
+  bool catalogOnly = false;
+  bool catalogOriginalsAvailable = false;
   @override
   Json snapshot({String? session, bool? isConnected}) => {
     ...super.snapshot(session: session, isConnected: isConnected),
@@ -22,9 +24,15 @@ class SelectionCameraCore extends fixtures.ReconnectCore226 {
     Json payload = const {},
     String? jobId,
   ]) async {
+    if (operation == 'gallery.exportAlbums') {
+      return {
+        'items': ['DCIM/旅行/'],
+      };
+    }
     if (operation == 'camera.page') {
       calls.add((operation, Map<String, dynamic>.of(payload), jobId));
       return {
+        'catalogOnly': catalogOnly,
         'items': [
           for (var handle = 1; handle <= 3; handle++)
             {
@@ -35,10 +43,32 @@ class SelectionCameraCore extends fixtures.ReconnectCore226 {
               'width': 2400,
               'height': 1600,
               'raw': false,
+              if (catalogOnly) ...{
+                'catalogOnly': true,
+                'descriptor': handle.toString().padLeft(64, '0'),
+              },
             },
         ],
         'nextOffset': 3,
         'hasMore': false,
+      };
+    }
+    if (operation == 'camera.catalog.prepareDownload') {
+      calls.add((operation, Map.of(payload), jobId));
+      return {
+        'session': payload['session'],
+        'originalsUnavailable': !catalogOriginalsAvailable,
+        if (catalogOriginalsAvailable)
+          'items': [
+            for (final item in payload['items'] as List)
+              {
+                ...(item as Map),
+                'name': 'DSC_0001.JPG',
+                'bytes': 42,
+                'raw': false,
+                'storage': 1,
+              },
+          ],
       };
     }
     return super.call(operation, payload, jobId);
@@ -116,10 +146,49 @@ void main() {
     );
   }
 
+  testWidgets('Catalog original refusal keeps the user on the selection', (
+    tester,
+  ) async {
+    final core = SelectionCameraCore()
+      ..connected = true
+      ..platform = 'android'
+      ..catalogOnly = true;
+    final state = fixtures.ReconnectState226(core);
+    addTearDown(() => fixtures.closeReconnect226(tester, state, core));
+    await fixtures.mountCamera226(tester, state);
+    await fixtures.untilReconnect(
+      tester,
+      () => find.text('DSC_0001.JPG').evaluate().isNotEmpty,
+      'Camera catalog entries must load',
+    );
+    await tester.tap(find.text('选择'));
+    await tester.pump();
+    await tester.tap(find.text('DSC_0001.JPG'));
+    await tester.pump();
+    expect(find.text('已选 1 张'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('camera-selection-download')));
+    await fixtures.untilReconnect(
+      tester,
+      () => find.textContaining('相机未开放所选照片的原片读取').evaluate().isNotEmpty,
+      'The refusal must explain the problem without switching tabs',
+    );
+    final request = core.operations('camera.catalog.prepareDownload').single.$2;
+    expect(request['items'], [
+      {'handle': 1, 'descriptor': '1'.padLeft(64, '0')},
+    ]);
+    expect(core.operations('camera.live.start'), isEmpty);
+    expect(core.operations('camera.download'), isEmpty);
+    expect(find.text('已选 1 张'), findsOneWidget);
+  });
+
   testWidgets(
     'Long press selects camera photos in place and downloads through the approved floating circle',
     (tester) async {
-      final core = SelectionCameraCore()..connected = true;
+      final core = SelectionCameraCore()
+        ..connected = true
+        ..platform = 'android'
+        ..catalogOnly = true
+        ..catalogOriginalsAvailable = true;
       final state = fixtures.ReconnectState226(core);
       addTearDown(() => fixtures.closeReconnect226(tester, state, core));
       await fixtures.mountCamera226(tester, state);
@@ -151,7 +220,28 @@ void main() {
         () => find.text('接收原文件到哪里').hitTestable().evaluate().isNotEmpty,
         'The floating action must use the real download destination flow',
       );
-      expect(find.text('应用相册'), findsOneWidget);
+      expect(core.operations('camera.live.start'), isEmpty);
+      expect(
+        core.operations('camera.catalog.prepareDownload').single.$2['items'],
+        hasLength(2),
+      );
+      final destinationDialog = find.byType(SimpleDialog);
+      final destinations = find.descendant(
+        of: destinationDialog,
+        matching: find.byType(SimpleDialogOption),
+      );
+      expect(
+        find.descendant(of: destinations.at(0), matching: find.text('应用相册')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: destinations.at(1), matching: find.text('系统相册')),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('应用相册 + 系统相册'));
+      await tester.pumpAndSettle();
+      expect(find.text('选择手机相册'), findsOneWidget);
+      expect(find.text('旅行'), findsOneWidget);
       Navigator.of(tester.element(find.byType(Dialog))).pop();
       await tester.pumpAndSettle();
       expect(find.text('已选 2 张'), findsOneWidget);

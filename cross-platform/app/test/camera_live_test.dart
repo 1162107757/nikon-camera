@@ -41,6 +41,7 @@ class LiveCore extends HueviaCore {
   bool cancelClosesCamera = false;
   bool usePreset = true;
   bool supportsRaw = true;
+  bool nikonSendQueue = false;
   bool thumbnailFails = false;
   String activeFormat = 'jpeg';
   String transport = 'wifi';
@@ -69,6 +70,7 @@ class LiveCore extends HueviaCore {
     'session': session,
     'trustedCamera': trusted,
     'supportsLive': true,
+    'nikonSendQueue': nikonSendQueue,
     'transport': transport,
     'liveFormats': ['jpeg', if (supportsRaw) 'raw'],
   };
@@ -152,20 +154,20 @@ class LiveCore extends HueviaCore {
         return liveState();
       case 'camera.live.poll':
         await pollGate?.future;
+        bool matches(Json item) =>
+            activeFormat == 'mixed' ||
+            (item['raw'] == true) == (activeFormat == 'raw');
         final otherFormats = visible
             .where(
               (item) =>
-                  (item['raw'] == true) != (activeFormat == 'raw') &&
-                  otherSeen.add(item['objectKey'] as String),
+                  !matches(item) && otherSeen.add(item['objectKey'] as String),
             )
             .length;
         return {
           'session': session,
           'watchId': activeWatch,
           'format': activeFormat,
-          'items': visible
-              .where((item) => (item['raw'] == true) == (activeFormat == 'raw'))
-              .toList(),
+          'items': visible.where(matches).toList(),
           'otherFormatCount': otherFormats,
           'baselineUpdates': [],
           'baselineRemoved': [],
@@ -415,6 +417,45 @@ void main() {
       expect(live.phase, CameraLivePhase.watching);
       expect(core.tasks.every((task) => task['status'] == 'saved'), true);
     });
+    test(
+      'Nikon phone hotspot resumes a JPEG task and saves both formats',
+      () async {
+        final live = state.controller;
+        core.nikonSendQueue = true;
+        core.persistentActive = true;
+        core.usePreset = false;
+        await live.start('project-one', '拍摄', resume: true);
+        expect(core.lastStart['format'], 'mixed');
+        expect(core.lastStart['queueScope'], 'newPhotos');
+        core.visible = [
+          shot(2),
+          {...shot(3, raw: true), 'name': 'DSC_2.NEF'},
+        ];
+        await live.pollOnce();
+        await live.pollOnce();
+        expect(live.error, isNull);
+        expect(live.completed, 2);
+        expect(
+          state.registered.map(p.extension),
+          orderedEquals(['.jpg', '.nef']),
+        );
+        final downloads = core.requests.where(
+          (request) => request.$1 == 'camera.download',
+        );
+        expect(
+          downloads.map((request) => request.$2['raw']),
+          orderedEquals([false, true]),
+        );
+        expect(
+          downloads.every((request) => request.$2['format'] == 'mixed'),
+          true,
+        );
+        expect(
+          live.latestPreviewPath,
+          p.join(core.root, 'raw-thumbnails', '${sha(3)}.jpg'),
+        );
+      },
+    );
     test('RAW selection freezes the run, ignores the JPEG companion and preserves a NEF preview source', () async {
       final live = state.controller;
       expect(live.selectedFormat, CameraLiveFormat.jpeg);

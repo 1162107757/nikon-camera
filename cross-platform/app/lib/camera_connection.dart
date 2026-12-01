@@ -10,7 +10,8 @@ class CameraConnectionRequest extends ChangeNotifier {
   CameraConnectionRequest(this.core);
   final HueviaCore core;
   bool busy = false;
-  bool _disposed = false, _wired = false, _permissionWaiting = false;
+  bool _disposed = false, _wired = false, _fujifilm = false, _permissionWaiting = false;
+  bool _hotspot = false;
   int elapsedSeconds = 0;
   String jobId = '', operation = '', phase = '';
   Completer<Json>? _pending;
@@ -29,13 +30,19 @@ class CameraConnectionRequest extends ChangeNotifier {
     this.operation = operation;
     this.jobId = jobId;
     _wired = payload['transport'] == 'usb' || operation == 'camera.usb.devices';
+    _fujifilm = payload['protocol'] == 'fujifilm';
+    _hotspot = payload['wifiMode'] == 'phoneHotspot';
     _permissionWaiting = false;
     elapsedSeconds = 0;
     busy = true;
     phase = operation == 'camera.connect'
-        ? (_wired ? '等待外接相机访问授权' : '检查相机 Wi-Fi 与本地网络权限')
+        ? (_wired ? '等待外接相机访问授权' : _hotspot ? '检查手机热点与本地网络权限' : '检查相机 Wi-Fi 与本地网络权限')
         : operation == 'camera.usb.devices'
         ? '检测外接相机与访问授权'
+        : operation.startsWith('camera.pairing.')
+        ? '与相机配对'
+        : operation == 'camera.catalog.prepareDownload'
+        ? '核对机身原片读取权限'
         : '读取相机照片目录与首屏';
     try {
       _events = core.operationProgress.listen(_progress, onError: (_) {});
@@ -51,7 +58,7 @@ class CameraConnectionRequest extends ChangeNotifier {
       if (_pending != pending) return;
       cancel(
         message:
-            '$phase超时，已停止本次操作。${_wired ? '请检查数据线、USB 访问权限和机身确认后重试。' : '请核对相机 Wi-Fi、本地网络权限和机身确认后重试。'}',
+            '$phase超时，已停止本次操作。${_wired ? '请检查数据线、USB 访问权限和机身确认后重试。' : _hotspot ? '请确认相机仍加入手机热点，并检查本地网络权限和机身确认后重试。' : '请核对相机 Wi-Fi、本地网络权限和机身确认后重试。'}',
       );
     });
     notifyListeners();
@@ -87,12 +94,20 @@ class CameraConnectionRequest extends ChangeNotifier {
       _permissionWaiting = false;
       phase = value < .04
           ? '等待确认本地网络连接提示'
+          : (value - .065).abs() < .0001
+          ? '等待系统连接相机 Wi-Fi'
           : value < .15
-          ? (_wired ? '等待外接相机访问授权' : '连接相机 Wi-Fi 通道')
+          ? (_wired ? '等待外接相机访问授权' : _hotspot ? '连接手机热点内的相机' : '连接相机 Wi-Fi 通道')
           : value < .3
           ? '等待机身确认连接，请查看相机屏幕'
           : value < .55
-          ? (_wired ? '打开外接相机会话并准备目录' : '建立事件通道并打开相机会话')
+          ? (_wired
+              ? '打开外接相机会话并准备目录'
+              : _fujifilm
+              ? '建立富士传图会话'
+              : '建立事件通道并打开相机会话')
+          : _fujifilm && value < .6
+          ? '准备读取相机照片'
           : value < .7
           ? '检查相机信息与读取能力'
           : value < 1

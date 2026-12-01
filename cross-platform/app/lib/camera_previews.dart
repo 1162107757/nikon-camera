@@ -9,34 +9,45 @@ import 'domain.dart';
 import 'theme.dart';
 
 class CameraPreview {
-  const CameraPreview({this.path, this.error});
+  const CameraPreview({this.path, this.error, this.unavailable = false});
   final String? path;
   final String? error;
+  final bool unavailable;
 }
 
 class _PreviewRequest {
-  _PreviewRequest(this.session, this.handle, this.generation, this.refresh);
+  _PreviewRequest(
+    this.session,
+    this.handle,
+    this.generation,
+    this.refresh,
+    this.catalogOnly,
+  );
   final String session;
   final int handle, generation;
-  final bool refresh;
+  final bool refresh, catalogOnly;
   final result = Completer<CameraPreview>();
 }
 
 /// One camera read at a time, including across visible rows. Scrolling never
 /// cancels an in-flight PTP operation, which would close the Wi-Fi session.
 class CameraPreviews extends ChangeNotifier {
-  CameraPreviews(this.core);
+  CameraPreviews(this.core, {this.onTransportLost});
   final HueviaCore core;
+  final VoidCallback? onTransportLost;
   String _session = '';
   int _generation = 0, _sequence = 0;
   bool _running = false, _disposed = false, _paused = false;
+  bool _catalogUnavailable = false;
   final _pending = <_PreviewRequest>[];
   final _futures = <String, Future<CameraPreview>>{};
   String get session => _session;
   int get generation => _generation;
   bool get disposed => _disposed;
+  bool get catalogUnavailable => _catalogUnavailable;
 
   void reset(String session) {
+    if (_session != session) _catalogUnavailable = false;
     _session = session;
     _generation++;
     _futures.clear();
@@ -62,6 +73,7 @@ class CameraPreviews extends ChangeNotifier {
     if (_disposed || _session.isEmpty || handle is! int || handle < 1) {
       return Future.value(const CameraPreview());
     }
+    final catalogOnly = photo['catalogOnly'] == true;
     final key = jsonEncode([
       _session,
       handle,
@@ -70,7 +82,16 @@ class CameraPreviews extends ChangeNotifier {
       photo['capturedAt'],
     ]);
     if (!refresh && _futures.containsKey(key)) return _futures[key]!;
-    final request = _PreviewRequest(_session, handle, _generation, refresh);
+    if (catalogOnly && _catalogUnavailable) {
+      return Future.value(const CameraPreview(unavailable: true));
+    }
+    final request = _PreviewRequest(
+      _session,
+      handle,
+      _generation,
+      refresh,
+      catalogOnly,
+    );
     _pending.add(request);
     _futures[key] = request.result.future;
     if (_futures.length > 128) _futures.remove(_futures.keys.first);
@@ -84,6 +105,10 @@ class CameraPreviews extends ChangeNotifier {
     try {
       while (!_disposed && !_paused && _pending.isNotEmpty) {
         final request = _pending.removeAt(0);
+        if (request.catalogOnly && _catalogUnavailable) {
+          request.result.complete(const CameraPreview(unavailable: true));
+          continue;
+        }
         CameraPreview preview;
         try {
           final result = await core.call(
@@ -97,13 +122,28 @@ class CameraPreviews extends ChangeNotifier {
           );
           final path = result['path'];
           if (result['session'] != request.session ||
-              result['handle'] != request.handle ||
-              path is! String ||
+              result['handle'] != request.handle) {
+            throw const AppFailure('缩略图已失效，请重新读取。');
+          }
+          if (request.catalogOnly &&
+              result['catalogPreviewUnavailable'] == true) {
+            if (!_disposed &&
+                request.session == _session &&
+                !_catalogUnavailable) {
+              _catalogUnavailable = true;
+              notifyListeners();
+              if (result['catalogPreviewTransportLost'] == true) {
+                onTransportLost?.call();
+              }
+            }
+            preview = const CameraPreview(unavailable: true);
+          } else if (path is! String ||
               core.root.isEmpty ||
               !p.isWithin(p.join(core.root, 'camera-previews'), path)) {
             throw const AppFailure('缩略图已失效，请重新读取。');
+          } else {
+            preview = CameraPreview(path: path);
           }
-          preview = CameraPreview(path: path);
         } catch (failure) {
           preview = CameraPreview(error: '$failure');
         }
@@ -191,6 +231,14 @@ class _CameraThumbnailState extends State<CameraThumbnail> {
                 child: SizedBox.square(
                   dimension: 18,
                   child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+              );
+            }
+            if (snapshot.data?.unavailable == true) {
+              return const Center(
+                child: Icon(
+                  Icons.image_not_supported_outlined,
+                  semanticLabel: '相机未开放缩略图',
                 ),
               );
             }

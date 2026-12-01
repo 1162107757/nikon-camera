@@ -31,6 +31,7 @@ class _FilterDockCore extends HueviaCore {
   final calls = <(String, Json)>[];
   final pending = <String, Completer<Json>>{};
   final rejected = <String>{};
+  Json draftFields = {};
   bool catalogFails = false;
   String get image => '${directory.path}/previews/filter.png';
   static String identity(int index) => index.toRadixString(16).padLeft(64, 'a');
@@ -40,6 +41,7 @@ class _FilterDockCore extends HueviaCore {
       'id': 'catalog-$index',
       'sha256': identity(index),
       'name': '在线滤镜${index.toString().padLeft(2, '0')}',
+      if (index == 0) 'cameraName': 'Negative Cyan01a',
       'category': index.isEven ? '风景' : '人像',
       'fileFormat': 'NCP',
     },
@@ -61,6 +63,11 @@ class _FilterDockCore extends HueviaCore {
         return catalogFails
             ? {'status': 'network_error', 'message': '离线'}
             : {'status': 'ok', 'items': catalog};
+      case 'community.get':
+        return {
+          'featured': false,
+          'items': [catalog[28], catalog[27]],
+        };
       case 'editor.prepare':
         final id = object(payload['preset'])['sha256'] as String;
         if (rejected.contains(id)) throw const AppFailure('准备失败');
@@ -74,11 +81,19 @@ class _FilterDockCore extends HueviaCore {
             'presetName': '已保存滤镜',
             'strength': 37,
             'values': List.filled(17, 0),
+            ...draftFields,
           },
         };
       case 'local.describe':
         return {'localData': '', 'sha256': 'empty', 'regions': []};
       case 'media.reviewPreview':
+        if (jobId != null && jobId.startsWith('compare-preset-')) {
+          final target = '${directory.path}/previews/$jobId.png';
+          File(image).copySync(target);
+          return {'path': target, 'width': 1, 'height': 1};
+        }
+        continue preview;
+      preview:
       case 'media.preview':
       case 'media.originalPreview':
         return {
@@ -253,6 +268,123 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   testWidgets(
+    'Comparison previews two presets and only applies the selected one',
+    (tester) async {
+      final (core, _) = await _open(
+        tester,
+        configure: (core) => core.draftFields = {
+          'values': [...List.filled(16, 0), 14],
+        },
+      );
+      final before = core.editFingerprint;
+      final comparison = find.byKey(const ValueKey('preset-comparison-page'));
+      final entry = find.byKey(const ValueKey('filter-open-comparison'));
+      expect(
+        tester.getCenter(entry).dx,
+        greaterThan(tester.getCenter(find.text('套用预设')).dx),
+      );
+      await tester.tap(entry);
+      await _frames(tester);
+      expect(comparison, findsOneWidget);
+      expect(find.text('在线滤镜00'), findsOneWidget);
+      expect(find.text('在线滤镜01'), findsOneWidget);
+      expect(core.editFingerprint, before);
+
+      final output = find.descendant(
+        of: comparison,
+        matching: find.byWidgetPredicate(
+          (widget) =>
+              widget is Image &&
+              widget.key is ValueKey<String> &&
+              (widget.key as ValueKey<String>).value.startsWith(
+                'comparison-frame-',
+              ),
+        ),
+      );
+      List<String> paths() => tester
+          .widgetList<Image>(output)
+          .map((image) => (image.image as FileImage).file.path)
+          .toList();
+      final effects = paths();
+      expect(effects.toSet(), hasLength(2));
+      final press = await tester.startGesture(
+        tester.getCenter(
+          find.byKey(const ValueKey('preset-comparison-original')),
+        ),
+      );
+      await _frames(tester, 3);
+      expect(find.text('正在看原图'), findsOneWidget);
+      expect(paths().toSet(), hasLength(1));
+      expect(effects, isNot(contains(paths().first)));
+      await press.up();
+      await _frames(tester, 3);
+      expect(paths(), effects);
+
+      await tester.tap(find.byKey(const ValueKey('preset-comparison-tile-1')));
+      await tester.tap(find.text('更换预设'));
+      await _frames(tester);
+      expect(find.text('选择试色预设'), findsOneWidget);
+      expect(_card(0), findsNothing);
+      await tester.tap(
+        find.descendant(of: _card(2), matching: find.text('在线滤镜02')),
+      );
+      await _frames(tester, 12);
+      expect(find.text('在线滤镜02'), findsOneWidget);
+      expect(core.editFingerprint, before);
+      final previews = core.calls.where(
+        (call) => call.$1 == 'media.reviewPreview' && call.$2['maxEdge'] == 960,
+      );
+      final candidate = object(previews.last.$2['recipe']);
+      expect(candidate['presetId'], _FilterDockCore.identity(2));
+      expect(candidate['values'].last, 14);
+      expect(previews.last.$2['expectedSourceSha'], 'source-unchanged');
+
+      await tester.tap(find.byKey(const ValueKey('preset-comparison-apply')));
+      await _frames(tester, 12);
+      expect(comparison, findsNothing);
+      expect(entry, findsOneWidget);
+      final applied = object(core.edits.last.$2['recipe']);
+      expect(applied['presetId'], _FilterDockCore.identity(2));
+      expect(applied['strength'], 100);
+      expect(applied['values'].last, 14);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Leaving comparison while a preset loads keeps the draft intact',
+    (tester) async {
+      final reply = Completer<Json>();
+      final (core, _) = await _open(
+        tester,
+        configure: (core) => core.pending[_FilterDockCore.identity(0)] = reply,
+      );
+      final before = core.editFingerprint;
+      await tester.tap(find.byKey(const ValueKey('filter-open-comparison')));
+      await _frames(tester);
+      expect(
+        tester
+            .widget<FilledButton>(
+              find.byKey(const ValueKey('preset-comparison-apply')),
+            )
+            .onPressed,
+        isNull,
+      );
+      await tester.tap(find.byTooltip('返回编辑器'));
+      await _frames(tester);
+      reply.complete({'id': _FilterDockCore.identity(0)});
+      await _frames(tester);
+      expect(
+        find.byKey(const ValueKey('preset-comparison-page')),
+        findsNothing,
+      );
+      expect(find.byType(EditorPage), findsOneWidget);
+      expect(core.editFingerprint, before);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
     'Visible source/category glyphs and all-filters icon keep one center when a category is selected',
     (tester) async {
       await _open(tester);
@@ -285,6 +417,12 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('filter-source-online')));
       await _frames(tester);
       expect(find.byKey(const ValueKey('filter-category-风景')), findsOneWidget);
+      await tester.tap(
+        find.byKey(const ValueKey('filter-category-__popular__')),
+      );
+      await _frames(tester);
+      expect(find.text('在线滤镜28'), findsOneWidget);
+      expect(find.text('在线滤镜00'), findsNothing);
       expect(core.editFingerprint, before);
       expect(tester.takeException(), isNull);
     },
@@ -321,6 +459,16 @@ void main() {
         find.descendant(of: _picker(), matching: find.text('在线滤镜00')),
         findsNothing,
       );
+      await tester.enterText(
+        find.byKey(const ValueKey('filter-picker-search')),
+        'CYAN01',
+      );
+      await _frames(tester);
+      expect(
+        find.descendant(of: _picker(), matching: find.text('在线滤镜00')),
+        findsOneWidget,
+      );
+      expect(find.text('Negative Cyan01a'), findsNothing);
       await tester.tap(find.byKey(const ValueKey('filter-source-mine')).last);
       await _frames(tester);
       expect(
@@ -491,34 +639,43 @@ void main() {
     (const Size(375, 844), 1.3),
     (const Size(844, 390), 1.3),
   ]) {
-    testWidgets(
-      'Filter source and picker remain usable at ${layout.$1} / ${layout.$2}',
-      (tester) async {
-        await _open(tester, size: layout.$1, textScale: layout.$2);
-        expect(
-          tester
-              .getRect(find.byKey(const ValueKey('filter-source-tabs')))
-              .height,
-          48,
-        );
-        expect(
-          tester.getRect(find.byType(SplitCompare)).height,
-          greaterThan(40),
-        );
-        _expectHeadingCenters(tester);
-        await _viewAll(tester);
-        expect(
-          find.byKey(const ValueKey('filter-picker-search')),
-          findsOneWidget,
-        );
-        expect(
-          tester.getRect(_picker()).bottom,
-          lessThanOrEqualTo(layout.$1.height + 1),
-        );
-        expect(tester.takeException(), isNull);
-        await tester.tap(find.byKey(const ValueKey('filter-picker-close')));
-        await _frames(tester);
-      },
-    );
+    testWidgets('Filter controls stay usable at ${layout.$1} / ${layout.$2}', (
+      tester,
+    ) async {
+      await _open(tester, size: layout.$1, textScale: layout.$2);
+      expect(
+        tester.getRect(find.byKey(const ValueKey('filter-source-tabs'))).height,
+        layout.$1.width < 600 && layout.$1.height < 720 ? 40 : 48,
+      );
+      expect(tester.getRect(find.byType(SplitCompare)).height, greaterThan(40));
+      _expectHeadingCenters(tester);
+      await _viewAll(tester);
+      expect(
+        find.byKey(const ValueKey('filter-picker-search')),
+        findsOneWidget,
+      );
+      expect(
+        tester.getRect(_picker()).bottom,
+        lessThanOrEqualTo(layout.$1.height + 1),
+      );
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.byKey(const ValueKey('filter-picker-close')));
+      await _frames(tester);
+      await tester.tap(find.byKey(const ValueKey('filter-open-comparison')));
+      await _frames(tester);
+      final left = tester.getRect(
+        find.byKey(const ValueKey('preset-comparison-tile-0')),
+      );
+      final right = tester.getRect(
+        find.byKey(const ValueKey('preset-comparison-tile-1')),
+      );
+      final apply = tester.getRect(
+        find.byKey(const ValueKey('preset-comparison-apply')),
+      );
+      expect(left.top, right.top);
+      expect(left.right, lessThan(right.left));
+      expect(apply.bottom, lessThanOrEqualTo(layout.$1.height));
+      expect(tester.takeException(), isNull);
+    });
   }
 }

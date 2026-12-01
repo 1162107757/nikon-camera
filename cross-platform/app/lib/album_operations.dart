@@ -65,8 +65,8 @@ class _AlbumDeletePageState extends State<AlbumDeletePage> {
   @override
   void initState() {
     super.initState();
+    originals = !widget.phone;
     system = widget.phone;
-    versions = !widget.phone;
     restore();
     widget.state.addListener(accountChanged);
   }
@@ -91,6 +91,7 @@ class _AlbumDeletePageState extends State<AlbumDeletePage> {
       }
       final saved = (value['items'] as List).map(object).toList();
       if (saved.length != items.length ||
+          saved.every((item) => item['done'] == true) ||
           List.generate(
             items.length,
             (i) => saved[i]['id'] == items[i]['id'],
@@ -203,10 +204,12 @@ class _AlbumDeletePageState extends State<AlbumDeletePage> {
         if (!widget.phone) {
           final draft = await call('draft.load', {'path': item['id']});
           item['sourceSha'] = draft['sourceSha'];
-          final saved = await call('version.list', {'path': item['id']});
-          item['versionIds'] = (saved['items'] as List)
-              .map((v) => object(v)['id'])
-              .toList();
+          if (versions || system) {
+            final saved = await call('version.list', {'path': item['id']});
+            item['versionIds'] = (saved['items'] as List)
+                .map((v) => object(v)['id'])
+                .toList();
+          }
           if (system) {
             final copies = await call('gallery.publishedCopies', {
               'versionIds': item['versionIds'],
@@ -251,15 +254,20 @@ class _AlbumDeletePageState extends State<AlbumDeletePage> {
             item['versionsDone'] = true;
             await persist();
           }
-          if (originals && item['originalDone'] != true) {
-            await call('album.deleteOriginal', {
-              'path': item['id'],
-              'expectedSourceSha': item['sourceSha'],
-              'operationId': item['originalOperation'],
-            });
-            item['originalDone'] = true;
-            await persist();
-            await widget.state.removePhotos({item['id'] as String});
+          if (originals) {
+            // A retry may already have a native receipt while the album index
+            // still needs to be updated. The same ID verifies the path is still
+            // absent before the index entry is removed.
+            await widget.state.removePhotos(
+              {item['id'] as String},
+              deleteOriginals: () async {
+                await call('album.deleteOriginal', {
+                  'path': item['id'],
+                  'expectedSourceSha': item['sourceSha'],
+                  'operationId': item['originalOperation'],
+                });
+              },
+            );
           }
           item['done'] = true;
           if (originals || widget.phone && system) {
@@ -297,8 +305,8 @@ class _AlbumDeletePageState extends State<AlbumDeletePage> {
     }
     locked = false;
     stopped = false;
-    originals = false;
-    versions = !widget.phone;
+    originals = !widget.phone;
+    versions = false;
     system = widget.phone;
     error = null;
     await persist();

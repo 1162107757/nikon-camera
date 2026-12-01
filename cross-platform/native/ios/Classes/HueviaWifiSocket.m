@@ -1,4 +1,7 @@
 #import "HueviaWifiSocket.h"
+#include <arpa/inet.h>
+#include <ifaddrs.h>
+#include <net/if.h>
 #import <Network/Network.h>
 #import "java/io/InputStream.h"
 #import "java/io/OutputStream.h"
@@ -9,6 +12,39 @@
 #import "IOSPrimitiveArray.h"
 #include <errno.h>
 #include <string.h>
+
+static BOOL localAddress(struct in_addr address) {
+  uint32_t ip=ntohl(address.s_addr);
+  return (ip>>24)==10 || (ip>>16)==0xc0a8 || (ip>>20)==0xac1 || (ip>>16)==0xa9fe;
+}
+
+NSString *HueviaHotspotSource(NSString *host) {
+  struct in_addr target;
+  if(inet_pton(AF_INET,host.UTF8String,&target)!=1 || !localAddress(target))return nil;
+  struct ifaddrs *interfaces=NULL;
+  if(getifaddrs(&interfaces)!=0)return nil;
+  NSString *selected=nil;
+  uint32_t selectedMask=0;
+  BOOL ambiguous=NO;
+  for(struct ifaddrs *row=interfaces;row;row=row->ifa_next){
+    if(!row->ifa_addr||!row->ifa_netmask||row->ifa_addr->sa_family!=AF_INET||!(row->ifa_flags&IFF_UP)||(row->ifa_flags&(IFF_LOOPBACK|IFF_POINTOPOINT)))continue;
+    NSString *name=[NSString stringWithUTF8String:row->ifa_name];
+    // Personal Hotspot may be an AP/bridge, rather than the Wi-Fi client path.
+    if(![name hasPrefix:@"en"]&&![name hasPrefix:@"ap"]&&![name hasPrefix:@"bridge"])continue;
+    struct in_addr local=((struct sockaddr_in *)row->ifa_addr)->sin_addr;
+    uint32_t mask=((struct sockaddr_in *)row->ifa_netmask)->sin_addr.s_addr;
+    if(!localAddress(local)||mask==0||mask==UINT32_MAX||(local.s_addr&mask)!=(target.s_addr&mask))continue;
+    if(local.s_addr==target.s_addr){selected=nil;ambiguous=YES;break;}
+    char text[INET_ADDRSTRLEN];
+    if(!inet_ntop(AF_INET,&local,text,sizeof(text)))continue;
+    NSString *source=[NSString stringWithUTF8String:text];
+    uint32_t rank=ntohl(mask);
+    if(!selected||rank>selectedMask){selected=source;selectedMask=rank;ambiguous=NO;}
+    else if(rank==selectedMask&&![selected isEqualToString:source])ambiguous=YES;
+  }
+  freeifaddrs(interfaces);
+  return ambiguous?nil:selected;
+}
 
 static void socketFailure(nw_error_t error) {
   int code=error?nw_error_get_error_code(error):0;
@@ -44,8 +80,27 @@ static void socketFailure(nw_error_t error) {
 @implementation HueviaSocketConnectionState
 @end
 
+@interface HueviaHotspotSocketConnector : NSObject <CcHueviaAlbumPtpIpClient_SocketConnector>
+@property(nonatomic,strong) id<JavaUtilFunctionBooleanSupplier> cancellation;
+@property(nonatomic,strong) id<JavaUtilFunctionDoubleConsumer> progress;
+@property(nonatomic,copy) NSString *host;
+@property(nonatomic) int32_t port;
+@end
+@implementation HueviaHotspotSocketConnector
+- (JavaNetSocket *)connectWithNSString:(NSString *)host withInt:(int32_t)port withInt:(int32_t)timeout {
+  if(![self.host isEqualToString:host]||self.port!=port)@throw [[JavaIoIOException alloc] initWithNSString:@"相机连接目标已改变。"];
+  return [[HueviaWifiSocket alloc] initWithHost:host port:port timeout:timeout wifiOnly:NO localHotspot:YES cancellation:self.cancellation progress:self.progress];
+}
+@end
+
 @implementation HueviaSockets
 - (id<CcHueviaAlbumPtpIpClient_SocketConnector>)createWithNSString:(NSString *)host withInt:(int32_t)port withBoolean:(bool)fuji { return self; }
+- (id<CcHueviaAlbumPtpIpClient_SocketConnector>)createHotspotWithNSString:(NSString *)host withInt:(int32_t)port {
+  if(!HueviaHotspotSource(host))@throw [[JavaIoIOException alloc] initWithNSString:@"找不到通往相机的手机热点通道，请确认相机已加入手机热点，并填写相机自身的地址。"];
+  HueviaHotspotSocketConnector *connector=[HueviaHotspotSocketConnector new];
+  connector.host=host;connector.port=port;connector.cancellation=self.cancellation;connector.progress=self.progress;
+  return connector;
+}
 - (JavaNetSocket *)connectWithNSString:(NSString *)host withInt:(int32_t)port withInt:(int32_t)timeout {
   return [[HueviaWifiSocket alloc] initWithHost:host port:port timeout:timeout wifiOnly:YES cancellation:self.cancellation progress:self.progress];
 }
@@ -56,12 +111,22 @@ static void socketFailure(nw_error_t error) {
   return [self initWithHost:host port:port timeout:timeout wifiOnly:wifiOnly cancellation:nil progress:nil];
 }
 - (instancetype)initWithHost:(NSString *)host port:(int32_t)port timeout:(int32_t)timeout wifiOnly:(BOOL)wifiOnly cancellation:(id<JavaUtilFunctionBooleanSupplier>)cancel progress:(id<JavaUtilFunctionDoubleConsumer>)progress {
+  return [self initWithHost:host port:port timeout:timeout wifiOnly:wifiOnly localHotspot:NO cancellation:cancel progress:progress];
+}
+- (instancetype)initWithHost:(NSString *)host port:(int32_t)port timeout:(int32_t)timeout wifiOnly:(BOOL)wifiOnly localHotspot:(BOOL)localHotspot cancellation:(id<JavaUtilFunctionBooleanSupplier>)cancel progress:(id<JavaUtilFunctionDoubleConsumer>)progress {
   if(!(self=[super init]))return nil;
   if(cancel&&[cancel getAsBoolean])@throw [[JavaIoIOException alloc] initWithNSString:@"相机 Wi-Fi 连接已取消。"];
   _networkQueue=dispatch_queue_create("cc.huevia.camera.socket",DISPATCH_QUEUE_SERIAL);
   _waiters=[NSMutableArray array];
   nw_parameters_t parameters=nw_parameters_create_secure_tcp(NW_PARAMETERS_DISABLE_PROTOCOL,NW_PARAMETERS_DEFAULT_CONFIGURATION);
   if(wifiOnly){nw_parameters_set_required_interface_type(parameters,nw_interface_type_wifi);nw_parameters_set_prohibit_expensive(parameters,true);}
+  else if(localHotspot) {
+    NSString *source=HueviaHotspotSource(host);
+    if(!source)@throw [[JavaIoIOException alloc] initWithNSString:@"相机热点通道不可用，请检查相机是否仍加入手机热点。"];
+    // Bind only these camera sockets to the downstream local endpoint. Normal
+    // Internet requests and the incumbent Wi-Fi-client constraints are intact.
+    nw_parameters_set_local_endpoint(parameters,nw_endpoint_create_host(source.UTF8String,"0"));
+  }
   nw_protocol_stack_t stack=nw_parameters_copy_default_protocol_stack(parameters);
   nw_protocol_options_t tcp=nw_protocol_stack_copy_transport_protocol(stack);
   nw_tcp_options_set_no_delay(tcp,true);

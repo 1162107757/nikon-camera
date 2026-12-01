@@ -12,6 +12,8 @@ import cc.huevia.ncp.PhotoGeometry;
 import cc.huevia.ncp.PhotoBodyShape;
 import cc.huevia.ncp.PhotoLocalEdits;
 import cc.huevia.ncp.AdjustmentRegion;
+import cc.huevia.ncp.NcpFile;
+import cc.huevia.ncp.PresetFormatConversion;
 import java.io.*;
 import java.nio.file.*;
 import java.util.*;
@@ -69,6 +71,7 @@ public final class SharedRuntime {
     }
     public static boolean publicNetworkOperation(String operation) {
         return "online.page".equals(operation)||"online.search".equals(operation)||"online.preview".equals(operation)
+                ||"online.cameraName".equals(operation)||"online.convertPlan".equals(operation)
                 ||"editor.catalog".equals(operation)||"community.get".equals(operation);
     }
     public String requestPublic(String operation,String json,BooleanSupplier cancel)throws IOException {
@@ -107,6 +110,19 @@ public final class SharedRuntime {
                 guardOwner(owner);
                 if(generation!=accounts.sessionGeneration())throw new AccountException("SESSION_CHANGED",0,"登录状态已变化，请重新载入样片。");
                 return map("path",file.getPath());
+            }
+            case "online.cameraName":{
+                OnlinePreset selected=OnlinePreset.fromMap(object(p.get("preset")));
+                return map("cameraName",PresetFile.validate(editorCatalog.read(selected)).registrationName);
+            }
+            case "online.convertPlan":{
+                String owner=text(p,"owner",64);guardOwner(owner);
+                long generation=accounts.sessionGeneration();
+                OnlinePreset selected=OnlinePreset.fromMap(object(p.get("preset")));
+                Map<String,Object> converted=conversion(editorCatalog.read(selected),text(p,"targetFormat",3));
+                guardOwner(owner);
+                if(generation!=accounts.sessionGeneration())throw new IOException("登录状态已变化，请重新打开预设。");
+                return converted;
             }
             case "editor.catalog":{
                 OnlinePresetRepository.CatalogResult catalog=editorCatalog.load();
@@ -185,6 +201,22 @@ public final class SharedRuntime {
                 PhotoStarStore stars=new PhotoStarStore(root);stars.setStarred(PhotoStarStore.localKey(source),(Boolean)p.get("starred"));
                 result=map("keys",new ArrayList<>(stars.snapshot()));break;
             }
+            case "draft.statuses":{
+                String owner=text(p,"owner",64);guardOwner(owner);
+                Object paths=p.get("paths");if(!(paths instanceof List)||((List<?>)paths).size()>100)throw new IOException("照片编辑状态请求过多。");
+                List<File> sources=new ArrayList<>();for(Object path:(List<?>)paths){
+                    if(!(path instanceof String)||((String)path).length()>4096)throw new IOException("照片路径无效。");
+                    File requested=new File((String)path),canonical=requested.getCanonicalFile();
+                    if(!canonical.toPath().startsWith(root.toPath())||Files.isSymbolicLink(requested.toPath()))throw new IOException("文件不在应用资料目录内。");
+                    sources.add(canonical.exists()?privateFile((String)path):canonical);
+                }
+                List<Object> statuses=new ArrayList<>();for(File source:sources){
+                    if(cancel.getAsBoolean())throw new java.io.InterruptedIOException("读取照片编辑状态已取消。");
+                    try{if(!source.isFile())throw new IOException("照片原文件暂不可读取。");statuses.add(edits.albumStatus(source,owner));}
+                    catch(IOException unavailable){statuses.add(map("path",source.getPath(),"edited",false,"unavailable",true));}
+                }
+                guardOwner(owner);result=map("items",statuses);break;
+            }
             case "draft.load":{
                 String owner=text(p,"owner",64);guardOwner(owner);File source=privateFile(text(p,"path",4096));
                 PhotoEditStore.Draft draft=edits.load(source,owner);
@@ -197,7 +229,7 @@ public final class SharedRuntime {
             case "library.list":{
                 library.refresh();personal.restoreMetadata();List<Object> rows=new ArrayList<>();Map<String,String> links=discussionLinks.optionalSnapshot();
                 for(PresetRecord r:library.list())if(personal.visible(r.id)){
-                    Map<String,Object> value=r.toMap();if(links.containsKey(r.sha256))value.put("discussionId",links.get(r.sha256));rows.add(value);
+                    Map<String,Object> value=library.displayMetadata(r);if(links.containsKey(r.sha256))value.put("discussionId",links.get(r.sha256));rows.add(value);
                 }
                 List<String> diagnostics=new ArrayList<>(library.diagnostics());
                 try{new SharedPresetPins(root).order(SharedPersonal.currentOwner(accounts),rows);}
@@ -210,7 +242,7 @@ public final class SharedRuntime {
                 if(length<1||length>1024*1024)throw new IOException("预设文件大小无效。");
                 PresetLibrary.AddResult added=library.importFile(text(p,"name",240),Files.readAllBytes(file.toPath()));
                 personal.added(added.record);
-                result=map("record",added.record.toMap(),"added",added.added);break;
+                result=map("record",library.displayMetadata(added.record),"added",added.added);break;
             }
             case "library.pin":{
                 String owner=text(p,"owner",64);guardOwner(owner);String id=text(p,"id",64);requirePreset(id);
@@ -224,7 +256,7 @@ public final class SharedRuntime {
                 result=map("warnings",warnings);break;
             }
             case "library.category":{
-                guardOwner(text(p,"owner",64));String id=text(p,"id",64);requirePreset(id);PresetRecord changed=library.setCategory(id,text(p,"category",100));personal.added(changed);result=changed.toMap();break;
+                guardOwner(text(p,"owner",64));String id=text(p,"id",64);requirePreset(id);PresetRecord changed=library.setCategory(id,text(p,"category",100));personal.added(changed);result=library.displayMetadata(changed);break;
             }
             case "library.export":{
                 String id=text(p,"id",64);byte[] bytes=preset(id);PresetRecord record=library.findBySha256(id);
@@ -235,13 +267,30 @@ public final class SharedRuntime {
                 result=map("path",output.getPath(),"name",name);break;
             }
             case "library.inspect":result=SharedJson.object(CoreEngine.inspectPreset(preset(text(p,"id",64))));break;
-            case "online.page":case "online.search":case "online.preview":result=publicRequest(operation,p);break;
+            case "library.convertPlan":{
+                String owner=text(p,"owner",64);guardOwner(owner);
+                result=conversion(preset(text(p,"id",64)),text(p,"targetFormat",3));
+                guardOwner(owner);break;
+            }
+            case "library.cameraName":{
+                guardOwner(text(p,"owner",64));
+                byte[] bytes;
+                if(p.containsKey("path")){
+                    File file=privateFile(text(p,"path",4096));
+                    if(!file.isFile()||file.length()<1||file.length()>NcpFile.MAX_BYTES)
+                        throw new IOException("预设文件大小无效。");
+                    bytes=Files.readAllBytes(file.toPath());
+                }else bytes=preset(text(p,"id",64));
+                result=map("cameraName",PresetFile.validate(bytes).registrationName);break;
+            }
+            case "online.page":case "online.search":case "online.preview":case "online.cameraName":case "online.convertPlan":
+                result=publicRequest(operation,p);break;
             case "online.download":{
                 guardOwner(text(p,"owner",64));
                 OnlinePreset selected=OnlinePreset.fromMap(object(p.get("preset")));
                 PresetLibrary.AddResult added=online.download(selected,null);
                 personal.added(added.record);
-                Map<String,Object> record=added.record.toMap();String warning="";
+                Map<String,Object> record=library.displayMetadata(added.record);String warning="";
                 try{CommunityRepository.id(selected.id);record.put("discussionId",selected.id);discussionLinks.remember(added.record.sha256,selected.id);}
                 catch(IOException associationFailure){warning="预设已下载，评论关联暂未保存，可在详情中重试。";}
                 result=map("record",record,"added",added.added,"discussionWarning",warning);break;
@@ -357,6 +406,15 @@ public final class SharedRuntime {
         if(!file.toPath().startsWith(new File(root,"originals").getCanonicalFile().toPath()))throw new IOException("只能选择应用原图库中的照片。");
         return file;
     }
+    public File exportLocationSource(String path, String expectedSha)throws IOException {
+        if (!expectedSha.matches("[a-f0-9]{64}") || !new File(path).getName().startsWith(expectedSha + ".")) {
+            throw new IOException("位置来源文件校验无效。");
+        }
+        if (!new File(path).exists()) return null;
+        File source = originalPhoto(path);
+        validateSource(source.getPath(), expectedSha);
+        return source;
+    }
     private Map<String,Object> inspectOriginal(Map<String,Object> p,BooleanSupplier cancel)throws IOException {
         if(cancel.getAsBoolean())throw new InterruptedIOException("原始文件检查已取消。");
         String owner=text(p,"owner",64);guardOwner(owner);File source=privateFile(text(p,"path",4096));
@@ -381,6 +439,35 @@ public final class SharedRuntime {
         if(!(p.get("bytes") instanceof Number))throw new IOException("原始文件保存大小无效。");
         SharedOriginalPublication.release(root,owner,text(p,"operationId",32),text(p,"sha256",64),((Number)p.get("bytes")).longValue());
     }
+    public synchronized String prepareQueuedGalleryPublication(String json,BooleanSupplier cancel)throws IOException {
+        Map<String,Object> p=SharedJson.object(json);
+        String owner=text(p,"owner",64);
+        guardOwner(owner);
+        Map<String,Object> inspected=SharedDownloads.inspectGalleryTransfer(root,p,cancel);
+        Map<String,Object> prepared=SharedOriginalPublication.prepare(root,owner,inspected,text(p,"operationId",32),cancel);
+        guardOwner(owner);
+        return SharedJson.encode(prepared);
+    }
+    private static Map<String,Object> conversion(byte[] source,String target)throws IOException {
+        PresetFormatConversion.Plan plan=PresetFormatConversion.plan(source,target);
+        List<Object> rows=new ArrayList<>();
+        for(PresetFormatConversion.Row row:plan.rows)rows.add(map("label",row.label,"status",row.status,"note",row.note));
+        return map("sourceFormat",plan.sourceFormat,"targetFormat",plan.targetFormat,"cameraName",plan.cameraName,
+                "rows",rows,"bytes",Base64.getEncoder().encodeToString(plan.bytes()));
+    }
+
+    public File validatedPresetExport(String path,String owner)throws IOException {
+        guardOwner(owner);
+        File file=privateFile(path);
+        Path folder=new File(root,"preset-conversions").toPath();
+        if(Files.isSymbolicLink(folder)||!file.toPath().startsWith(folder)||file.length()<1||file.length()>NcpFile.MAX_BYTES)
+            throw new IOException("转换副本无效，请重新转换。");
+        PresetFile preset=PresetFile.validate(Files.readAllBytes(file.toPath()));
+        if(!file.getName().toLowerCase(Locale.ROOT).endsWith(PresetFile.extension(preset.fileFormat)))
+            throw new IOException("转换副本的文件名与格式不符。");
+        return file;
+    }
+
     public File privateFile(String path)throws IOException {
         File original=new File(path),file=original.getCanonicalFile();
         Path candidate=original.toPath(),canonical=file.toPath(),base=root.toPath();
@@ -433,7 +520,7 @@ public final class SharedRuntime {
         if(value!=accounts.cachedSession())throw new AccountException("SESSION_CHANGED",0,"登录状态已变化，请重试。");
         storageWarning="";return session(value);
     }
-    private static Object onlineMap(OnlinePreset r){return map("id",r.id,"name",r.name,"description",r.description,"fileUrl",r.fileUrl,"sha256",r.sha256,"byteLength",r.byteLength,"previewUrl",r.previewUrl,"compatibleModels",r.compatibleModels,"category",r.category,"authorName",r.authorName,"source",r.source,"fileFormat",r.fileFormat);}
+    private static Object onlineMap(OnlinePreset r){return map("id",r.id,"name",r.name,"description",r.description,"fileUrl",r.fileUrl,"sha256",r.sha256,"byteLength",r.byteLength,"previewUrl",r.previewUrl,"compatibleModels",r.compatibleModels,"category",r.category,"authorName",r.authorName,"source",r.source,"fileFormat",r.fileFormat,"cameraName",r.cameraName);}
     private static String installationId(File root,String preferred)throws IOException{
         if(preferred!=null&&preferred.matches("(?i)[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}"))return preferred;
         File target=new File(root,"account-installation.txt");

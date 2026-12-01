@@ -72,7 +72,12 @@ public final class NextAppUpdateManager implements AutoCloseable {
     private static final class Metadata {
         final Release release;
         final String reason;
-        Metadata(Release release, String reason) { this.release = release; this.reason = reason; }
+        final String currentNotes;
+        Metadata(Release release, String reason, String currentNotes) {
+            this.release = release;
+            this.reason = reason;
+            this.currentNotes = currentNotes;
+        }
     }
     private final Context context;
     private final SharedPreferences prefs;
@@ -83,6 +88,7 @@ public final class NextAppUpdateManager implements AutoCloseable {
     private Listener listener;
     public Release release;
     public String status = "检查是否有新版本", error = "", checkFailureCode = "";
+    public String currentNotes;
     public boolean checking, downloading, verifying, verified;
     public int progress;
     private boolean closed, foreground, metadataChecked, automaticStarted;
@@ -113,7 +119,7 @@ public final class NextAppUpdateManager implements AutoCloseable {
         if (closed || mandatory() || downloading || verifying || checking) return;
         clear(true);
         prefs.edit().putString("channel", "beta".equals(channel) ? "beta" : "stable").remove("release").apply();
-        release = null; verified = false; error = ""; check(false);
+        release = null; currentNotes = null; verified = false; error = ""; check(false);
     }
     public long installedCode() {
         try { PackageInfo info = context.getPackageManager().getPackageInfo(context.getPackageName(), 0);
@@ -139,7 +145,8 @@ public final class NextAppUpdateManager implements AutoCloseable {
         if (closed || checking) return;
         final String selectedChannel = channel();
         prefs.edit().putLong("lastAttempt", System.currentTimeMillis()).apply();
-        checking = true; error = ""; checkFailureCode = ""; if (!downloading && !verifying) status = "正在检查新版本…"; changed();
+        checking = true; error = ""; checkFailureCode = ""; currentNotes = null;
+        if (!downloading && !verifying) status = "正在检查新版本…"; changed();
         worker.execute(() -> {
             try {
                 final Metadata result = readMetadata(selectedChannel);
@@ -166,14 +173,16 @@ public final class NextAppUpdateManager implements AutoCloseable {
                 || "no_release".equals(reason) || "client_newer".equals(reason) || "up_to_date".equals(reason)
                 ? null : new Release(data.getJSONObject("release"), context);
         if (!selectedChannel.equals(data.optString("channel")) || candidate != null && !selectedChannel.equals(candidate.channel)) throw new IOException("更新通道不匹配");
-        if (candidate != null && !UpdatePolicy.newer(installedCode(), candidate.code)) candidate = null;
-        return new Metadata(candidate, otherPackage ? "no_release" : reason);
+        long installed = installedCode();
+        String notes = candidate != null && candidate.code == installed ? candidate.notes : null;
+        if (candidate != null && !UpdatePolicy.newer(installed, candidate.code)) candidate = null;
+        return new Metadata(candidate, otherPackage ? "no_release" : reason, notes);
     }
     /** Only successful server responses replace cached policy; a network error cannot invent a withdrawal. */
     private void applyMetadata(Metadata result) {
         boolean same = release != null && release.sameArtifact(result.release);
         if (!same) clear(true);
-        release = result.release; metadataChecked = true;
+        release = result.release; currentNotes = result.currentNotes; metadataChecked = true;
         SharedPreferences.Editor save = prefs.edit().putLong("lastCheck", System.currentTimeMillis());
         if (release == null) save.remove("release"); else save.putString("release", release.json.toString());
         save.apply();

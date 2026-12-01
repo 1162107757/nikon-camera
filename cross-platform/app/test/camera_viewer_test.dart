@@ -61,7 +61,11 @@ Future<void> open(
 }
 
 IconButton arrow(WidgetTester tester, String label) =>
-    tester.widget<IconButton>(find.byWidgetPredicate((widget) => widget is IconButton && widget.tooltip == label));
+    tester.widget<IconButton>(
+      find.byWidgetPredicate(
+        (widget) => widget is IconButton && widget.tooltip == label,
+      ),
+    );
 FilledButton downloadButton(WidgetTester tester) =>
     tester.widget<FilledButton>(find.widgetWithText(FilledButton, '接收原文件'));
 
@@ -77,6 +81,26 @@ void main() {
     });
     return (core, previews, transfer);
   }
+
+  testWidgets(
+    'The camera info button shows catalog facts without fetching the original',
+    (tester) async {
+      final (core, previews, transfer) = fixture();
+      final row = {
+        ...photo(1),
+        'width': 6048,
+        'height': 4024,
+        'capturedAt': '20261201T092244',
+      };
+      await open(tester, previews, transfer, selected: row, photos: [row]);
+      await tester.tap(find.byTooltip('照片信息'));
+      await tester.pumpAndSettle();
+      expect(find.text('JPEG · 12.35 KB · 6048 × 4024'), findsOneWidget);
+      expect(find.text('2026-12-01 09:22:44'), findsOneWidget);
+      expect(find.text('拍摄参数'), findsNothing);
+      expect(core.calls.map((call) => call.$1), ['camera.thumbnail']);
+    },
+  );
 
   testWidgets(
     'next photo receives the current immutable row and prefetches thumbnails only',

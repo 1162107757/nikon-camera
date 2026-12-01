@@ -8,6 +8,7 @@ import 'camera_transfer.dart';
 import 'camera_raw_pairing.dart';
 import 'camera_photo_sort.dart';
 import 'domain.dart';
+import 'photo_details.dart';
 import 'theme.dart';
 
 /// Original AlbumPanel: square cells, 8dp gaps, 14dp corners, format badge.
@@ -373,9 +374,66 @@ class _CameraPhotoViewerState extends State<CameraPhotoViewer> {
     super.dispose();
   }
 
+  Future<void> showDetails() async {
+    final state = widget.transfer.state;
+    final owner = state.session['user']?['id'] as String? ?? '';
+    final row = photo;
+    final descriptor = row['descriptor'], storage = row['storage'];
+    final candidates = state.photos.where((item) {
+      final origin = item.info['cameraSource'];
+      return origin is Map &&
+          descriptor is String &&
+          descriptor.isNotEmpty &&
+          origin['descriptor'] == descriptor &&
+          origin['storage'] == storage;
+    }).toList();
+    Future<PhotoDetails?> original() async {
+      try {
+        final status = await state.core.call('camera.status');
+        final cameraId = status['downloadCameraId'];
+        if (!mounted ||
+            !valid ||
+            status['session'] != session ||
+            cameraId is! String ||
+            cameraId.isEmpty ||
+            (state.session['user']?['id'] as String? ?? '') != owner) {
+          return null;
+        }
+        final match = candidates
+            .where(
+              (item) =>
+                  (item.info['cameraSource'] as Map)['cameraId'] == cameraId,
+            )
+            .firstOrNull;
+        if (match != null) return await readPhotoDetails(state, match, owner);
+      } catch (_) {
+        // The current camera row can still supply file facts.
+      }
+      return null;
+    }
+
+    await showPhotoDetails(
+      context,
+      initial: PhotoDetails.camera(row),
+      details: candidates.isEmpty ? null : original(),
+      state: state,
+      owner: owner,
+      camera: true,
+    );
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('相机预览')),
+    appBar: AppBar(
+      title: const Text('相机预览'),
+      actions: [
+        IconButton(
+          icon: const Icon(Icons.info_outline),
+          tooltip: '照片信息',
+          onPressed: valid ? showDetails : null,
+        ),
+      ],
+    ),
     body: SafeArea(
       child: LayoutBuilder(
         builder: (context, bounds) => Column(
@@ -404,6 +462,9 @@ class _CameraPhotoViewerState extends State<CameraPhotoViewer> {
                           return const Center(
                             child: CircularProgressIndicator(),
                           );
+                        }
+                        if (snapshot.data?.unavailable == true) {
+                          return const Center(child: Text('当前手机热点会话未开放照片预览'));
                         }
                         return Center(
                           child: TextButton(
@@ -470,7 +531,7 @@ class _CameraPhotoViewerState extends State<CameraPhotoViewer> {
                           ),
                         ),
                       CameraTransferCard(transfer: widget.transfer),
-                      if (photo['raw'] != true)
+                      if (photo['raw'] != true && photo['catalogOnly'] != true)
                         TextButton.icon(
                           onPressed: !valid || actionBusy || loadingMore
                               ? null

@@ -3,6 +3,7 @@ package cc.huevia.shared;
 import cc.huevia.album.PtpIpClient;
 import cc.huevia.album.PhotoCameraClient;
 import cc.huevia.library.SharedJson;
+import cc.huevia.ptp.PtpObjectInfo;
 import cc.huevia.ptp.PtpResponseException;
 import java.io.*;
 import java.net.*;
@@ -27,6 +28,13 @@ public final class CameraSessionBoundaryTest {
         int[] connects={0};IOException sentinel=new IOException("Expected connector fixture refusal");
         Throwable failure=rejects(()->SharedSlots.wifi((h,p,t)->{connects[0]++;throw sentinel;},"192.168.1.1",15740,new byte[16]));
         yes(failure==sentinel);yes(connects[0]==1);
+        phoneHotspotEventTimeout();
+        phoneHotspotAlbumCapabilities(root);
+        phoneHotspotPairing(root);
+        phoneHotspotSendQueue(root);
+        phoneHotspotNewShots(root);
+        phoneHotspotCatalog(root);
+        phoneHotspotCatalogSegments(root);
 
         Peer peer=new Peer();SharedCamera camera=peer.camera(root);Map<String,Object> connection=connect(camera);
         String photoSession=(String)connection.get("session");
@@ -124,6 +132,7 @@ public final class CameraSessionBoundaryTest {
         yes(unpublished.socketEntered.await(3,TimeUnit.SECONDS));localCamera.closeTransport();unpublished.socketRelease.countDown();localWorker.join(3000);
         yes(!localWorker.isAlive());yes(localError.get() instanceof IOException);yes(unpublished.sockets.size()==2);yes(unpublished.closed()==2);yes(Boolean.FALSE.equals(status(localCamera).get("connected")));localCamera.disconnect();
         scopedDisconnectChecks(root);
+        scopedReconnectChecks(root);
         System.out.println("PASS "+checks+" camera session ownership checks; lazy inventory, real PTP/IP handoff, recovery, scoped disconnect, stale/active cancel and verified-write guards");return checks;
     }
     private static void scopedDisconnectChecks(File parent)throws Exception{
@@ -151,6 +160,19 @@ public final class CameraSessionBoundaryTest {
         result=call(camera,"camera.disconnect",scope(slotB),"previous-owner-slot-disconnect");yes(Boolean.TRUE.equals(result.get("stale")));yes(Boolean.TRUE.equals(result.get("slotsConnected")));yes(result.get("session").equals(slotC));yes(slotsSecond.closed()==0);
         result=call(camera,"camera.disconnect",scope(slotC),"final-current-slot-disconnect");yes(Boolean.TRUE.equals(result.get("disconnected")));yes(result.get("mode").equals("none"));yes(slotsSecond.closed()==2);camera.disconnect();
     }
+    private static void scopedReconnectChecks(File parent)throws Exception{
+        File root=new File(parent,"scoped-reconnect");yes(root.mkdirs());
+        Peer[] peers={new Peer(),new Peer(),new Peer()};AtomicInteger connections=new AtomicInteger();
+        SharedCamera camera=new SharedCamera(root.getPath(),(h,p,f)->peers[connections.getAndIncrement()]::socket);
+        String first=(String)connect(camera).get("session"),current=(String)connect(camera).get("session");
+        Map<String,Object> stale=SharedRuntime.map("host","192.168.1.1","port",15740,"protocol","nikon","replaceSession",first);
+        rejects(()->call(camera,"camera.connect",stale,"stale-reconnect"));
+        yes(status(camera).get("session").equals(current));yes(peers[1].closed()==0);yes(connections.get()==2);
+        Map<String,Object> owned=SharedRuntime.map("host","192.168.1.1","port",15740,"protocol","nikon","replaceSession",current);
+        Map<String,Object> replacement=call(camera,"camera.connect",owned,"owned-reconnect");
+        yes(Boolean.TRUE.equals(replacement.get("connected")));yes(!replacement.get("session").equals(current));
+        yes(peers[1].closed()==2);yes(peers[2].closed()==0);camera.disconnect();
+    }
     private static Map<String,Object> connect(SharedCamera camera)throws IOException{return call(camera,"camera.connect",SharedRuntime.map("host","192.168.1.1","port",15740,"protocol","nikon"),"connect");}
     private static Map<String,Object> status(SharedCamera camera)throws IOException{return call(camera,"camera.status",SharedRuntime.map(),"status");}
     private static Map<String,Object> scope(String session){return SharedRuntime.map("session",session);}
@@ -169,34 +191,512 @@ public final class CameraSessionBoundaryTest {
         public void close(){if(closing.compareAndSet(false,true)&&blockClose){readRelease.countDown();closeEntered.countDown();try{closeRelease.await(3,TimeUnit.SECONDS);}catch(InterruptedException e){Thread.currentThread().interrupt();}}open=false;readRelease.countDown();}
     }
 
+    private static void phoneHotspotEventTimeout() throws IOException {
+        String host = "10.35.173.233";
+        int port = 15740;
+        Peer peer = new Peer();
+        List<Integer> timeouts = new ArrayList<>();
+        PtpIpClient.PhoneHotspotConnector hotspot = (h, p, timeout) -> {
+            yes(host.equals(h) && port == p);
+            timeouts.add(timeout);
+            if (timeouts.size() == 2) throw new SocketTimeoutException("First event socket");
+            return peer.socket(h, p, timeout);
+        };
+        PtpIpClient client = new PtpIpClient(hotspot);
+        try {
+            client.connect(host, port, new byte[16], "Huevia");
+            yes(client.isOpen());
+            yes(timeouts.equals(Arrays.asList(5000, 5000, 2500)));
+            yes(peer.sockets.size() == 2 && peer.count(0x1002) == 1);
+        } finally {
+            client.close();
+        }
+
+        for (boolean phoneHotspot : new boolean[] {true, false}) {
+            Peer unavailable = new Peer();
+            List<Integer> attempts = new ArrayList<>();
+            PtpIpClient.SocketConnector connector = (h, p, timeout) -> {
+                attempts.add(timeout);
+                if (attempts.size() > 1) throw new SocketTimeoutException("Event socket unavailable");
+                return unavailable.socket(h, p, timeout);
+            };
+            PtpIpClient retryClient = new PtpIpClient(phoneHotspot
+                    ? (PtpIpClient.PhoneHotspotConnector) connector::connect : connector);
+            try {
+                retryClient.connect(host, port, new byte[16], "Huevia");
+                throw new AssertionError("Expected event socket timeout");
+            } catch (PtpIpClient.SetupTimeoutException timeout) {
+                yes(timeout.getMessage().startsWith("连接相机事件通道超时"));
+                yes(timeout.getMessage().contains(phoneHotspot ? "保持连接手机热点" : "保持连接相机 Wi-Fi"));
+                yes(attempts.equals(phoneHotspot ? Arrays.asList(5000, 5000, 2500) : Arrays.asList(5000, 5000)));
+                yes(unavailable.closed() == 1);
+            } finally {
+                retryClient.close();
+            }
+        }
+    }
+
+    private static void phoneHotspotAlbumCapabilities(File root) throws Exception {
+        Map<String,Object> request = SharedRuntime.map(
+                "host","10.35.173.233","port",15740,"protocol","nikon","wifiMode","phoneHotspot");
+        byte[] restricted = infoWithOperations(0x1001,0x1002,0x1003,0x1004);
+        for (boolean exposesPhotos : new boolean[] {true,false}) {
+            Peer peer = new Peer();
+            peer.initialInfo = restricted;
+            peer.sessionInfo = exposesPhotos ? info(true) : restricted;
+            File directory = new File(root,"hotspot-capabilities-"+exposesPhotos);
+            Files.createDirectories(directory.toPath());
+            SharedCamera camera = new SharedCamera(directory.getPath(), new SharedCamera.Connectors() {
+                public PtpIpClient.SocketConnector create(String host,int port,boolean fuji) {
+                    return peer::socket;
+                }
+                public PtpIpClient.SocketConnector createHotspot(String host,int port) {
+                    return peer::socket;
+                }
+            });
+            try {
+                if (exposesPhotos) {
+                    Map<String,Object> connection = call(camera,"camera.connect",request,"hotspot-photos");
+                    yes(Boolean.TRUE.equals(connection.get("photoConnected")));
+                    yes(Boolean.FALSE.equals(connection.get("inventoryReady")));
+                    yes(peer.operations.equals(Arrays.asList(0x1001,0x1002,0x1001)));
+                    yes(peer.transactions.equals(Arrays.asList(0L,0L,1L)));
+                    call(camera,"camera.page",SharedRuntime.map(
+                            "session",connection.get("session"),"offset",0,"limit",24),"hotspot-page");
+                    yes(peer.count(0x1004)==1);
+                } else {
+                    Map<String,Object> connection = call(camera,"camera.connect",request,"hotspot-restricted");
+                    yes(Boolean.TRUE.equals(connection.get("connected")));
+                    yes(Boolean.FALSE.equals(connection.get("photoConnected")));
+                    yes(Boolean.FALSE.equals(connection.get("supportsLive")));
+                    yes("controls".equals(connection.get("mode")));
+                    Throwable failure = rejects(()->call(camera,"camera.page",
+                            SharedRuntime.map("session",connection.get("session"),"offset",0,"limit",24),"hotspot-page"));
+                    yes(failure.getMessage().contains("当前连接未开放照片读取"));
+                    yes(peer.operations.equals(Arrays.asList(0x1001,0x1002,0x1001)));
+                    failure = rejects(()->call(camera,"camera.remote.open",scope((String)connection.get("session")),"hotspot-remote"));
+                    yes(failure.getMessage().contains("未开放遥控拍摄"));
+                    rejects(()->call(camera,"camera.slots.open",scope((String)connection.get("session")),"hotspot-slots"));
+                    yes(Boolean.TRUE.equals(status(camera).get("connected")));
+                    yes(peer.closed()==0&&peer.count(0x1004)==0);
+                }
+            } finally {
+                camera.disconnect();
+            }
+        }
+
+        Peer direct = new Peer();
+        direct.initialInfo = restricted;
+        SharedCamera camera = direct.camera(new File(root,"direct-album-capabilities"));
+        try {
+            Throwable failure = rejects(()->connect(camera));
+            yes(failure.getMessage().equals("相机未提供照片读取能力。"));
+            yes(direct.operations.equals(Arrays.asList(0x1001,0x1002)));
+        } finally {
+            camera.disconnect();
+        }
+
+        Peer tools = new Peer();
+        tools.initialInfo = restricted;
+        tools.sessionInfo = infoWithProperties(new int[]{0x5013,0x500d},
+                0x1001,0x1002,0x1003,0x90cc,0x90cd,0x90cf,0x1014,0x1015,0x9207);
+        File directory = new File(root,"hotspot-controls");
+        Files.createDirectories(directory.toPath());
+        SharedCamera controlCamera = new SharedCamera(directory.getPath(), new SharedCamera.Connectors() {
+            public PtpIpClient.SocketConnector create(String host,int port,boolean fuji) {
+                return tools::socket;
+            }
+            public PtpIpClient.SocketConnector createHotspot(String host,int port) {
+                return tools::socket;
+            }
+        });
+        try {
+            Map<String,Object> connection = call(controlCamera,"camera.connect",request,"hotspot-controls");
+            String token=(String)connection.get("session");
+            Map<String,Object> remote = call(controlCamera,"camera.remote.open",scope(token),"hotspot-remote");
+            yes(Boolean.TRUE.equals(remote.get("capture")));
+            Map<String,Object> remoteScope = SharedRuntime.map("session",token,"remoteId",remote.get("remoteId"));
+            Map<String,Object> shot = map(call(controlCamera,"camera.remote.capture",remoteScope,"hotspot-shutter").get("action"));
+            yes("acknowledged".equals(shot.get("phase")));
+            yes(Boolean.TRUE.equals(shot.get("pending"))&&Boolean.FALSE.equals(shot.get("canCheck")));
+            rejects(()->call(controlCamera,"camera.remote.capture",remoteScope,"hotspot-no-repeat"));
+            yes(tools.count(0x9207)==1 && tools.count(0x1004)==0);
+            Map<String,Object> check = new LinkedHashMap<>(remoteScope);
+            check.put("confirmedOnCamera",true);
+            check.put("actionId",shot.get("actionId"));
+            Map<String,Object> confirmed = map(call(controlCamera,"camera.remote.acknowledge",check,"hotspot-confirm").get("action"));
+            yes("manuallyChecked".equals(confirmed.get("phase")));
+            call(controlCamera,"camera.remote.close",remoteScope,"hotspot-remote-close");
+            Map<String,Object> slots = call(controlCamera,"camera.slots.open",scope(token),"hotspot-slots");
+            yes(Boolean.TRUE.equals(slots.get("canWrite"))&&((List<?>)slots.get("items")).size()==9);
+            call(controlCamera,"camera.slots.close",scope((String)slots.get("session")),"hotspot-slots-close");
+            yes("controls".equals(status(controlCamera).get("mode")));
+            yes(tools.sockets.size()==2&&tools.count(0x1002)==1&&tools.count(0x1004)==0);
+        } finally {
+            controlCamera.disconnect();
+        }
+    }
+
+    private static void phoneHotspotPairing(File root) throws Exception {
+        Peer waiting = new Peer();
+        waiting.initialInfo = infoWithOperations(0x1001,0x1002,0x1003,0x952b,0x935a);
+        waiting.sessionInfo = waiting.initialInfo;
+        Peer authorized = new Peer();
+        AtomicInteger opens = new AtomicInteger();
+        File directory = new File(root,"hotspot-pairing");
+        yes(directory.mkdirs());
+        SharedCamera camera = new SharedCamera(directory.getPath(), new SharedCamera.Connectors() {
+            public PtpIpClient.SocketConnector create(String host,int port,boolean fuji) {
+                throw new AssertionError("Expected the phone hotspot route");
+            }
+            public PtpIpClient.SocketConnector createHotspot(String host,int port) {
+                return opens.getAndIncrement()==0?waiting::socket:authorized::socket;
+            }
+        });
+        Map<String,Object> connectArgs=SharedRuntime.map(
+                "host","10.35.173.233","port",15740,"protocol","nikon","wifiMode","phoneHotspot");
+        try {
+            Map<String,Object> connection=call(camera,"camera.connect",connectArgs,"pairing-connect");
+            String session=(String)connection.get("session");
+            yes(Boolean.TRUE.equals(connection.get("hotspotPairingAvailable")));
+            yes(Boolean.FALSE.equals(connection.get("photoConnected")));
+            Map<String,Object> challenge=call(camera,"camera.pairing.begin",scope(session),"pairing-begin");
+            yes(((Number)challenge.get("codeLength")).intValue()==4);
+            yes(!challenge.containsKey("code"));
+            Map<String,Object> confirmation=SharedRuntime.map(
+                    "session",session,"pairingId",challenge.get("pairingId"),"code","9999");
+            yes(Boolean.FALSE.equals(call(camera,"camera.pairing.confirm",confirmation,"pairing-wrong").get("matched")));
+            yes(waiting.count(0x935a)==0);
+            confirmation.put("code","0712");
+            yes(Boolean.TRUE.equals(call(camera,"camera.pairing.confirm",confirmation,"pairing-confirm").get("matched")));
+            yes(waiting.count(0x935a)==1&&waiting.count(0x1003)==1&&waiting.closed()==2);
+            yes(Boolean.FALSE.equals(status(camera).get("connected")));
+            rejects(()->call(camera,"camera.pairing.confirm",confirmation,"pairing-stale"));
+            yes(waiting.count(0x935a)==1);
+            connection=call(camera,"camera.connect",connectArgs,"pairing-reconnect");
+            yes(Boolean.TRUE.equals(connection.get("photoConnected")));
+            yes(Boolean.TRUE.equals(connection.get("supportsLive")));
+            yes(Arrays.equals(waiting.initiatorGuid,authorized.initiatorGuid));
+        } finally {
+            camera.disconnect();
+        }
+    }
+
+    private static void phoneHotspotSendQueue(File root) throws Exception {
+        Peer peer=new Peer();
+        peer.queuePhoto=new byte[]{(byte)0xff,(byte)0xd8,1,2,(byte)0xff,(byte)0xd9};
+        File directory=new File(root,"hotspot-send-queue");
+        yes(directory.mkdirs());
+        SharedCamera camera=new SharedCamera(directory.getPath(),new SharedCamera.Connectors(){
+            public PtpIpClient.SocketConnector create(String host,int port,boolean fuji){return peer::socket;}
+            public PtpIpClient.SocketConnector createHotspot(String host,int port){return peer::socket;}
+        });
+        try{
+            Map<String,Object> connected=call(camera,"camera.connect",SharedRuntime.map(
+                    "host","10.35.173.233","port",15740,"protocol","nikon","wifiMode","phoneHotspot"),"queue-connect");
+            String session=(String)connected.get("session");
+            Throwable refused=rejects(()->call(camera,"camera.page",SharedRuntime.map(
+                    "session",session,"offset",0,"limit",24),"restricted-photos"));
+            yes(refused.getMessage().contains("只接收相机发送的照片"));
+            yes(Boolean.FALSE.equals(status(camera).get("photoConnected")));
+            yes(Boolean.TRUE.equals(status(camera).get("supportsLive")));
+            Map<String,Object> watch=call(camera,"camera.live.start",SharedRuntime.map("session",session,"format","mixed"),"queue-start");
+            Map<String,Object> liveScope=SharedRuntime.map("session",session,"watchId",watch.get("watchId"),"format","mixed");
+            yes(((List<?>)call(camera,"camera.live.poll",liveScope,"queue-idle").get("items")).isEmpty());
+            yes(((List<?>)call(camera,"camera.live.poll",liveScope,"queue-idle-again").get("items")).isEmpty());
+            yes(peer.count(0x9010)==1&&peer.count(0x1008)==1);
+            rejects(()->call(camera,"camera.page",scope(session),"queue-do-not-interleave"));
+
+            peer.postQueuePhoto();
+            Map<String,Object> found=call(camera,"camera.live.poll",liveScope,"queue-offer");
+            Map<String,Object> item=map(((List<?>)found.get("items")).get(0));
+            yes("DSC_0037.JPG".equals(item.get("name")));
+            Map<String,Object> transfer=new LinkedHashMap<>(liveScope);
+            transfer.put("objectKey",item.get("objectKey"));transfer.put("handle",item.get("handle"));
+            Map<String,Object> receipt=call(camera,"camera.download",transfer,"queue-download");
+            yes(Arrays.equals(Files.readAllBytes(Paths.get((String)receipt.get("path"))),peer.queuePhoto));
+            yes(peer.count(0x101b)==1&&peer.count(0x1009)==0);
+
+            String owner="queue-owner",projectId=UUID.randomUUID().toString();
+            SharedLiveIngest project=new SharedLiveIngest(directory);
+            SharedLiveIngest.Project fixture=new SharedLiveIngest.Project(){
+                public Map<String,Object> preset(){return Collections.emptyMap();}
+                public void validate(Map<String,Object> entry,Map<String,Object> original){}
+                public String apply(Map<String,Object> entry,Map<String,Object> original){return "";}
+            };
+            Map<String,Object> scope=new LinkedHashMap<>(watch);
+            scope.put("mode","fresh");scope.put("owner",owner);scope.put("projectId",projectId);
+            Map<String,Object> state=project.request("project.live.start",owner,projectId,scope,()->false,fixture);
+            scope.put("token",state.get("token"));
+            Map<String,Object> update=new LinkedHashMap<>(scope);update.putAll(found);
+            project.request("project.live.observe",owner,projectId,update,()->false,fixture);
+            Map<String,Object> ack=new LinkedHashMap<>(scope);ack.put("objectKey",item.get("objectKey"));
+            rejects(()->call(camera,"camera.live.ack",ack,"queue-before-commit"));
+            yes(peer.count(0x9010)==1);
+            Map<String,Object> commit=new LinkedHashMap<>(scope);commit.putAll(receipt);
+            project.request("project.live.commit",owner,projectId,commit,()->false,fixture);
+            yes(Boolean.TRUE.equals(call(camera,"camera.live.ack",ack,"queue-after-commit").get("acknowledged")));
+            yes(peer.count(0x9010)==2);
+
+            // Some Z 6II sessions repeat a completed descriptor until its bytes
+            // are actually read again, even though the local project already has it.
+            peer.postQueuePhoto();
+            Map<String,Object> replay=call(camera,"camera.live.poll",liveScope,"queue-replayed");
+            update.putAll(replay);
+            Map<String,Object> known=project.request("project.live.observe",owner,projectId,update,()->false,fixture);
+            yes(((List<?>)known.get("acknowledged")).equals(Collections.singletonList(item.get("objectKey"))));
+            yes(Boolean.TRUE.equals(call(camera,"camera.live.ack",ack,"queue-verify-replay").get("acknowledged")));
+            yes(peer.count(0x101b)==2&&peer.count(0x9010)==3);
+
+            peer.queuePhoto=CameraRawBoundaryTest.nef();
+            peer.queueRaw=true;
+            peer.postQueuePhoto();
+            Map<String,Object> rawFound=call(camera,"camera.live.poll",liveScope,"queue-offer-raw");
+            Map<String,Object> rawItem=map(((List<?>)rawFound.get("items")).get(0));
+            yes(Boolean.TRUE.equals(rawItem.get("raw"))&&"DSC_0037.NEF".equals(rawItem.get("name")));
+            transfer.put("objectKey",rawItem.get("objectKey"));transfer.put("handle",rawItem.get("handle"));
+            rejects(()->call(camera,"camera.download",transfer,"queue-raw-requires-explicit-format"));
+            transfer.put("raw",true);
+            Map<String,Object> rawReceipt=call(camera,"camera.download",transfer,"queue-download-raw");
+            yes(Arrays.equals(Files.readAllBytes(Paths.get((String)rawReceipt.get("path"))),peer.queuePhoto));
+            update.putAll(rawFound);
+            project.request("project.live.observe",owner,projectId,update,()->false,fixture);
+            commit.putAll(rawReceipt);
+            Map<String,Object> saved=project.request("project.live.commit",owner,projectId,commit,()->false,fixture);
+            yes(((Number)saved.get("completedCount")).intValue()==2);
+            ack.put("objectKey",rawItem.get("objectKey"));
+            yes(Boolean.TRUE.equals(call(camera,"camera.live.ack",ack,"queue-raw-after-commit").get("acknowledged")));
+            yes(peer.count(0x9010)==4);
+            Map<String,Object> stopped=call(camera,"camera.live.stop",liveScope,"queue-stop");
+            yes(Boolean.TRUE.equals(stopped.get("connected"))&&session.equals(stopped.get("session"))&&peer.closed()==0);
+            yes(peer.queueCancels==1&&peer.count(0x9010)==4&&!Boolean.TRUE.equals(stopped.get("live")));
+        }finally{camera.disconnect();}
+    }
+
+    private static void phoneHotspotCatalog(File root) throws Exception {
+        Peer peer=new Peer();
+        peer.initialInfo=infoWithOperations(0x1001,0x1002,0x1003,0x1004,0x1007,0x1008,0x1009,0x100a,0x9434,0x9530);
+        peer.catalogPreview=new byte[11000];
+        peer.catalogPreview[0]=(byte)0xff;peer.catalogPreview[1]=(byte)0xd8;
+        peer.catalogPreview[10998]=(byte)0xff;peer.catalogPreview[10999]=(byte)0xd9;
+        peer.catalog=concat(le32(1),le32(2),
+                le32(0x29000025),le32(3500),new byte[]{0,45,7,22,30,11},le16(2026),
+                le32(0x09000025),le32(10000),new byte[]{0,45,7,22,30,11},le16(2026));
+        Peer[] current={peer};
+        File directory=new File(root,"hotspot-catalog");yes(directory.mkdirs());
+        SharedCamera camera=new SharedCamera(directory.getPath(),new SharedCamera.Connectors(){
+            public PtpIpClient.SocketConnector create(String host,int port,boolean fuji){return current[0]::socket;}
+            public PtpIpClient.SocketConnector createHotspot(String host,int port){return current[0]::socket;}
+        });
+        try{
+            Map<String,Object> target=SharedRuntime.map(
+                    "host","10.35.173.233","port",15740,"protocol","nikon","wifiMode","phoneHotspot");
+            Map<String,Object> connected=call(camera,"camera.connect",target,"catalog-connect");
+            String session=(String)connected.get("session");
+            Map<String,Object> page=call(camera,"camera.page",scope(session),"catalog-jpeg");
+            List<?> images=(List<?>)page.get("items");yes(images.size()==1);
+            Map<String,Object> jpeg=map(images.get(0));
+            yes("20261130T220745".equals(jpeg.get("capturedAt"))&&Boolean.TRUE.equals(jpeg.get("catalogOnly")));
+            Map<String,Object> download=SharedRuntime.map("session",session,"handle",jpeg.get("handle"));
+            Map<String,Object> preview=call(camera,"camera.thumbnail",download,"catalog-preview");
+            yes(Arrays.equals(Files.readAllBytes(Paths.get((String)preview.get("path"))),peer.catalogPreview));
+            yes(peer.count(0x9530)==2&&peer.count(0x100a)==0);
+            download.put("refresh",true);
+            peer.catalogPreviewWhole=true;
+            Map<String,Object> whole=call(camera,"camera.thumbnail",download,"catalog-whole-preview");
+            yes(Arrays.equals(Files.readAllBytes(Paths.get((String)whole.get("path"))),peer.catalogPreview));
+            yes(peer.count(0x9530)==3&&Boolean.TRUE.equals(status(camera).get("connected")));
+            yes(rejects(()->call(camera,"camera.download",download,"catalog-original")).getMessage().contains("重新选择"));
+            Map<String,Object> raw=call(camera,"camera.page",SharedRuntime.map("session",session,"raw",true),"catalog-raw");
+            yes(((List<?>)raw.get("items")).size()==1&&Boolean.TRUE.equals(map(((List<?>)raw.get("items")).get(0)).get("raw")));
+            yes(peer.count(0x9434)==2&&peer.count(0x1008)==1&&peer.count(0x1009)==0);
+            call(camera,"camera.page",scope(session),"catalog-original-selection");
+            Map<String,Object> selection=SharedRuntime.map("session",session,"items",Collections.singletonList(jpeg));
+            Map<String,Object> locked=call(camera,"camera.catalog.prepareDownload",selection,"catalog-original-locked");
+            yes(Boolean.TRUE.equals(locked.get("originalsUnavailable"))&&peer.count(0x1009)==0);
+            peer.catalogOriginal=new byte[3500];
+            peer.catalogOriginal[0]=(byte)0xff;peer.catalogOriginal[1]=(byte)0xd8;
+            peer.catalogOriginal[3498]=(byte)0xff;peer.catalogOriginal[3499]=(byte)0xd9;
+            Map<String,Object> permitted=call(camera,"camera.catalog.prepareDownload",selection,"catalog-original-permitted");
+            yes("DSC_0037.JPG".equals(map(((List<?>)permitted.get("items")).get(0)).get("name")));
+            Map<String,Object> local=call(camera,"camera.download",download,"catalog-original-download");
+            yes(Arrays.equals(peer.catalogOriginal,Files.readAllBytes(Paths.get((String)local.get("path")))));
+            byte[] originalCatalog=peer.catalog;
+            peer.catalog=Arrays.copyOf(originalCatalog,originalCatalog.length-1);
+            Throwable broken=rejects(()->call(camera,"camera.page",SharedRuntime.map("session",session,"refresh",true),"catalog-truncated"));
+            yes(broken.getMessage().contains("目录数据不完整"));
+            peer.catalog=originalCatalog;
+            call(camera,"camera.page",scope(session),"catalog-jpeg-again");
+            peer.catalogPreviewDropsTransport=true;
+            Map<String,Object> failed=call(camera,"camera.thumbnail",download,"catalog-preview-connection-lost");
+            yes(Boolean.TRUE.equals(failed.get("catalogPreviewTransportLost")));
+            yes(session.equals(status(camera).get("previewRecoverySession")));
+            Peer next=new Peer();next.initialInfo=peer.initialInfo;next.catalog=originalCatalog;current[0]=next;
+            Map<String,Object> recovered=call(camera,"camera.connect",target,"catalog-recover-transport");
+            String fresh=(String)recovered.get("session");
+            yes(!session.equals(fresh)&&Boolean.TRUE.equals(recovered.get("connected")));
+            call(camera,"camera.page",scope(fresh),"catalog-recovered-page");
+            download.put("session",fresh);
+            Map<String,Object> denied=call(camera,"camera.thumbnail",download,"catalog-recovered-preview");
+            yes(Boolean.TRUE.equals(denied.get("catalogPreviewUnavailable")));
+            yes(!Boolean.TRUE.equals(denied.get("catalogPreviewTransportLost")));
+            yes(next.count(0x9530)==0&&Boolean.TRUE.equals(status(camera).get("connected")));
+        }finally{camera.disconnect();}
+    }
+
+    private static void phoneHotspotNewShots(File root)throws Exception{
+        Peer first=new Peer(),second=new Peer();
+        first.queuePhoto=new byte[]{(byte)0xff,(byte)0xd8,1,2,(byte)0xff,(byte)0xd9};
+        second.queuePhoto=CameraRawBoundaryTest.nef();second.queueRaw=true;
+        File directory=new File(root,"hotspot-new-shots");yes(directory.mkdirs());
+        SharedCamera camera=new SharedCamera(directory.getPath(),new SharedCamera.Connectors(){
+            public PtpIpClient.SocketConnector create(String host,int port,boolean fuji){return first::socket;}
+            public PtpIpClient.SocketConnector createHotspot(String host,int port){return first.closed()==2?second::socket:first::socket;}
+        });
+        try{
+            Map<String,Object> connection=call(camera,"camera.connect",SharedRuntime.map(
+                    "host","10.35.173.233","port",15740,"protocol","nikon","wifiMode","phoneHotspot"),"new-shots-connect");
+            Object session=connection.get("session");
+            Map<String,Object> start=SharedRuntime.map("session",session,"format","mixed","queueScope","newPhotos");
+            Map<String,Object> watch=call(camera,"camera.live.start",start,"new-shots-start");
+            yes("newPhotos".equals(map(watch.get("cursor")).get("queueScope")));
+            yes(first.count(0x1007)==1&&first.operations.indexOf(0x1007)<first.operations.indexOf(0x9010));
+            Map<String,Object> lease=SharedRuntime.map("session",session,"watchId",watch.get("watchId"));
+            first.postQueuePhoto();
+            yes(rejects(()->call(camera,"camera.live.poll",lease,"new-shots-old-item")).getMessage().contains("开拍前标记"));
+            yes(first.count(0x101b)==0&&first.count(0x9010)==1);
+            Map<String,Object> restored=call(camera,"camera.live.stop",lease,"new-shots-stop-assigned");
+            yes(Boolean.TRUE.equals(restored.get("connected"))&&!session.equals(restored.get("session")));
+            yes(first.closed()==2&&second.count(0x1002)==1&&second.count(0x9010)==0);
+            start.put("session",restored.get("session"));
+            Map<String,Object> next=call(camera,"camera.live.start",start,"new-shots-restart");
+            lease.put("session",restored.get("session"));lease.put("watchId",next.get("watchId"));
+            second.postQueuePhoto();
+            List<?> offers=(List<?>)call(camera,"camera.live.poll",lease,"new-shots-fresh-item").get("items");
+            yes(offers.size()==1&&Boolean.TRUE.equals(map(offers.get(0)).get("raw")));
+        }finally{camera.disconnect();}
+    }
+
+    private static void phoneHotspotCatalogSegments(File root)throws Exception{
+        Peer peer=new Peer();
+        peer.initialInfo=infoWithOperations(0x1001,0x1002,0x1003,0x1004,0x1007,0x1008,0x1009,0x9421,0x9431,0x9434);
+        peer.catalogSegments=new byte[1024*1024+8];
+        peer.catalogSegments[0]=(byte)0xff;peer.catalogSegments[1]=(byte)0xd8;
+        peer.catalogSegments[peer.catalogSegments.length-2]=(byte)0xff;peer.catalogSegments[peer.catalogSegments.length-1]=(byte)0xd9;
+        peer.catalog=concat(le32(1),le32(1),le32(0x29000025),le32(peer.catalogSegments.length),
+                new byte[]{0,45,7,22,30,11},le16(2026));
+        File directory=new File(root,"hotspot-catalog-segments");yes(directory.mkdirs());
+        SharedCamera camera=new SharedCamera(directory.getPath(),new SharedCamera.Connectors(){
+            public PtpIpClient.SocketConnector create(String host,int port,boolean fuji){return peer::socket;}
+            public PtpIpClient.SocketConnector createHotspot(String host,int port){return peer::socket;}
+        });
+        try{
+            Map<String,Object> connection=call(camera,"camera.connect",SharedRuntime.map(
+                    "host","10.35.173.233","port",15740,"protocol","nikon","wifiMode","phoneHotspot"),"segments-connect");
+            String session=(String)connection.get("session");
+            Map<String,Object> page=call(camera,"camera.page",scope(session),"segments-page");
+            Map<String,Object> photo=map(((List<?>)page.get("items")).get(0));
+            Map<String,Object> selection=SharedRuntime.map("session",session,"items",Collections.singletonList(photo));
+            Map<String,Object> prepared=call(camera,"camera.catalog.prepareDownload",selection,"segments-select");
+            yes(Boolean.FALSE.equals(prepared.get("originalsUnavailable"))&&peer.count(0x9421)==1&&peer.count(0x9431)==1);
+            Map<String,Object> download=SharedRuntime.map("session",session,"handle",photo.get("handle"));
+            Map<String,Object> receipt=call(camera,"camera.download",download,"segments-download");
+            yes(Arrays.equals(peer.catalogSegments,Files.readAllBytes(Paths.get((String)receipt.get("path")))));
+            yes(peer.count(0x9010)==0&&peer.count(0x1009)==0&&peer.count(0x9431)==3);
+            yes(Boolean.FALSE.equals(status(camera).get("live")));
+        }finally{camera.disconnect();}
+    }
+
     private static final class Peer {
         final List<FakeSocket> sockets=new ArrayList<>();final List<Integer> operations=new ArrayList<>();final List<Long> transactions=new ArrayList<>();
         final Map<Integer,byte[]> items=new LinkedHashMap<>();final CountDownLatch entered=new CountDownLatch(1);final ByteArrayOutputStream upload=new ByteArrayOutputStream();
         boolean supportsSlots=true,wrongTransaction,blockSlots,blockSocket;int slotResponse,writeMode,writes,lastOperation,target;long lastTransaction;
+        byte[] initialInfo,sessionInfo,initiatorGuid;
+        byte[] queuePhoto,catalog,catalogPreview,catalogOriginal,catalogSegments;
+        int queueCancels;
+        long queueTransaction;
+        boolean queueAssigned,queueRaw,queueRead,catalogPreviewWhole,catalogPreviewDropsTransport;
+        int queueHandle(){return queueRaw?38:37;}
         final CountDownLatch socketEntered=new CountDownLatch(1),socketRelease=new CountDownLatch(1);
         Peer(){for(int i=201;i<=209;i++)items.put(i,i==201?profile():new byte[36]);}
         SharedCamera camera(File root)throws IOException{Files.createDirectories(root.toPath());return new SharedCamera(root.getPath(),(h,p,f)->this::socket);}
         Socket socket(String host,int port,int timeout)throws IOException{if(blockSocket&&sockets.isEmpty()){socketEntered.countDown();try{if(!socketRelease.await(3,TimeUnit.SECONDS))throw new IOException("Unpublished connector did not release");}catch(InterruptedException e){Thread.currentThread().interrupt();throw new InterruptedIOException();}}if(sockets.size()>=2)throw new IOException("Unexpected extra physical camera connection");FakeSocket socket=new FakeSocket(this,!sockets.isEmpty());sockets.add(socket);return socket;}
         int count(int op){int result=0;for(int value:operations)if(value==op)result++;return result;}
         int closed(){int result=0;for(FakeSocket socket:sockets)if(socket.closed)result++;return result;}
+        void postQueuePhoto(){
+            queueAssigned=true;
+            byte[] descriptor=concat(new byte[]{1},le32(queueHandle()));
+            sockets.get(0).input.add(frame(9,concat(le32(queueTransaction),le64(descriptor.length))));
+            sockets.get(0).input.add(frame(12,concat(le32(queueTransaction),descriptor)));
+            sockets.get(0).input.add(response(queueTransaction,0x2001));
+        }
         boolean orderedTransactions(){long previous=0;for(long tx:transactions){if(tx==0&&previous==0)continue;if(tx<=previous)return false;previous=tx;}return true;}
         void packet(FakeSocket socket,byte[] bytes)throws IOException{
             long type=u32(bytes,4);
             if(socket.event){if(type==3)socket.input.add(frame(4,new byte[0]));return;}
-            if(type==1){socket.input.add(frame(2,concat(le32(1),new byte[16],"Fixture\0".getBytes(StandardCharsets.UTF_16LE),le32(0x10000))));return;}
+            if(type==1){initiatorGuid=Arrays.copyOfRange(bytes,8,24);socket.input.add(frame(2,concat(le32(1),new byte[16],"Fixture\0".getBytes(StandardCharsets.UTF_16LE),le32(0x10000))));return;}
+            if(type==11){yes(u32(bytes,8)==queueTransaction&&!queueAssigned);queueCancels++;socket.input.add(response(queueTransaction,0x201f));return;}
             if(type==9)return;
             if(type==10||type==12){upload.write(bytes,12,bytes.length-12);if(type==12){writes++;if(writeMode!=2)items.put(target,upload.toByteArray());if(writeMode==1)throw new IOException("Synthetic lost write acknowledgement");socket.input.add(response(lastTransaction,writeMode==2?0x200f:0x2001));}return;}
             if(type!=6)throw new IOException("Unexpected client frame");
             int op=u16(bytes,12);long tx=u32(bytes,14);operations.add(op);transactions.add(tx);lastOperation=op;lastTransaction=tx;
-            if(op==0x1002||op==0x1003){socket.input.add(response(tx,0x2001));return;}
+            if(op==0x1002||op==0x1003||op==0x9207){socket.input.add(response(tx,0x2001));return;}
+            if(op==0x9010){yes(u32(bytes,18)==0x2001);yes(!queueAssigned||queueRead);queueTransaction=tx;queueAssigned=false;queueRead=false;return;}
+            if(op==0x935a){yes(bytes.length==22&&u32(bytes,18)==0x2001);socket.input.add(response(tx,0x2001));return;}
             if(op==0x90cd){target=(int)u32(bytes,18);upload.reset();return;}
             if(op==0x90cc){if(blockSlots){entered.countDown();return;}if(slotResponse!=0){socket.input.add(response(tx,slotResponse));return;}}
             byte[] data;
-            if(op==0x1001)data=info(supportsSlots);
-            else if(op==0x1004||op==0x1007)data=le32(0);
+            if(op==0x1001){
+                byte[] configured = tx==0 ? initialInfo : sessionInfo;
+                data = configured==null ? info(supportsSlots) : configured;
+            }
+            else if(op==0x952b)data=concat(le32(4),new byte[]{0,7,1,2});
+            else if(op==0x1004||op==0x1007)data=queuePhoto==null&&catalog==null?le32(0):concat(le32(1),le32(op==0x1004?1:37));
+            else if(op==0x9434&&catalog!=null){
+                yes(u32(bytes,18)==1&&u32(bytes,22)==0&&u32(bytes,26)==0);
+                data=catalog;
+            }
+            else if(op==0x1008&&catalog!=null){
+                if(catalogOriginal==null){socket.input.add(response(tx,0x200f));return;}
+                data=new PtpObjectInfo.Builder().storageId(1).objectFormat(0x3801)
+                        .compressedSize(catalogOriginal.length).filename("DSC_0037.JPG").build().toBytes();
+            }
+            else if(op==0x1009&&catalogOriginal!=null)data=catalogOriginal;
+            else if(op==0x9421&&catalogSegments!=null){yes(u32(bytes,18)==0x29000025);data=le64(catalogSegments.length);}
+            else if(op==0x9431&&catalogSegments!=null){
+                yes(u32(bytes,18)==0x29000025&&u32(bytes,26)==0&&u32(bytes,34)==0);
+                int offset=(int)u32(bytes,22),length=(int)u32(bytes,30);
+                data=Arrays.copyOfRange(catalogSegments,offset,offset+length);
+            }
+            else if(op==0x100a&&catalog!=null){socket.input.add(response(tx,0x200f));return;}
+            else if(op==0x9530&&catalogPreview!=null){
+                if(catalogPreviewDropsTransport){socket.close();return;}
+                int offset=(int)u32(bytes,26),count=(int)u32(bytes,30);
+                yes(u32(bytes,18)==0x29000025&&u32(bytes,22)==0&&count==10240);
+                data=Arrays.copyOfRange(catalogPreview,offset,catalogPreviewWhole?catalogPreview.length:Math.min(offset+count,catalogPreview.length));
+                socket.input.add(frame(9,concat(le32(tx),le64(catalogPreviewWhole?-1:data.length))));
+                socket.input.add(frame(12,concat(le32(tx),data)));
+                socket.input.add(frame(7,concat(le16(0x2001),le32(tx),le32(data.length),le32(catalogPreview.length))));
+                return;
+            }
+            else if(op==0x1008&&queuePhoto!=null){
+                yes(u32(bytes,18)==queueHandle());
+                if(!queueAssigned||queueRead){socket.input.add(response(tx,0x200f));return;}
+                data=new PtpObjectInfo.Builder().storageId(1).objectFormat(queueRaw?0x380d:0x3801)
+                        .compressedSize(queuePhoto.length).filename(queueRaw?"DSC_0037.NEF":"DSC_0037.JPG").build().toBytes();
+            }
+            else if(op==0x101b&&queuePhoto!=null){
+                yes(queueAssigned&&u32(bytes,18)==queueHandle()&&u32(bytes,22)==0&&u32(bytes,26)==queuePhoto.length);
+                queueRead=true;
+                data=queuePhoto;
+            }
             else if(op==0x90cf)data=new byte[28];
             else if(op==0x90cc)data=items.get((int)u32(bytes,18));
-            else if(op==0x1015)data=le16(1);
+            else if(op==0x1014||op==0x1015){
+                int code=(int)u32(bytes,18);
+                byte[] value=code==0x500d?le32(100):le16(1);
+                data=op==0x1015?value:concat(le16(code),le16(code==0x500d?6:4),new byte[]{0},value,value,new byte[]{0});
+            }
             else throw new IOException("Unexpected test operation "+Integer.toHexString(op));
             socket.input.add(frame(9,concat(le32(tx),le64(data.length))));socket.input.add(frame(12,concat(le32(tx),data)));
             socket.input.add(response(tx+(wrongTransaction&&op==0x90cf?1:0),0x2001));
@@ -207,18 +707,36 @@ public final class CameraSessionBoundaryTest {
         FakeSocket(Peer peer,boolean event){this.peer=peer;this.event=event;}
         public InputStream getInputStream(){return input;}
         public OutputStream getOutputStream(){return new OutputStream(){public void write(int b)throws IOException{write(new byte[]{(byte)b});}public void write(byte[] b,int off,int length)throws IOException{if(closed)throw new IOException("Closed fixture socket");pending.write(b,off,length);while(pending.size()>=8){byte[] all=pending.toByteArray();int size=(int)u32(all,0);if(size<8||size>1048576)throw new IOException("Invalid client frame");if(all.length<size)return;pending.reset();pending.write(all,size,all.length-size);peer.packet(FakeSocket.this,Arrays.copyOf(all,size));}}};}
-        public void setSoTimeout(int timeout){}public void setTcpNoDelay(boolean value){}public boolean isConnected(){return true;}public boolean isClosed(){return closed;}
+        public void setSoTimeout(int timeout){input.setTimeout(timeout);}public void setTcpNoDelay(boolean value){}public boolean isConnected(){return true;}public boolean isClosed(){return closed;}
         public void close(){closed=true;input.close();}
     }
     private static final class QueuedInput extends InputStream {
-        final ArrayDeque<Byte> bytes=new ArrayDeque<>();boolean closed;
+        final ArrayDeque<Byte> bytes=new ArrayDeque<>();boolean closed;int timeout=100;
+        synchronized void setTimeout(int millis){timeout=Math.min(millis,100);}
         synchronized void add(byte[] value){for(byte b:value)bytes.addLast(b);notifyAll();}
-        public synchronized int read()throws IOException{while(bytes.isEmpty()&&!closed){try{wait(100);}catch(InterruptedException e){Thread.currentThread().interrupt();throw new InterruptedIOException();}if(bytes.isEmpty()&&!closed)throw new SocketTimeoutException("Fixture input wait");}return bytes.isEmpty()?-1:bytes.removeFirst()&255;}
+        public synchronized int available(){return bytes.size();}
+        public synchronized int read()throws IOException{while(bytes.isEmpty()&&!closed){try{wait(timeout);}catch(InterruptedException e){Thread.currentThread().interrupt();throw new InterruptedIOException();}if(timeout>0&&bytes.isEmpty()&&!closed)throw new SocketTimeoutException("Fixture input wait");}return bytes.isEmpty()?-1:bytes.removeFirst()&255;}
         public synchronized int read(byte[] out,int off,int length)throws IOException{if(length==0)return 0;int first=read();if(first<0)return -1;out[off]=(byte)first;int count=1;while(count<length&&!bytes.isEmpty())out[off+count++]=bytes.removeFirst();return count;}
         public synchronized void close(){closed=true;bytes.clear();notifyAll();}
     }
     private static byte[] profile(){byte[] bytes=new byte[36];bytes[0]=1;byte[] name="SOURCE".getBytes(StandardCharsets.US_ASCII);System.arraycopy(name,0,bytes,2,name.length);return bytes;}
-    private static byte[] info(boolean slots){int[] operations=slots?new int[]{0x1001,0x1002,0x1003,0x1004,0x1007,0x1008,0x1009,0x90cc,0x90cd,0x90ce,0x90cf,0x1015}:new int[]{0x1001,0x1002,0x1003,0x1004,0x1007,0x1008,0x1009};ByteArrayOutputStream ops=new ByteArrayOutputStream();put(ops,le32(operations.length));for(int op:operations)put(ops,le16(op));return concat(le16(100),le32(10),le16(100),text("Fixture"),le16(0),ops.toByteArray(),le32(0),le32(0),le32(0),le32(0),text("NIKON CORPORATION"),text("Z 6_2"),text("1"),text("SERIAL-FIXTURE"));}
+    private static byte[] info(boolean slots){
+        return slots
+                ? infoWithOperations(0x1001,0x1002,0x1003,0x1004,0x1007,0x1008,0x1009,0x90cc,0x90cd,0x90ce,0x90cf,0x1015)
+                : infoWithOperations(0x1001,0x1002,0x1003,0x1004,0x1007,0x1008,0x1009);
+    }
+    private static byte[] infoWithOperations(int... operations){
+        return infoWithProperties(new int[0],operations);
+    }
+    private static byte[] infoWithProperties(int[] properties,int... operations){
+        ByteArrayOutputStream ops=new ByteArrayOutputStream();
+        put(ops,le32(operations.length));
+        for(int op:operations)put(ops,le16(op));
+        ByteArrayOutputStream props=new ByteArrayOutputStream();
+        put(props,le32(properties.length));
+        for(int property:properties)put(props,le16(property));
+        return concat(le16(100),le32(10),le16(100),text("Fixture"),le16(0),ops.toByteArray(),le32(0),props.toByteArray(),le32(0),le32(0),text("NIKON CORPORATION"),text("Z 6_2"),text("1"),text("SERIAL-FIXTURE"));
+    }
     private static byte[] text(String s){return s.isEmpty()?new byte[]{0}:concat(new byte[]{(byte)(s.length()+1)},(s+'\0').getBytes(StandardCharsets.UTF_16LE));}
     private static byte[] response(long tx,int code){return frame(7,concat(le16(code),le32(tx)));}
     private static byte[] frame(long type,byte[] payload){return concat(le32(payload.length+8),le32(type),payload);}
