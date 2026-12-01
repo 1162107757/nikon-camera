@@ -455,10 +455,12 @@ void main() {
       expect(parentStatus.isCompleted, isFalse);
       expect(core.operations('camera.page'), isEmpty);
 
-      // This existing Sync tool uses openConnection(loadPhotos:false) while the
-      // parent still has its disconnected snapshot. No direct callback calls.
-      await tapReconnectUi(tester, find.byTooltip('相机工具'));
-      await tapReconnectUi(tester, find.text('遥控拍照'));
+      // The live task still owns the camera while its status is pending.
+      // Its reconnect action must be able to open the route again.
+      await tapReconnectUi(
+        tester,
+        find.byKey(const Key('live-transfer-action')),
+      );
       await tester.pumpAndSettle();
       expect(find.byType(CameraConnectionView), findsOneWidget);
       expect(find.byKey(const Key('camera-reconnect')), findsOneWidget);
@@ -466,6 +468,9 @@ void main() {
       expect(core.operations('camera.connect'), hasLength(1));
       expect(core.operations('camera.page'), isEmpty);
       expect(core.cancelled, isEmpty);
+      await tester.binding.handlePopRoute();
+      parentStatus.complete(core.snapshot());
+      await tester.pumpAndSettle();
     },
   );
 

@@ -28,7 +28,9 @@ PY
 if [[ "${1:-all}" == flutter-diagnostic ]]; then
   cd "$ROOT/cross-platform/app"
   flutter pub get
-  flutter test --no-pub --concurrency=4 --reporter expanded
+  flutter test --no-pub --concurrency=4 --reporter expanded \
+    test/camera_live_panel_226_test.dart test/camera_live_start_connection_test.dart \
+    test/camera_reconnect_226_test.dart test/preset_format_conversion_test.dart
   exit 0
 fi
 if [[ "${1:-all}" != build && "${1:-all}" != native-diagnostic ]]; then

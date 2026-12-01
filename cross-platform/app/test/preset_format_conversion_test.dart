@@ -101,24 +101,24 @@ void main() {
       expect(find.text('转换完成'), findsOneWidget);
       expect(find.text('源文件  NIGHT_SOURCE.NP3'), findsOneWidget);
       expect(core.staged, isEmpty);
-      await tester.runAsync(() async {
-        await tester.tap(find.text('保存文件'));
-        await _waitFor(
-          () =>
-              core.staged.length == 1 &&
-              Directory('${temp.path}/preset-conversions').listSync().isEmpty,
-        );
-      });
-      await tester.pumpAndSettle();
-      await tester.runAsync(() async {
-        await tester.tap(find.text('加入我的预设'));
-        await _waitFor(
-          () =>
-              core.staged.length == 2 &&
-              Directory('${temp.path}/preset-conversions').listSync().isEmpty,
-        );
-      });
-      await tester.pumpAndSettle();
+      final add = find.widgetWithText(OutlinedButton, '加入我的预设');
+      final staging = Directory('${temp.path}/preset-conversions');
+      await tester.runAsync(() => tester.tap(find.text('保存文件')));
+      await _waitFor(
+        tester,
+        () =>
+            core.staged.length == 1 &&
+            staging.listSync().isEmpty &&
+            tester.widget<OutlinedButton>(add).onPressed != null,
+      );
+      await tester.runAsync(() => tester.tap(add));
+      await _waitFor(
+        tester,
+        () =>
+            core.staged.length == 2 &&
+            staging.listSync().isEmpty &&
+            find.text('已加入我的预设').evaluate().isNotEmpty,
+      );
       expect(core.staged.map(utf8.decode), ['NP2', 'NP2']);
       expect(find.text('已加入我的预设'), findsOneWidget);
     },
@@ -173,10 +173,13 @@ void main() {
   );
 }
 
-Future<void> _waitFor(bool Function() condition) async {
+Future<void> _waitFor(WidgetTester tester, bool Function() condition) async {
   for (var attempt = 0; attempt < 200; attempt++) {
+    await tester.pump();
     if (condition()) return;
-    await Future<void>.delayed(const Duration(milliseconds: 10));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 10)),
+    );
   }
   fail('File action did not finish');
 }
