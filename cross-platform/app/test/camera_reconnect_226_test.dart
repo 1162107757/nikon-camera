@@ -461,16 +461,24 @@ void main() {
         tester,
         find.byKey(const Key('live-transfer-action')),
       );
-      await tester.pumpAndSettle();
-      expect(find.byType(CameraConnectionView), findsOneWidget);
-      expect(find.byKey(const Key('camera-reconnect')), findsOneWidget);
+      await untilReconnect(
+        tester,
+        () =>
+            find.byType(CameraConnectionView).evaluate().length == 1 &&
+            find.byKey(const Key('camera-reconnect')).evaluate().length == 1,
+        'The live task must reopen the connection route before status returns',
+      );
       expect(parentStatus.isCompleted, isFalse);
       expect(core.operations('camera.connect'), hasLength(1));
       expect(core.operations('camera.page'), isEmpty);
       expect(core.cancelled, isEmpty);
       await tester.binding.handlePopRoute();
       parentStatus.complete(core.snapshot());
-      await tester.pumpAndSettle();
+      await untilReconnect(
+        tester,
+        () => find.byType(CameraConnectionView).evaluate().isEmpty,
+        'Canceling the second route must return to the live task',
+      );
     },
   );
 
