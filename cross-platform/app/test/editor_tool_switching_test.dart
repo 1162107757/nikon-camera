@@ -9,7 +9,6 @@ import 'package:huevia/editor.dart';
 import 'package:huevia/editing_viewport.dart';
 import 'package:huevia/local_adjustments.dart';
 import 'package:huevia/retouch_workspace.dart';
-import 'package:huevia/retouch_original_controls.dart';
 import 'package:huevia/split_compare.dart';
 import 'package:huevia/theme.dart';
 
@@ -276,7 +275,7 @@ void _sameFocus(EditingViewportState state, Offset expected) {
 void main() {
   for (final apply in [false, true]) {
     testWidgets(
-      'Accepted HD crosses portrait entry and unchanged ${apply ? 'Apply' : 'Cancel'} without a base render',
+      'Accepted HD crosses portrait entry and unchanged ${apply ? 'mode switch' : 'system back'} without a base render',
       (tester) async {
         final core = _DetailToolsCore();
         final h = await _open(tester, core);
@@ -338,24 +337,24 @@ void main() {
           fullRenders,
           reason: 'The same-profile child must borrow the existing full file',
         );
-        if (apply) {
-          describe.complete();
-          await _until(
-            tester,
-            () => portrait.busy == false && portrait.data != null,
-            'The unchanged portrait model must become applicable',
-          );
-        }
+        describe.complete();
+        await _until(
+          tester,
+          () => h.editor.embeddedMenuCommit != null,
+          'The unchanged portrait model must become applicable',
+        );
         final completedBeforeExit = core.returnedFrames.length;
         core.requests.clear();
         if (apply) {
-          await tester.tap(find.text('应用人像').hitTestable());
+          await tester.tap(find.text('调节').hitTestable());
         } else {
-          // Cancellation keeps its existing immediate semantics even while the
-          // child is still waiting for its first model description.
-          await tester.tap(find.byTooltip('返回上一级工具'));
+          await tester.binding.handlePopRoute();
         }
-        await tester.pump();
+        await _until(
+          tester,
+          () => h.editor.embeddedTool == null,
+          'The in-place portrait menu must finish before returning',
+        );
         expect(h.editor.embeddedTool, isNull);
         expect(h.editor.preview, accepted);
         expect(h.editor.displayedOverlay, same(overlay));
@@ -383,7 +382,7 @@ void main() {
     );
   }
 
-  for (final exit in ['取消', '应用']) {
+  for (final exit in ['返回底部菜单']) {
     testWidgets(
       'Unchanged color tools retain accepted pixels and revisions on $exit',
       (tester) async {
@@ -425,7 +424,7 @@ void main() {
           );
           expect(h.editor.effectDetails, same(details));
           expect(h.editor.detailRefreshPending, isFalse);
-          await tester.tap(find.text(exit).hitTestable());
+          await tester.tap(find.byKey(const Key('editor-inline-color-back')));
           await _until(
             tester,
             () =>
@@ -467,7 +466,7 @@ void main() {
   }
 
   testWidgets(
-    'Color entry refreshes a frame whose preset and geometry differ at the same revision',
+    'An accepted changed preset and geometry remain visible through inline colour entry',
     (tester) async {
       final core = _ToolsCore();
       final h = await _open(tester, core);
@@ -491,13 +490,19 @@ void main() {
         'bottom': 1000000,
       };
       core.requests.clear();
+      await h.editor.render(readOnly: true);
+      await _until(
+        tester,
+        () => h.editor.rendering == false,
+        'The changed frame must be accepted before opening controls',
+      );
       await tool(tester, '曲线');
       expect(h.editor.preview, isNot(stale));
       expect(core.reviews, hasLength(1));
       expect(core.reviews.single.recipe['presetId'], 'different-profile');
       expect(object(core.reviews.single.recipe['geometry'])['left'], 100000);
       final accepted = h.editor.preview;
-      await tester.tap(find.text('取消').hitTestable());
+      await tester.tap(find.byKey(const Key('editor-inline-color-back')));
       await _until(
         tester,
         () =>
@@ -571,11 +576,11 @@ void main() {
           of: infoList,
           matching: find.byType(Scrollable),
         ),
-      continuous: true,
+        continuous: true,
       );
-    await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('设置'));
-    await tester.pumpAndSettle();
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('设置'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('设置').hitTestable());
       await tester.pump();
       await tester.tap(find.text('信息').hitTestable());
@@ -624,7 +629,7 @@ void main() {
         before,
       );
       _sameFocus(h.viewport, focus);
-      await tester.tap(find.text('取消').hitTestable());
+      await tester.tap(find.byKey(const Key('editor-inline-color-back')));
       await _until(
         tester,
         () =>
@@ -640,7 +645,7 @@ void main() {
     },
   );
   testWidgets(
-    'Color tools retain the zoomed photo while the dedicated palette uses its own panel height',
+    'Every inline color tool retains the same zoomed photo and panel height',
     (tester) async {
       final core = _ToolsCore();
       final h = await _open(tester, core);
@@ -662,19 +667,9 @@ void main() {
         final currentPhoto = tester.getRect(
           find.byKey(const Key('editor-photo-viewport')),
         );
-        if (name == '调色盘') {
-          // The approved dedicated palette hides the lower toolbar and sizes
-          // its panel independently. Its photo must stay above that panel,
-          // with the same horizontal extent and retained zoom/focus.
-          expect(currentPhoto.topLeft, photo.topLeft);
-          expect(currentPhoto.width, photo.width);
-          expect(currentPhoto.height, greaterThanOrEqualTo(120));
-          expect(find.byKey(const Key('palette-workspace')), findsOneWidget);
-        } else {
-          expect(currentPhoto, photo, reason: name);
-        }
+        expect(currentPhoto, photo, reason: name);
         _sameFocus(h.viewport, focus);
-        await tester.tap(find.text('取消').hitTestable());
+        await tester.tap(find.byKey(const Key('editor-inline-color-back')));
         await _until(
           tester,
           () =>
@@ -726,11 +721,13 @@ void main() {
       );
       expect(portraitPhoto.topLeft, photo.topLeft);
       expect(portraitPhoto.width, photo.width);
-      expect(portraitPhoto.height, greaterThan(photo.height));
+      expect(portraitPhoto.height, photo.height);
       expect(
-        tester.getSize(find.byType(RetouchOriginalDock)).height,
-        lessThan(100),
-        reason: 'The overview must fit its tool row and return unused panel space to the photograph',
+        tester
+            .getSize(find.byKey(const Key('editor-portrait-menu-panel')))
+            .height,
+        224,
+        reason: 'Portrait uses the same compact inspector without resizing the photograph',
       );
       _sameFocus(h.viewport, focus);
       final describes = core.portrait.calls
@@ -765,9 +762,12 @@ void main() {
         () => portrait.busy == false,
         'Patch source preparation must settle',
       );
-      await tester.tap(find.byTooltip('返回上一级工具'));
-      await tester.pump();
-      await tester.tap(find.byTooltip('返回上一级工具'));
+      await _until(
+        tester,
+        () => h.editor.embeddedMenuCommit != null,
+        'Patch edits must settle before switching menus',
+      );
+      await tester.tap(find.text('调节').hitTestable());
       await _until(
         tester,
         () =>

@@ -218,6 +218,9 @@ extension _EmbeddedPortraitWorkspace on _RetouchWorkspaceState {
       builder: (context, bounds) {
         final photo = patchMode ? originalPatchPhoto() : originalStage();
         final layout = widget.embeddedLayoutBuilder;
+        if (widget.menuLayout && layout != null) {
+          return layout(context, photo, buildEditorPortraitMenu());
+        }
         if (workbenchPortraitLayout && layout != null) {
           return layout(
             context,

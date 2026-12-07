@@ -347,6 +347,10 @@ extension _LocalWorkspace on _EditorPageState {
   }
 
   Future<void> leaveEditor() async {
+    if (embeddedMenuMode == 8) {
+      await switchPortraitMenuMode(1);
+      return;
+    }
     if (embeddedTool != null) {
       embeddedBack?.call();
       return;
@@ -536,7 +540,10 @@ extension _LocalWorkspace on _EditorPageState {
     }
   }
 
-  Future<void> editSelection({bool existing = false}) async {
+  Future<void> editSelection({
+    bool existing = false,
+    String? suggestedName,
+  }) async {
     if (!toolsEnabled) return;
     pauseEditorDetails();
     debounce?.cancel();
@@ -563,6 +570,7 @@ extension _LocalWorkspace on _EditorPageState {
               }))['seed'],
             );
       if (region == null || !current()) return;
+      if (!existing && suggestedName != null) region['name'] = suggestedName;
       final frame = await widget.state.core.call('media.localPreview', {
         'path': widget.photo.path,
         'owner': owner,
@@ -633,7 +641,10 @@ extension _LocalWorkspace on _EditorPageState {
     }
   }
 
-  Future<void> openLegacyTools({bool lighting = false}) async {
+  Future<void> openLegacyTools({
+    bool lighting = false,
+    int initialTool = 0,
+  }) async {
     if (!toolsEnabled) return;
     debounce?.cancel();
     revision++;
@@ -706,6 +717,7 @@ extension _LocalWorkspace on _EditorPageState {
           onBackReady: backReady,
           viewportState: editingViewport,
           embeddedLayoutBuilder: embeddedWorkspaceLayout,
+          initialTool: initialTool,
         );
         ownedFrame = ownedAtmosphere = null;
         return page;

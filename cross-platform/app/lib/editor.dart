@@ -41,6 +41,7 @@ import 'theme.dart';
 import 'workspace_tools.dart';
 import 'editor_presets.dart';
 import 'editor_parameter_icons.dart';
+import 'editor_menu_model.dart';
 import 'editor_more.dart';
 import 'editor_details.dart';
 import 'editor_quick.dart';
@@ -63,6 +64,7 @@ part 'editor_tool_host.dart';
 part 'editor_adjustment_slider.dart';
 part 'editor_workbench.dart';
 part 'editor_workbench_adjustments.dart';
+part 'editor_menu_dock.dart';
 
 class EditorPage extends StatefulWidget {
   const EditorPage({
@@ -157,6 +159,13 @@ class _EditorPageState extends State<EditorPage> {
   StreamSubscription<dynamic>? progressEvents;
   String? preview, comparison, error, activeJob, atmosphere;
   int parameterIndex = 1;
+  EditorAdjustmentGroup adjustmentGroup = EditorAdjustmentGroup.light;
+  final rememberedParameters = <EditorAdjustmentGroup, int>{};
+  int? inlineColorPage;
+  Future<bool>? editorPortraitMenuTask;
+  Future<bool> Function()? embeddedMenuCommit;
+  int? embeddedMenuMode;
+  bool embeddedMenuCommitting = false;
   final adjustmentToolsScroll = ScrollController();
   bool atmosphereLoading = false;
   int atmosphereGeneration = 0;

@@ -46,6 +46,68 @@ extension _EmbeddedEditorTools on _EditorPageState {
     Widget photo,
     Widget panel,
   ) {
+    if (widget.workbench == null && panel is EditorPortraitMenuPanel) {
+      final changed = (embeddedMenuCommit != null) != (panel.onCommit != null);
+      embeddedMenuCommit = panel.onCommit;
+      if (changed) {
+        final epoch = embeddedToolEpoch;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && epoch == embeddedToolEpoch && embeddedTool != null) {
+            refreshWorkspace(() {});
+          }
+        });
+      }
+      return LayoutBuilder(
+        builder: (context, bounds) {
+          final scale = MediaQuery.textScalerOf(context)
+              .scale(1)
+              .clamp(1.0, 2.0);
+          final controls = Column(
+            children: [
+              panel.history,
+              modeStrip(
+                scale,
+                selectedMode: 8,
+                enabled: panel.onCommit != null && !embeddedMenuCommitting,
+                onSelect: (next) => unawaited(switchPortraitMenuMode(next)),
+              ),
+              Expanded(child: panel),
+            ],
+          );
+          if (editorHorizontalLayout) {
+            return Row(
+              children: [
+                Expanded(
+                  child: KeyedSubtree(
+                    key: const Key('editor-photo-viewport'),
+                    child: photo,
+                  ),
+                ),
+                SizedBox(width: bounds.maxWidth * .46, child: controls),
+              ],
+            );
+          }
+          final height =
+              (embeddedPhotoViewportSize.height > 0
+                      ? embeddedPhotoViewportSize.height
+                      : bounds.maxHeight * .55)
+                  .clamp(64.0, math.max(64.0, bounds.maxHeight - 180))
+                  .toDouble();
+          return Column(
+            children: [
+              SizedBox(
+                height: height,
+                child: KeyedSubtree(
+                  key: const Key('editor-photo-viewport'),
+                  child: photo,
+                ),
+              ),
+              Expanded(child: controls),
+            ],
+          );
+        },
+      );
+    }
     if (widget.workbench != null) {
       if (panel is WorkbenchPortraitPanel) {
         widget.workbench?.controller._portraitSection = panel.section;
@@ -75,14 +137,14 @@ extension _EmbeddedEditorTools on _EditorPageState {
           );
         }
         final height =
-            (panel is EditingToolPanel
+            (embeddedPhotoViewportSize.height > 0
+                    ? embeddedPhotoViewportSize.height
+                    : panel is EditingToolPanel
                     ? bounds.maxHeight -
                           panel.preferredHeight.clamp(
                             math.min(96.0, bounds.maxHeight * .55),
                             bounds.maxHeight * .55,
                           )
-                    : embeddedPhotoViewportSize.height > 0
-                    ? embeddedPhotoViewportSize.height
                     : bounds.maxHeight * .61)
                 .clamp(
                   math.min(100.0, math.max(0.0, bounds.maxHeight - 72)),
@@ -103,6 +165,39 @@ extension _EmbeddedEditorTools on _EditorPageState {
         );
       },
     );
+  }
+
+  Future<void> switchPortraitMenuMode(int next) async {
+    final commit = embeddedMenuCommit, task = editorPortraitMenuTask;
+    if (next == 8 || embeddedMenuCommitting || commit == null || task == null) {
+      return;
+    }
+    refreshWorkspace(() => embeddedMenuCommitting = true);
+    try {
+      if (!await commit()) return;
+      await task;
+      if (mounted && sameOwner && !leaving) selectWorkspaceMode(next);
+    } finally {
+      if (mounted) refreshWorkspace(() => embeddedMenuCommitting = false);
+    }
+  }
+
+  bool get portraitMenuActionReady =>
+      embeddedMenuMode == 8 &&
+      embeddedMenuCommit != null &&
+      !embeddedMenuCommitting;
+
+  Future<void> finishPortraitMenuAction(Future<void> Function() action) async {
+    final commit = embeddedMenuCommit, task = editorPortraitMenuTask;
+    if (!portraitMenuActionReady || commit == null || task == null) return;
+    refreshWorkspace(() => embeddedMenuCommitting = true);
+    try {
+      if (!await commit()) return;
+      await task;
+      if (mounted && sameOwner && !leaving) await action();
+    } finally {
+      if (mounted) refreshWorkspace(() => embeddedMenuCommitting = false);
+    }
   }
 
   Json? get embeddedInitialFrame => preview == null

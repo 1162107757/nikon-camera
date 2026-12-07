@@ -1366,7 +1366,7 @@ extension _OriginalPortraitWorkspace on _RetouchWorkspaceState {
     unawaited(refreshPortraitOverlay());
   }
 
-  Future<void> originalNatural() async {
+  Future<void> originalNatural({Map<String, int>? settings}) async {
     final epoch = operationEpoch;
     if (busy || !operationCurrent(epoch) || data == null) return;
     await finishToneSelection();
@@ -1398,7 +1398,7 @@ extension _OriginalPortraitWorkspace on _RetouchWorkspaceState {
       next = await call('media.retouchChange', {
         'localData': next['localData'],
         'action': 'skin',
-        'value': {'NATURAL': amount > 0 ? amount : 50},
+        'value': settings ?? {'NATURAL': amount > 0 ? amount : 50},
       });
       final image = await render(next);
       if (operationCurrent(epoch) &&
@@ -1563,7 +1563,7 @@ extension _OriginalPortraitWorkspace on _RetouchWorkspaceState {
       if (natural) {
         skinParameter = 'NATURAL';
       } else if (section == 1) {
-        skinParameter = 'tone';
+        skinParameter = widget.menuLayout ? 'smoothing' : 'tone';
       }
       if (section == 2) {
         bodyComparisonBefore = comparisonFrame;
@@ -2078,6 +2078,7 @@ extension _OriginalPortraitWorkspace on _RetouchWorkspaceState {
   );
 
   List<Widget> originalSkinControls() => [
+    if (widget.menuLayout) originalSkinToolRail(),
     if (skinParameter == 'tone') ...[
       if (!photoSampling) ...[
         Row(
@@ -2190,37 +2191,37 @@ extension _OriginalPortraitWorkspace on _RetouchWorkspaceState {
             : 0,
         permitted: hasUsableSkin(data),
       ),
-    originalRail([
-      for (final f in [
-        ('自然精修', 'NATURAL', 'face'),
-        ('肤色', 'tone', 'color'),
-        if (editingRegionId?.isNotEmpty != true) ('磨皮', 'smoothing', 'smooth'),
-        if (editingRegionId?.isNotEmpty == true) ...[
-          ('提亮', 'region-brightness', 'brightness'),
-          ('冷暖', 'region-warmth', 'warmth'),
-          ('红润', 'region-redness', 'redness'),
-          ('磨皮', 'region-smoothing', 'smooth'),
-          ('纹理', 'region-texture', 'texture'),
-        ],
-        if (editingRegionId?.isNotEmpty != true) ('纹理保留', 'TEXTURE', 'texture'),
-        ('匀肤', 'EVENNESS', 'skin-even'),
-        ('去油光', 'SHINE', 'shine-control'),
-      ])
-        RetouchOriginalToolButton(
-          label: f.$1,
-          icon: f.$3,
-          selected: skinParameter == f.$2,
-          onPressed: busy
-              ? null
-              : () => unawaited(selectOriginalSkinTool(f.$2)),
-        ),
-      RetouchOriginalToolButton(
-        label: '自动祛痘',
-        icon: 'heal',
-        onPressed: busy ? null : () => unawaited(originalAutoBlemishes()),
-      ),
-    ]),
+    if (!widget.menuLayout) originalSkinToolRail(),
   ];
+
+  Widget originalSkinToolRail() => originalRail([
+    for (final f in [
+      if (!widget.menuLayout) ('自然精修', 'NATURAL', 'face'),
+      ('肤色', 'tone', 'color'),
+      if (editingRegionId?.isNotEmpty != true) ('磨皮', 'smoothing', 'smooth'),
+      if (editingRegionId?.isNotEmpty == true) ...[
+        ('提亮', 'region-brightness', 'brightness'),
+        ('冷暖', 'region-warmth', 'warmth'),
+        ('红润', 'region-redness', 'redness'),
+        ('磨皮', 'region-smoothing', 'smooth'),
+        ('纹理', 'region-texture', 'texture'),
+      ],
+      if (editingRegionId?.isNotEmpty != true) ('纹理保留', 'TEXTURE', 'texture'),
+      ('匀肤', 'EVENNESS', 'skin-even'),
+      ('去油光', 'SHINE', 'shine-control'),
+    ])
+      RetouchOriginalToolButton(
+        label: f.$1,
+        icon: f.$3,
+        selected: skinParameter == f.$2,
+        onPressed: busy ? null : () => unawaited(selectOriginalSkinTool(f.$2)),
+      ),
+    RetouchOriginalToolButton(
+      label: '自动祛痘',
+      icon: 'heal',
+      onPressed: busy ? null : () => unawaited(originalAutoBlemishes()),
+    ),
+  ]);
 
   Future<void> selectOriginalSkinTool(String key) async {
     if (busy || !current) return;
@@ -2570,7 +2571,7 @@ extension _OriginalPortraitWorkspace on _RetouchWorkspaceState {
                 : (anchor) => unawaited(morePortrait(anchor)),
           ),
         ),
-      if (!workbenchPortraitLayout)
+      if (!workbenchPortraitLayout && !widget.menuLayout)
         Positioned(
           left: 0,
           right: 0,
@@ -2583,7 +2584,7 @@ extension _OriginalPortraitWorkspace on _RetouchWorkspaceState {
         Positioned(
           left: 0,
           right: 0,
-          bottom: 48,
+          bottom: widget.menuLayout ? 0 : 48,
           child: RetouchOriginalStatus(
             error ??
                 (photoSampling

@@ -34,6 +34,7 @@ class LegacyLocalWorkspace extends StatelessWidget {
     this.onFinished,
     this.onBackReady,
     this.embeddedLayoutBuilder,
+    this.initialTool = 0,
   });
   final AppState state;
   final Photo photo;
@@ -46,6 +47,7 @@ class LegacyLocalWorkspace extends StatelessWidget {
   final ValueChanged<Json?>? onFinished;
   final ValueChanged<VoidCallback?>? onBackReady;
   final EditingWorkspaceLayoutBuilder? embeddedLayoutBuilder;
+  final int initialTool;
 
   @override
   Widget build(BuildContext context) => Theme(
@@ -103,6 +105,7 @@ class _LegacyBodyState extends State<_LegacyBody> {
   @override
   void initState() {
     super.initState();
+    editor.selectTool(config.initialTool);
     editor.addListener(changed);
     preview.addListener(repaint);
     config.state.addListener(accountChanged);

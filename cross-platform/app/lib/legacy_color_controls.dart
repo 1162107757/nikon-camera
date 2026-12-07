@@ -21,6 +21,7 @@ class LegacyHslControls extends StatelessWidget {
     this.onStart,
     this.onEnd,
     this.enabled = true,
+    this.compact = false,
   }) : assert(values.length == 24),
        assert(selectedBand >= 0 && selectedBand < 8);
 
@@ -30,6 +31,7 @@ class LegacyHslControls extends StatelessWidget {
   final ValueChanged<List<int>> onChanged;
   final VoidCallback? onStart, onEnd;
   final bool enabled;
+  final bool compact;
 
   static const names = ['红', '橙', '黄', '绿', '青', '蓝', '紫', '洋红'];
   static const colors = [
@@ -61,7 +63,7 @@ class LegacyHslControls extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+    padding: EdgeInsets.fromLTRB(12, compact ? 4 : 8, 12, compact ? 4 : 8),
     child: Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -69,6 +71,21 @@ class LegacyHslControls extends StatelessWidget {
           scrollDirection: Axis.horizontal,
           child: Row(
             children: [
+              if (compact)
+                PopupMenuButton<bool>(
+                  tooltip: 'HSL 重置',
+                  enabled: enabled,
+                  onSelected: reset,
+                  itemBuilder: (_) => const [
+                    PopupMenuItem(value: false, child: Text('重置此颜色')),
+                    PopupMenuItem(value: true, child: Text('重置 HSL')),
+                  ],
+                  child: const SizedBox(
+                    width: 44,
+                    height: 44,
+                    child: Icon(Icons.more_horiz, size: 18),
+                  ),
+                ),
               for (var band = 0; band < 8; band++)
                 Semantics(
                   selected: selectedBand == band,
@@ -76,7 +93,7 @@ class LegacyHslControls extends StatelessWidget {
                     width:
                         48.0 *
                         MediaQuery.textScalerOf(context).scale(1).clamp(1, 1.4),
-                    height: 48,
+                    height: compact ? 44 : 48,
                     child: TextButton(
                       key: ValueKey('hsl-band-$band'),
                       onPressed: enabled ? () => onBandChanged(band) : null,
@@ -115,7 +132,7 @@ class LegacyHslControls extends StatelessWidget {
             ],
           ),
         ),
-        const SizedBox(height: 8),
+        SizedBox(height: compact ? 4 : 8),
         for (var axis = 0; axis < 3; axis++)
           _ColorSlider(
             key: ValueKey('hsl-axis-$axis'),
@@ -126,20 +143,28 @@ class LegacyHslControls extends StatelessWidget {
             min: -100,
             max: 100,
             enabled: enabled,
+            compact: compact,
             onStart: onStart,
             onEnd: onEnd,
             onChanged: (value) => edit(axis, value),
           ),
-        Row(
-          children: [
-            Expanded(
-              child: _textButton('重置此颜色', enabled ? () => reset(false) : null),
-            ),
-            Expanded(
-              child: _textButton('重置 HSL', enabled ? () => reset(true) : null),
-            ),
-          ],
-        ),
+        if (!compact)
+          Row(
+            children: [
+              Expanded(
+                child: _textButton(
+                  '重置此颜色',
+                  enabled ? () => reset(false) : null,
+                ),
+              ),
+              Expanded(
+                child: _textButton(
+                  '重置 HSL',
+                  enabled ? () => reset(true) : null,
+                ),
+              ),
+            ],
+          ),
       ],
     ),
   );
@@ -446,12 +471,14 @@ class _ColorSlider extends StatefulWidget {
     this.onEnd,
     this.enabled = true,
     this.suffix = '',
+    this.compact = false,
   });
   final String label, semanticLabel, suffix;
   final int value, min, max;
   final ValueChanged<int> onChanged;
   final VoidCallback? onStart, onEnd;
   final bool enabled;
+  final bool compact;
   @override
   State<_ColorSlider> createState() => _ColorSliderState();
 }
@@ -504,7 +531,7 @@ class _ColorSliderState extends State<_ColorSlider> {
   Widget build(BuildContext context) {
     final scale = MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 2.0);
     return SizedBox(
-      height: math.max(48.0, 30 * scale),
+      height: math.max(widget.compact ? 44.0 : 48.0, 30 * scale),
       child: Row(
         children: [
           SizedBox(

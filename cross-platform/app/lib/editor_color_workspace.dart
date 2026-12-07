@@ -41,11 +41,13 @@ extension _EditorColorWorkspace on _EditorPageState {
     bool compactPalette = false,
     ValueChanged<bool>? onPaletteGesture,
     bool showPaletteReadouts = true,
+    bool compactEditor = false,
   }) {
     if (page == 5) {
       return Padding(
         padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
         child: CurveControl(
+          compact: compactEditor,
           curves:
               (adjustmentRecipe.data['curves'] as List? ??
                       List.generate(4, (_) => [0, 0, 255, 255]))
@@ -63,6 +65,7 @@ extension _EditorColorWorkspace on _EditorPageState {
     }
     if (page == 6) {
       return LegacyHslControls(
+        compact: compactEditor,
         values: List<int>.from(
           adjustmentRecipe.data['hsl'] as List? ?? List.filled(24, 0),
         ),
@@ -154,6 +157,17 @@ extension _EditorColorWorkspace on _EditorPageState {
 
   Future<void> advancedColorTool(int page) async {
     if (!toolsEnabled || colorToolActive) return;
+    if (widget.workbench == null) {
+      refreshWorkspace(() {
+        tab = 1;
+        inlineColorPage = page;
+      });
+      if (page == 7 &&
+          (adjustmentRecipe.data['cleanupData'] as String? ?? '').isEmpty) {
+        unawaited(analyzeCleanup());
+      }
+      return;
+    }
     refreshWorkspace(() => colorToolActive = true);
     try {
       await settleLocalAdjustments();

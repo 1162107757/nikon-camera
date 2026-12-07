@@ -98,7 +98,7 @@ Future<void> returnedEditorFrame(
 
 Future<({ColorWorkspaceCore core, RealtimeState state})> open(
   WidgetTester tester, {
-  bool workbench = false,
+  bool workbench = true,
 }) async {
   tester.view.physicalSize = const Size(375, 667);
   tester.view.devicePixelRatio = 1;
@@ -135,6 +135,23 @@ Future<({ColorWorkspaceCore core, RealtimeState state})> open(
 }
 
 Future<void> tool(WidgetTester tester, String name) async {
+  await tester.pump();
+  // Transactional colour tools remain in the camera workbench; the ordinary
+  // editor now has in-place panels covered by editor_menu_prototype_test.dart.
+  final advanced = find.byKey(const ValueKey('workbench-adjustment-section-3'));
+  final inline = advanced.evaluate().isEmpty;
+  if (!inline) {
+    await tester.tap(advanced);
+    await tester.pump();
+  } else {
+    final group = switch (name) {
+      'HSL' || '调色盘' => 'color',
+      '去灰' => 'detail',
+      _ => 'light',
+    };
+    await tester.tap(find.byKey(ValueKey('editor-adjustment-group-$group')));
+    await tester.pump();
+  }
   final label = find.text(name);
   await tester.ensureVisible(label);
   await frames(tester, count: 2);
@@ -155,7 +172,13 @@ Future<void> tool(WidgetTester tester, String name) async {
   await frames(tester);
   expect(
     find.byKey(
-      Key(name == '调色盘' ? 'palette-workspace' : 'legacy-color-controls-scroll'),
+      inline
+          ? const Key('editor-inline-color-back')
+          : Key(
+              name == '调色盘'
+                  ? 'palette-workspace'
+                  : 'legacy-color-controls-scroll',
+            ),
     ),
     findsOneWidget,
   );
@@ -169,18 +192,30 @@ Future<void> close(WidgetTester tester, RealtimeState state) async {
   tester.binding.imageCache.clearLiveImages();
 }
 
-bool undoEnabled(WidgetTester tester) =>
-    tester
-        .widget<InkWell>(
-          find
-              .descendant(
-                of: find.byTooltip('撤销'),
-                matching: find.byType(InkWell),
-              )
-              .first,
-        )
-        .onTap !=
-    null;
+bool undoEnabled(WidgetTester tester) {
+  final button = find.widgetWithIcon(IconButton, Icons.undo_rounded);
+  if (button.evaluate().isNotEmpty) {
+    return tester.widget<IconButton>(button.first).onPressed != null;
+  }
+  return tester
+          .widget<InkWell>(
+            find
+                .descendant(
+                  of: find.byTooltip('撤销'),
+                  matching: find.byType(InkWell),
+                )
+                .first,
+          )
+          .onTap !=
+      null;
+}
+
+Future<void> addCurvePoint(WidgetTester tester) async {
+  final label = find.text('加点');
+  await tester.ensureVisible(label);
+  await tester.pump();
+  await tester.tap(label.hitTestable());
+}
 
 bool neutralCurves(Json recipe) =>
     recipe['curves'] == null ||
@@ -237,13 +272,13 @@ void main() {
   testWidgets(
     'Curve entry retains a large photograph and uses compact controls in both orientations',
     (tester) async {
-      final fixture = await open(tester);
+      final fixture = await open(tester, workbench: false);
       await tool(tester, '曲线');
       final photo = tester.getRect(
-        find.byKey(const Key('legacy-color-photo-stage')),
+        find.byKey(const Key('editor-photo-viewport')),
       );
       final controls = tester.getRect(
-        find.byKey(const Key('legacy-color-controls-scroll')),
+        find.byKey(const Key('editor-inline-color-panel')),
       );
       expect(
         tester.getSize(find.byKey(const Key('legacy-curve-graph'))).height,
@@ -258,11 +293,11 @@ void main() {
       await frames(tester);
       final landscapePhoto = tester.getRect(find.byType(SplitCompare));
       final side = tester.getRect(
-        find.byKey(const Key('legacy-color-controls-scroll')),
+        find.byKey(const Key('editor-inline-color-panel')),
       );
       expect(landscapePhoto.right, lessThanOrEqualTo(side.left + 1));
       expect(landscapePhoto.width, greaterThan(side.width));
-      expect(side.width, lessThanOrEqualTo(330));
+      expect(side.width, lessThan(812 * .5));
       expect(tester.takeException(), isNull);
       await close(tester, fixture.state);
     },
@@ -337,7 +372,7 @@ void main() {
       expect(undoEnabled(tester), isFalse);
       await tool(tester, '曲线');
       core.requests.clear();
-      await tester.tap(find.text('加点'));
+      await addCurvePoint(tester);
       await tester.pump();
       await tester.drag(
         find.byKey(const Key('legacy-curve-graph')),
@@ -346,7 +381,7 @@ void main() {
       await frames(tester);
       expect(neutralCurves(core.reviews.last.recipe), isFalse);
       final returnedBefore = core.returnedFrames.length;
-      await tester.tap(find.text('取消'));
+      await tester.tap(find.byTooltip('返回上一级工具'));
       await returnedEditorFrame(tester, core, after: returnedBefore);
       expect(find.byType(CurveControl), findsNothing);
       final rendered = core.requests
@@ -367,6 +402,7 @@ void main() {
     'System Back rolls back HSL while retaining an existing base-editor undo step',
     (tester) async {
       final fixture = await open(tester), core = fixture.core;
+      await tester.ensureVisible(find.byType(Slider).first);
       await tester.drag(find.byType(Slider).first, const Offset(45, 0));
       await frames(tester);
       final exposure =
@@ -419,14 +455,14 @@ void main() {
       final fixture = await open(tester), core = fixture.core;
       await tool(tester, '曲线');
       core.requests.clear();
-      await tester.tap(find.text('加点'));
+      await addCurvePoint(tester);
       await tester.pump();
       await tester.drag(
         find.byKey(const Key('legacy-curve-graph')),
         const Offset(20, -25),
       );
       await frames(tester);
-      await tester.tap(find.text('加点'));
+      await addCurvePoint(tester);
       await frames(tester);
       expect(
         core.requests.where((request) => request.operation == 'draft.save'),
@@ -482,7 +518,7 @@ void main() {
         isEmpty,
       );
       final returnedBefore = core.returnedFrames.length;
-      await tester.tap(find.text('取消'));
+      await tester.tap(find.byTooltip('返回上一级工具'));
       await returnedEditorFrame(tester, core, after: returnedBefore);
       expect(undoEnabled(tester), isFalse);
       expect(tester.takeException(), isNull);
@@ -558,7 +594,7 @@ void main() {
       await frames(tester, count: 20);
       expect(find.byKey(const Key('legacy-curve-graph')), findsOneWidget);
       expect(object(core.reviews.last.recipe['palette']), expected);
-      await tester.tap(find.text('取消'));
+      await tester.tap(find.byTooltip('返回上一级工具'));
       await frames(tester, count: 12);
       expect(find.byKey(const Key('legacy-curve-graph')), findsNothing);
       expect(object(core.reviews.last.recipe['palette']), expected);
@@ -604,7 +640,7 @@ void main() {
         isEmpty,
       );
       final returnedBefore = core.returnedFrames.length;
-      await tester.tap(find.text('取消'));
+      await tester.tap(find.byTooltip('返回上一级工具'));
       await returnedEditorFrame(tester, core, after: returnedBefore);
       expect(undoEnabled(tester), isFalse);
       expect(tester.takeException(), isNull);

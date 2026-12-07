@@ -11,12 +11,14 @@ class CurveControl extends StatefulWidget {
     required this.onStart,
     required this.onChanged,
     this.onEnd,
+    this.compact = false,
   });
   final List<List<int>> curves;
   final bool enabled;
   final VoidCallback onStart;
   final ValueChanged<List<List<int>>> onChanged;
   final VoidCallback? onEnd;
+  final bool compact;
   @override
   State<CurveControl> createState() => _CurveControlState();
 }
@@ -261,6 +263,58 @@ class _CurveControlState extends State<CurveControl> {
                       child: Text(['RGB', '红', '绿', '蓝'][i]),
                     ),
                   ),
+                if (widget.compact)
+                  PopupMenuButton<String>(
+                    tooltip: '曲线更多操作',
+                    enabled: widget.enabled && gesture == null,
+                    onSelected: (action) {
+                      if (action == 'exact') {
+                        exactPoint();
+                      } else if (action == 'add') {
+                        addPoint();
+                      } else if (action == 'remove') {
+                        atomic(() {
+                          final next = List<int>.from(points)
+                            ..removeRange(selected * 2, selected * 2 + 2);
+                          setState(() => selected--);
+                          update(next);
+                        });
+                      } else if (action == 'reset') {
+                        atomic(() {
+                          update([0, 0, 255, 255]);
+                          setState(() => selected = 0);
+                        });
+                      } else {
+                        atomic(() {
+                          widget.onChanged(
+                            List.generate(4, (_) => [0, 0, 255, 255]),
+                          );
+                          setState(() => selected = 0);
+                        });
+                      }
+                    },
+                    itemBuilder: (_) => [
+                      const PopupMenuItem(value: 'exact', child: Text('控制点数值')),
+                      PopupMenuItem(
+                        value: 'add',
+                        enabled: points.length < 24,
+                        child: const Text('加点'),
+                      ),
+                      PopupMenuItem(
+                        value: 'remove',
+                        enabled:
+                            selected > 0 && selected < points.length ~/ 2 - 1,
+                        child: const Text('删点'),
+                      ),
+                      const PopupMenuItem(value: 'reset', child: Text('重置通道')),
+                      const PopupMenuItem(value: 'all', child: Text('重置曲线')),
+                    ],
+                    child: const SizedBox(
+                      width: 48,
+                      height: 48,
+                      child: Icon(Icons.more_horiz, size: 20),
+                    ),
+                  ),
               ],
             ),
           ),
@@ -317,96 +371,99 @@ class _CurveControlState extends State<CurveControl> {
             ),
           ),
         ),
-        Row(
-          children: [
-            Expanded(
-              child: TextButton(
-                onPressed: widget.enabled && selected > 0
-                    ? () => setState(() => selected--)
-                    : null,
-                child: const Text('上一点'),
+        if (!widget.compact)
+          Row(
+            children: [
+              Expanded(
+                child: TextButton(
+                  onPressed: widget.enabled && selected > 0
+                      ? () => setState(() => selected--)
+                      : null,
+                  child: const Text('上一点'),
+                ),
               ),
-            ),
-            Expanded(
-              flex: 2,
-              child: TextButton(
-                key: const Key('curve-point-value'),
-                onPressed: widget.enabled ? exactPoint : null,
-                child: Text(
-                  '${points[selected * 2]} → ${points[selected * 2 + 1]}',
-                  style: const TextStyle(
-                    color: Color(0xffffe335),
-                    fontSize: 12,
+              Expanded(
+                flex: 2,
+                child: TextButton(
+                  key: const Key('curve-point-value'),
+                  onPressed: widget.enabled ? exactPoint : null,
+                  child: Text(
+                    '${points[selected * 2]} → ${points[selected * 2 + 1]}',
+                    style: const TextStyle(
+                      color: Color(0xffffe335),
+                      fontSize: 12,
+                    ),
                   ),
                 ),
               ),
-            ),
-            Expanded(
-              child: TextButton(
-                onPressed: widget.enabled && selected < points.length ~/ 2 - 1
-                    ? () => setState(() => selected++)
-                    : null,
-                child: const Text('下一点'),
+              Expanded(
+                child: TextButton(
+                  onPressed: widget.enabled && selected < points.length ~/ 2 - 1
+                      ? () => setState(() => selected++)
+                      : null,
+                  child: const Text('下一点'),
+                ),
               ),
-            ),
-          ],
-        ),
-        Row(
-          children: [
-            Expanded(
-              child: TextButton(
-                onPressed: widget.enabled && points.length < 24
-                    ? addPoint
-                    : null,
-                child: const Text('加点'),
+            ],
+          ),
+        if (!widget.compact)
+          Row(
+            children: [
+              Expanded(
+                child: TextButton(
+                  onPressed: widget.enabled && points.length < 24
+                      ? addPoint
+                      : null,
+                  child: const Text('加点'),
+                ),
               ),
-            ),
-            Expanded(
-              child: TextButton(
-                onPressed:
-                    widget.enabled &&
-                        selected > 0 &&
-                        selected < points.length ~/ 2 - 1
-                    ? () => atomic(() {
-                        final next = List<int>.from(points)
-                          ..removeRange(selected * 2, selected * 2 + 2);
-                        setState(() => selected--);
-                        update(next);
-                      })
-                    : null,
-                child: const Text('删点'),
+              Expanded(
+                child: TextButton(
+                  onPressed:
+                      widget.enabled &&
+                          selected > 0 &&
+                          selected < points.length ~/ 2 - 1
+                      ? () => atomic(() {
+                          final next = List<int>.from(points)
+                            ..removeRange(selected * 2, selected * 2 + 2);
+                          setState(() => selected--);
+                          update(next);
+                        })
+                      : null,
+                  child: const Text('删点'),
+                ),
               ),
-            ),
-          ],
-        ),
-        Row(
-          children: [
-            Expanded(
-              child: TextButton(
-                onPressed: !widget.enabled
-                    ? null
-                    : () => atomic(() {
-                        update([0, 0, 255, 255]);
-                        setState(() => selected = 0);
-                      }),
-                child: const Text('重置通道'),
+            ],
+          ),
+        if (!widget.compact)
+          Row(
+            children: [
+              Expanded(
+                child: TextButton(
+                  onPressed: !widget.enabled
+                      ? null
+                      : () => atomic(() {
+                          update([0, 0, 255, 255]);
+                          setState(() => selected = 0);
+                        }),
+                  child: const Text('重置通道'),
+                ),
               ),
-            ),
-            Expanded(
-              child: TextButton(
-                onPressed: !widget.enabled
-                    ? null
-                    : () => atomic(() {
-                        widget.onChanged(
-                          List.generate(4, (_) => [0, 0, 255, 255]),
-                        );
-                        setState(() => selected = 0);
-                      }),
-                child: const Text('重置曲线'),
+              Expanded(
+                child: TextButton(
+                  onPressed: !widget.enabled
+                      ? null
+                      : () => atomic(() {
+                          widget.onChanged(
+                            List.generate(4, (_) => [0, 0, 255, 255]),
+                          );
+                          setState(() => selected = 0);
+                        }),
+                  child: const Text('重置曲线'),
+                ),
               ),
-            ),
-          ],
-        ),
+            ],
+          ),
       ],
     );
   }

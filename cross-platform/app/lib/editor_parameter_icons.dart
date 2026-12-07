@@ -29,6 +29,9 @@ const editorAdvancedIcons = <int, HueIconKind>{
   -7: HueIconKind.cleanup,
   -8: HueIconKind.brush,
   -9: HueIconKind.patch,
+  -10: HueIconKind.sideLight,
+  -11: HueIconKind.spotLight,
+  -12: HueIconKind.person,
 };
 
 HueIconKind editorParameterIcon(String name) =>

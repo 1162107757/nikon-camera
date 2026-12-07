@@ -1,0 +1,142 @@
+[
+  {
+    "file": "editor_color_workspace_test.dart",
+    "name": "Workbench colour",
+    "passed": true,
+    "log": "editor_color_workspace-0-2.log",
+    "exit": 0
+  },
+  {
+    "file": "editor_color_workspace_test.dart",
+    "name": "Curve entry",
+    "passed": true,
+    "log": "editor_color_workspace-final-1-0.log",
+    "exit": 0
+  },
+  {
+    "file": "editor_color_workspace_test.dart",
+    "name": "曲线 drag",
+    "passed": true,
+    "log": "editor_color_workspace-2-0.log",
+    "exit": 0
+  },
+  {
+    "file": "editor_color_workspace_test.dart",
+    "name": "HSL drag",
+    "passed": true,
+    "log": "editor_color_workspace-3-0.log",
+    "exit": 0
+  },
+  {
+    "file": "editor_color_workspace_test.dart",
+    "name": "Cancel rolls",
+    "passed": true,
+    "log": "editor_color_workspace-final-4-0.log",
+    "exit": 0
+  },
+  {
+    "file": "editor_color_workspace_test.dart",
+    "name": "System Back rolls",
+    "passed": true,
+    "log": "editor_color_workspace-final-5-0.log",
+    "exit": 0
+  },
+  {
+    "file": "editor_color_workspace_test.dart",
+    "name": "Apply groups",
+    "passed": true,
+    "log": "editor_color_workspace-final-6-0.log",
+    "exit": 0
+  },
+  {
+    "file": "editor_color_workspace_test.dart",
+    "name": "Palette entry",
+    "passed": true,
+    "log": "editor_color_workspace-final-7-1.log",
+    "exit": 0
+  },
+  {
+    "file": "editor_color_workspace_test.dart",
+    "name": "Palette collapse",
+    "passed": true,
+    "log": "editor_color_workspace-final-8-1.log",
+    "exit": 0
+  },
+  {
+    "file": "editor_color_workspace_test.dart",
+    "name": "Collapsed color toolbar",
+    "passed": true,
+    "log": "editor_color_workspace-final-9-1.log",
+    "exit": 0
+  },
+  {
+    "file": "editor_color_workspace_test.dart",
+    "name": "Cleanup entry",
+    "passed": true,
+    "log": "editor_color_workspace-final-10-2.log",
+    "exit": 0
+  },
+  {
+    "file": "editor_tool_switching_test.dart",
+    "name": "unchanged system back",
+    "passed": true,
+    "log": "editor_tool_switching-0-0.log",
+    "exit": 0
+  },
+  {
+    "file": "editor_tool_switching_test.dart",
+    "name": "unchanged mode switch",
+    "passed": true,
+    "log": "editor_tool_switching-1-0.log",
+    "exit": 0
+  },
+  {
+    "file": "editor_tool_switching_test.dart",
+    "name": "Unchanged color",
+    "passed": true,
+    "log": "editor_tool_switching-final-2-0.log",
+    "exit": 0
+  },
+  {
+    "file": "editor_tool_switching_test.dart",
+    "name": "An accepted changed",
+    "passed": true,
+    "log": "editor_tool_switching-3-0.log",
+    "exit": 0
+  },
+  {
+    "file": "editor_tool_switching_test.dart",
+    "name": "Border uses",
+    "passed": true,
+    "log": "editor_tool_switching-4-0.log",
+    "exit": 0
+  },
+  {
+    "file": "editor_tool_switching_test.dart",
+    "name": "Border changes",
+    "passed": true,
+    "log": "editor_tool_switching-5-1.log",
+    "exit": 0
+  },
+  {
+    "file": "editor_tool_switching_test.dart",
+    "name": "A near-square",
+    "passed": true,
+    "log": "editor_tool_switching-6-0.log",
+    "exit": 0
+  },
+  {
+    "file": "editor_tool_switching_test.dart",
+    "name": "Every inline color",
+    "passed": true,
+    "log": "editor_tool_switching-final-7-0.log",
+    "exit": 0
+  },
+  {
+    "file": "editor_tool_switching_test.dart",
+    "name": "Zoomed exposure",
+    "passed": true,
+    "log": "editor_tool_switching-final-8-0.log",
+    "exit": 0
+  }
+]

@@ -8,6 +8,20 @@ const _editorActionSurface = Color(0x9c101412);
 
 extension _LegacyWorkspace on _EditorPageState {
   Future<bool> openRetouch({bool patch = false}) async {
+    final active = editorPortraitMenuTask;
+    if (active != null) return active;
+    final task = runRetouchWorkspace(patch: patch);
+    editorPortraitMenuTask = task;
+    try {
+      return await task;
+    } finally {
+      if (identical(editorPortraitMenuTask, task)) {
+        editorPortraitMenuTask = null;
+      }
+    }
+  }
+
+  Future<bool> runRetouchWorkspace({bool patch = false}) async {
     if (!toolsEnabled) return false;
     widget.workbench?.onEditing();
     EditingDetailHandoff? initialDetails, returnDetails, returnOriginalDetails;
@@ -36,6 +50,7 @@ extension _LegacyWorkspace on _EditorPageState {
       retouchDetailHandoffPending = true;
       managingTools = true;
       workbenchPortraitOpen = widget.workbench != null;
+      if (widget.workbench == null && !patch) embeddedMenuMode = 8;
     });
     try {
       await settleLocalAdjustments();
@@ -94,6 +109,7 @@ extension _LegacyWorkspace on _EditorPageState {
           workbench: widget.workbench != null,
           initialWorkbenchSection:
               widget.workbench?.controller._portraitSection ?? 0,
+          menuLayout: widget.workbench == null && !patch,
         ),
       );
       final toolEpoch = embeddedToolEpoch;
@@ -137,6 +153,8 @@ extension _LegacyWorkspace on _EditorPageState {
           retouchDetailHandoffPending = false;
           managingTools = false;
           workbenchPortraitOpen = false;
+          embeddedMenuMode = null;
+          embeddedMenuCommit = null;
         });
         if (changed) {
           final nextFrame = render();
@@ -583,15 +601,29 @@ extension _LegacyWorkspace on _EditorPageState {
       child: Row(
         children: [
           EditorHeaderButton(
-            icon: embeddedTool == null ? HueIconKind.close : HueIconKind.back,
-            label: embeddedTool == null ? '返回相册' : '返回上一级工具',
-            onPressed: leaveEditor,
+            icon: embeddedTool == null || embeddedMenuMode == 8
+                ? HueIconKind.close
+                : HueIconKind.back,
+            label: embeddedTool == null || embeddedMenuMode == 8
+                ? '返回相册'
+                : '返回上一级工具',
+            onPressed: embeddedMenuMode == 8
+                ? portraitMenuActionReady
+                      ? () => unawaited(finishPortraitMenuAction(leaveEditor))
+                      : null
+                : leaveEditor,
           ),
           Builder(
             builder: (anchor) => EditorHeaderButton(
               icon: HueIconKind.more,
               label: '更多照片操作和重置',
-              onPressed: toolsEnabled && embeddedTool == null
+              onPressed: portraitMenuActionReady
+                  ? () => unawaited(
+                      finishPortraitMenuAction(() async {
+                        if (anchor.mounted) await editorOptions(anchor);
+                      }),
+                    )
+                  : toolsEnabled && embeddedTool == null
                   ? () => editorOptions(anchor)
                   : null,
             ),
@@ -671,8 +703,9 @@ extension _LegacyWorkspace on _EditorPageState {
                     fontWeight: FontWeight.w500,
                   ),
                 ),
-                onPressed:
-                    toolsEnabled && embeddedTool == null && preview != null
+                onPressed: portraitMenuActionReady
+                    ? () => unawaited(finishPortraitMenuAction(export))
+                    : toolsEnabled && embeddedTool == null && preview != null
                     ? export
                     : null,
                 child: const Text('导出'),
@@ -996,7 +1029,12 @@ extension _LegacyWorkspace on _EditorPageState {
     refreshWorkspace(() => tab = next);
   }
 
-  Widget modeStrip(double scale) => SizedBox(
+  Widget modeStrip(
+    double scale, {
+    int? selectedMode,
+    bool? enabled,
+    ValueChanged<int>? onSelect,
+  }) => SizedBox(
     height: 67 * scale,
     child: Padding(
       padding: const EdgeInsets.symmetric(horizontal: 14),
@@ -1005,7 +1043,7 @@ extension _LegacyWorkspace on _EditorPageState {
           for (final entry in [
             (0, '滤镜', HueIconKind.filter),
             (1, '调节', HueIconKind.adjust),
-            (10, '光影', HueIconKind.brightness),
+            (10, '补光', HueIconKind.brightness),
             (3, '裁切', HueIconKind.crop),
             (8, '人像', HueIconKind.person),
             (4, '边框', HueIconKind.frame),
@@ -1015,14 +1053,14 @@ extension _LegacyWorkspace on _EditorPageState {
                 container: true,
                 excludeSemantics: true,
                 button: true,
-                selected: tab == entry.$1,
+                selected: (selectedMode ?? embeddedMenuMode ?? tab) == entry.$1,
                 label: entry.$2,
-                onTap: toolsEnabled
-                    ? () => selectWorkspaceMode(entry.$1)
+                onTap: (enabled ?? toolsEnabled)
+                    ? () => (onSelect ?? selectWorkspaceMode)(entry.$1)
                     : null,
                 child: InkWell(
-                  onTap: toolsEnabled
-                      ? () => selectWorkspaceMode(entry.$1)
+                  onTap: (enabled ?? toolsEnabled)
+                      ? () => (onSelect ?? selectWorkspaceMode)(entry.$1)
                       : null,
                   child: Padding(
                     padding: const EdgeInsets.only(top: 3),
@@ -1033,7 +1071,9 @@ extension _LegacyWorkspace on _EditorPageState {
                           height: 39,
                           decoration: BoxDecoration(
                             shape: BoxShape.circle,
-                            color: tab == entry.$1
+                            color:
+                                (selectedMode ?? embeddedMenuMode ?? tab) ==
+                                    entry.$1
                                 ? const Color(0xe6111713)
                                 : const Color(0x9c101412),
                           ),
@@ -1041,7 +1081,9 @@ extension _LegacyWorkspace on _EditorPageState {
                             child: HueIcon(
                               entry.$3,
                               size: 21,
-                              color: tab == entry.$1
+                              color:
+                                  (selectedMode ?? embeddedMenuMode ?? tab) ==
+                                      entry.$1
                                   ? _editorYellow
                                   : _editorWhite,
                             ),
@@ -1058,7 +1100,11 @@ extension _LegacyWorkspace on _EditorPageState {
                                 style: TextStyle(
                                   fontSize: 11,
                                   height: 1.17,
-                                  color: tab == entry.$1
+                                  color:
+                                      (selectedMode ??
+                                              embeddedMenuMode ??
+                                              tab) ==
+                                          entry.$1
                                       ? _editorYellow
                                       : _editorWhite,
                                 ),
@@ -1077,255 +1123,8 @@ extension _LegacyWorkspace on _EditorPageState {
     ),
   );
 
-  Widget adjustmentDock(double scale, bool compact) {
-    final parameters = (widget.state.core.schema['parameters'] as List)
-        .map(object)
-        .toList();
-    final parameter = parameters.firstWhere(
-      (row) => row['index'] == parameterIndex,
-    );
-    final value = adjustmentRecipe.values[parameterIndex];
-    final label = parameter['label'] as String;
-    final readout = parameterIndex == 1
-        ? '${value >= 0 ? '+' : ''}${(value / 10).toStringAsFixed(1)} EV'
-        : '${value > 0 ? '+' : ''}$value';
-    final ordered = [
-      1,
-      2,
-      9,
-      7,
-      -5,
-      -6,
-      -2,
-      -7,
-      -8,
-      -9,
-      ...parameters
-          .map((row) => row['index'] as int)
-          .where((index) => ![1, 2, 9, 7].contains(index)),
-    ];
-    const special = {
-      -5: '曲线',
-      -6: 'HSL',
-      -2: '调色盘',
-      -7: '去灰',
-      -8: '局部',
-      -9: '修补',
-    };
-    return Column(
-      children: [
-        SizedBox(
-          height: 30 * scale,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 21),
-            child: Row(
-              children: [
-                Expanded(
-                  child: InkWell(
-                    onTap: toolsEnabled ? () => parameterHelp(parameter) : null,
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: Text(
-                        selectedRegionId == null
-                            ? label
-                            : '$label · $adjustmentScope',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: _editorWhite,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Tooltip(
-                  message: '点击输入数值，长按查看参数说明',
-                  child: InkWell(
-                    onTap: toolsEnabled
-                        ? () => exactParameter(parameter)
-                        : null,
-                    onLongPress: toolsEnabled
-                        ? () => parameterHelp(parameter)
-                        : null,
-                    child: Center(
-                      child: Text(
-                        readout,
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: _editorYellow,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-        SizedBox(
-          height: 48,
-          child: Padding(
-            padding: const EdgeInsets.only(left: 24, right: 8),
-            child: Row(
-              children: [
-                Expanded(
-                  child: SliderTheme(
-                    data: SliderTheme.of(context).copyWith(
-                      trackHeight: 2,
-                      activeTrackColor: _editorYellow,
-                      inactiveTrackColor: const Color(0x66ffffff),
-                      thumbColor: Colors.white,
-                      overlayColor: const Color(0x22ffe335),
-                      thumbShape: const RoundSliderThumbShape(
-                        enabledThumbRadius: 7,
-                        elevation: 0,
-                        pressedElevation: 0,
-                      ),
-                      trackShape: const RectangularSliderTrackShape(),
-                      padding: EdgeInsets.zero,
-                    ),
-                    child: _AdjustmentSlider(
-                      key: ValueKey(parameterIndex),
-                      onReset: () => resetAdjustment(parameterIndex),
-                      slider: Slider(
-                        // Flutter #193706 caches a blocked Slider's semantics
-                        // ancestry; replace its state when ownership disables it.
-                        key: ValueKey(
-                          'editor-parameter-$parameterIndex-enabled-$toolsEnabled',
-                        ),
-                        min: (parameter['min'] as num).toDouble(),
-                        max: (parameter['max'] as num).toDouble(),
-                        value: value.toDouble(),
-                        onChangeStart: toolsEnabled
-                            ? (_) {
-                                widget.workbench?.onEditing();
-                                beginParameterGesture();
-                                checkpoint();
-                              }
-                            : null,
-                        onChangeEnd: (_) => endParameterGesture(),
-                        onChanged: toolsEnabled
-                            ? (next) => changeAdjustment(
-                                () => adjustmentRecipe.setValue(
-                                  parameterIndex,
-                                  next.round(),
-                                ),
-                                snapshot: false,
-                              )
-                            : null,
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 16),
-                KeyedSubtree(
-                  key: scopeAnchor,
-                  child: editorButton(
-                    HueIconKind.brush,
-                    '调节范围：$adjustmentScope',
-                    toolsEnabled ? showRegionScope : null,
-                    disk: false,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-        if (!compact) SizedBox(height: 12 * scale),
-        Expanded(
-          child: SingleChildScrollView(
-            key: const PageStorageKey('editor-adjustment-tools'),
-            controller: adjustmentToolsScroll,
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 10),
-            child: Row(
-              children: [
-                for (final index in ordered)
-                  SizedBox(
-                    width: 98 * scale,
-                    child: Semantics(
-                      button: true,
-                      selected: index == parameterIndex,
-                      label: index < 0
-                          ? special[index]
-                          : parameters[index]['label'] as String,
-                      child: InkWell(
-                        onTap: toolsEnabled
-                            ? () {
-                                if (index < 0) {
-                                  if (index == -8) {
-                                    editSelection();
-                                  } else if (index == -9) {
-                                    unawaited(openRetouch(patch: true));
-                                  } else {
-                                    advancedTool(-index);
-                                  }
-                                } else {
-                                  refreshWorkspace(
-                                    () => parameterIndex = index,
-                                  );
-                                }
-                              }
-                            : null,
-                        onLongPress: toolsEnabled && index >= 0
-                            ? () => resetAdjustment(index)
-                            : null,
-                        child: Padding(
-                          padding: const EdgeInsets.only(top: 6),
-                          child: Column(
-                            children: [
-                              HueIcon(
-                                index < 0
-                                    ? editorAdvancedToolIcon(index)
-                                    : parameterIcon(
-                                        parameters[index]['name'] as String,
-                                      ),
-                                size: 26,
-                                color: index == parameterIndex
-                                    ? _editorYellow
-                                    : const Color(0x99ffffff),
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                index < 0
-                                    ? special[index]!
-                                    : parameters[index]['label'] as String,
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  color: index == parameterIndex
-                                      ? _editorYellow
-                                      : const Color(0x99ffffff),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ),
-        SizedBox(
-          height: 22 * scale,
-          child: Align(
-            alignment: Alignment.centerLeft,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 21),
-              child: Text(
-                '长按参数图标，恢复此项',
-                style: const TextStyle(fontSize: 10, color: _editorMuted),
-              ),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
+  Widget adjustmentDock(double scale, bool compact) =>
+      menuAdjustmentDock(scale, compact);
 
   HueIconKind parameterIcon(String name) => editorParameterIcon(name);
 
@@ -1474,14 +1273,17 @@ extension _LegacyWorkspace on _EditorPageState {
                     }
                     Widget dock() {
                       if (tab == 0) {
-                        return DecoratedBox(
-                          decoration: const BoxDecoration(
-                            color: _editorFilterSurface,
-                            borderRadius: BorderRadius.vertical(
-                              top: Radius.circular(20),
+                        return SizedBox(
+                          height: menuDockHeight,
+                          child: DecoratedBox(
+                            decoration: const BoxDecoration(
+                              color: _editorFilterSurface,
+                              borderRadius: BorderRadius.vertical(
+                                top: Radius.circular(20),
+                              ),
                             ),
+                            child: SingleChildScrollView(child: filterDock()),
                           ),
-                          child: filterDock(),
                         );
                       }
                       return SizedBox(
@@ -1489,9 +1291,7 @@ extension _LegacyWorkspace on _EditorPageState {
                             ? (compact ? 160.0 : 184 * scale)
                                   .clamp(120 + 22 * scale, double.infinity)
                                   .toDouble()
-                            : compact
-                            ? 160
-                            : 184 * scale,
+                            : menuDockHeight,
                         child: tab == 9
                             ? quickDock()
                             : tab == 1
@@ -1544,20 +1344,15 @@ extension _LegacyWorkspace on _EditorPageState {
                                     return Column(
                                       children: [
                                         Expanded(child: photoViewport()),
-                                        if (tab == 0)
-                                          ConstrainedBox(
-                                            constraints: BoxConstraints(
-                                              maxHeight:
-                                                  portrait.maxHeight -
-                                                  photoSpace,
-                                            ),
-                                            child: SingleChildScrollView(
-                                              reverse: true,
-                                              child: controlsBelowPhoto(),
-                                            ),
-                                          )
-                                        else
-                                          controlsBelowPhoto(),
+                                        ConstrainedBox(
+                                          constraints: BoxConstraints(
+                                            maxHeight:
+                                                portrait.maxHeight - photoSpace,
+                                          ),
+                                          child: SingleChildScrollView(
+                                            child: controlsBelowPhoto(),
+                                          ),
+                                        ),
                                       ],
                                     );
                                   },

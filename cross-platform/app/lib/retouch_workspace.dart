@@ -20,11 +20,13 @@ import 'selection_workspace.dart';
 import 'photo_workspace_chrome.dart';
 import 'theme.dart';
 import 'camera_workbench_layout.dart';
+import 'editor_menu_model.dart';
 
 part 'retouch_original_workspace.dart';
 part 'retouch_embedded_workspace.dart';
 part 'retouch_workbench.dart';
 part 'retouch_workbench_tools.dart';
+part 'retouch_editor_menu.dart';
 
 /// Tentative edits remain owned by this route until Apply returns localData.
 class RetouchWorkspace extends StatefulWidget {
@@ -47,6 +49,7 @@ class RetouchWorkspace extends StatefulWidget {
     this.embeddedLayoutBuilder,
     this.workbench = false,
     this.initialWorkbenchSection = 0,
+    this.menuLayout = false,
   });
   final AppState state;
   final Photo photo;
@@ -64,6 +67,7 @@ class RetouchWorkspace extends StatefulWidget {
   final EditingWorkspaceLayoutBuilder? embeddedLayoutBuilder;
   final bool workbench;
   final int initialWorkbenchSection;
+  final bool menuLayout;
   @override
   State<RetouchWorkspace> createState() => _RetouchWorkspaceState();
 }
@@ -126,6 +130,8 @@ class _RetouchWorkspaceState extends State<RetouchWorkspace> {
   bool choosingGroup = true, showOverlay = true, comparing = false;
   bool workbenchAdvanced = false;
   bool workbenchTransition = false;
+  bool menuTransition = false;
+  String menuNaturalLook = '自然';
   bool compareWanted = false, bodyExpanded = false;
   Matrix4? bodyViewportBefore;
   bool? bodyOverlayBefore;
@@ -442,6 +448,11 @@ class _RetouchWorkspaceState extends State<RetouchWorkspace> {
         toolIntent = 'face';
       } else {
         tab = 1; // Original PhotoPortraitDialog starts in mode 3 (skin tone).
+        if (widget.menuLayout) {
+          choosingGroup = false;
+          toolIntent = 'natural';
+          skinParameter = 'NATURAL';
+        }
       }
     }
     widget.state.addListener(accountChanged);
@@ -660,6 +671,18 @@ class _RetouchWorkspaceState extends State<RetouchWorkspace> {
         operationCurrent(epoch) &&
         data != null) {
       await selectWorkbenchPortraitTab(widget.initialWorkbenchSection);
+      return;
+    }
+    if (widget.menuLayout &&
+        !widget.patch &&
+        operationCurrent(epoch) &&
+        data != null) {
+      if (!hasUsableSkin(data)) {
+        await perform('media.retouchAnalyze', {
+          'mode': 'skin',
+        }, remember: false);
+      }
+      if (operationCurrent(epoch) && faces.isEmpty) unawaited(detectFaces());
       return;
     }
     if (!widget.patch &&

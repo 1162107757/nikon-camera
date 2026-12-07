@@ -1,0 +1,15 @@
+{
+  "functionalAndLayoutCases": 44,
+  "menuAcceptanceCases": 8,
+  "editorRegressionCases": 20,
+  "realtimeAndControlsCases": 13,
+  "filterLayoutCases": 3,
+  "staticAnalysis": "No issues found",
+  "androidBuild": 316,
+  "published": false,
+  "iosBuilt": false,
+  "hardwareTested": false,
+  "sourceCheckpoint": "86b2fe0f",
+  "runtimeSourcesMatchFrozenBuild": true,
+  "windowsEngineEarlyExitRetries": true
+}
