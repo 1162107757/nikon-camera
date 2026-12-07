@@ -1,0 +1,73 @@
+{
+  "version": 236,
+  "apk": {
+    "packageName": "cc.huevia.next",
+    "versionCode": 236,
+    "versionName": "0.31.0-dev",
+    "signerSha256": "76398947a8b493df81ebf2e90ad7b62e3eefee5fcf6cf865feaaa9bef8127b75",
+    "byteLength": 53673786,
+    "sha256": "6fe23b2d506f61a7ee8a32af70a01b3f48265dd7da4e54908ea7ee2ea5b43e05",
+    "abis": [
+      "arm64-v8a"
+    ]
+  },
+  "android": {
+    "platform": "Android 12 API31 x86_64 emulator",
+    "widgetTestsPassed": 11,
+    "instrumentationPipelineScenarios": 18,
+    "flutterRuntimeReportedPassedIncludingTearDown": 24,
+    "analyze": "No issues found",
+    "physicalDeviceTested": false,
+    "captureRows": "controlled fixture entries",
+    "nativeMediaStoreTested": "two actual JPG bucket folders, counts, album x image/raw filters, native thumbnails"
+  },
+  "backend": {
+    "deployed": true,
+    "candidateContentEqual": true,
+    "preservedEntries": 50,
+    "environmentUnchanged": true,
+    "rpcServiceOnly": true,
+    "summaryReadable": true,
+    "publicChecks": [
+      {
+        "path": "/app/usage",
+        "status": 405,
+        "expected": 405
+      },
+      {
+        "path": "/api/app-usage",
+        "status": 401,
+        "expected": 401
+      },
+      {
+        "path": "/admin/app-usage.js",
+        "status": 200,
+        "expected": 200
+      },
+      {
+        "path": "/admin/app-usage.css",
+        "status": 200,
+        "expected": 200
+      }
+    ],
+    "checkedAt": "2026-11-17T05:09:02.487Z",
+    "publishedCodeSha256": "ede32e28d96e0f65bac6ceeaad3d229da558529d624a71ab4debef4452c022c6"
+  },
+  "review": {
+    "prototypeFixes": [
+      "F1 resolved",
+      "F2 resolved",
+      "F3 resolved",
+      "F4 resolved",
+      "F5 resolved"
+    ],
+    "disposition": "ship",
+    "scope": "five prototype fixes and direct regressions only"
+  },
+  "appOnlineReleasePublished": false,
+  "iosRuntimeTested": false,
+  "unverified": [
+    "legacy RAW return editor route; exploratory test did not pass and original test source was restored",
+    "physical camera and device media variants"
+  ]
+}

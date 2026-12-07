@@ -1,0 +1,13 @@
+00:00 +0: loading D:/dev/ai-project/nikon-camera/cross-platform/app/test/phone_album_categories_test.dart
+00:00 +0: prototype album menu changes the native folder and closes outside
+00:01 +1: prototype pills are compact inside a full height touch target
+00:01 +2: album name stays readable and batch action aligns with the right inset
+00:01 +3: empty search recovery clears query and reloads all from all
+00:01 +4: empty search recovery clears query and reloads all from raw
+00:02 +5: A filters appear only in phone album; RAW is a native query with fresh paging
+00:02 +6: late RAW response cannot replace a newly selected image category
+00:02 +7: gallery excludes video and restores an obsolete video preference to all
+00:02 +8: category bar works at width 320.0 with large text and dark mode
+00:02 +9: category bar works at width 390.0 with large text and dark mode
+00:02 +10: category bar works at width 800.0 with large text and dark mode
+00:02 +11: All tests passed!

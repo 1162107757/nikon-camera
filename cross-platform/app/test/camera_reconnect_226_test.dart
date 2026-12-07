@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:huevia/camera.dart';
 import 'package:huevia/camera_connection_view.dart';
+import 'package:huevia/camera_downloads.dart';
 import 'package:huevia/camera_live.dart';
 import 'package:huevia/camera_photo_toolbar.dart';
 import 'package:huevia/domain.dart';
@@ -455,17 +456,26 @@ void main() {
       expect(parentStatus.isCompleted, isFalse);
       expect(core.operations('camera.page'), isEmpty);
 
-      // This existing Sync tool uses openConnection(loadPhotos:false) while the
-      // parent still has its disconnected snapshot. No direct callback calls.
+      // Opening the download queue uses the same navigation lease without
+      // requiring a new camera session while the current status is pending.
       await tapReconnectUi(tester, find.byTooltip('相机工具'));
-      await tapReconnectUi(tester, find.text('遥控拍照'));
-      await tester.pumpAndSettle();
-      expect(find.byType(CameraConnectionView), findsOneWidget);
-      expect(find.byKey(const Key('camera-reconnect')), findsOneWidget);
+      await tapReconnectUi(tester, find.text('下载队列'));
+      await untilReconnect(
+        tester,
+        () => find.byType(CameraDownloadsPage).evaluate().length == 1,
+        'The download queue must open before camera status returns',
+      );
       expect(parentStatus.isCompleted, isFalse);
       expect(core.operations('camera.connect'), hasLength(1));
       expect(core.operations('camera.page'), isEmpty);
       expect(core.cancelled, isEmpty);
+      await tester.binding.handlePopRoute();
+      parentStatus.complete(core.snapshot());
+      await untilReconnect(
+        tester,
+        () => find.byType(CameraDownloadsPage).evaluate().isEmpty,
+        'Closing downloads must return to the live task',
+      );
     },
   );
 

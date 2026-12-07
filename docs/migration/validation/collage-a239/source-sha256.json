@@ -1,0 +1,9 @@
+{
+  "lib/photo_collage.dart": "88aeb5afca733d7a91b357d9f5c35712dc6ffb6d2cc5161ba5cd700faa876a52",
+  "lib/collage_workspace.dart": "3d3bef0fd8b26f4aa1c46e597df7ebf5a5aaa9d27a425b3e065dda9a1d4dae8d",
+  "lib/collage_viewport.dart": "d8704d87a22bf712b08ddfe237f883b87f5490be7ef022dc4d652b2d335ff6ff",
+  "lib/collage_composition.dart": "8455c5f4f999a70789ffea127a5abfddb3b027e1b684bbab4186f41d2c7e1503",
+  "lib/collage_chrome.dart": "6d77173004b136de30cd19c1b200c9a064540b01b698d9735d6d56763d1f72ef",
+  "lib/collage_thumbnail.dart": "2fe46035ee7c4e067db7c893cdcd40fb8fd92324bf784ba6098d84a62a725fb9",
+  "pubspec.yaml": "0f4a39f8925ae3f3e92969f31b5b700b78b4f82e6a149d5a3e1e5e0c94c0ce2b"
+}

@@ -1,5 +1,17 @@
 part of 'editor.dart';
 
+const _filterCardSurface = Color(0xff303932);
+const _filterCardTitle = TextStyle(
+  fontSize: 10.5,
+  height: 1.2,
+  color: _editorWhite,
+);
+const _filterCardOriginal = TextStyle(
+  fontSize: 11,
+  height: 1.2,
+  color: _editorMuted,
+);
+
 // PhotoFilterEditor / PhotoPresetSourceTabs: browsing never edits the recipe.
 final _legacyFilterWindows = Expando<_LegacyFilterWindow>();
 
@@ -10,8 +22,10 @@ class _LegacyFilterWindow {
 
 extension _LegacyFilterWorkspace on _EditorPageState {
   Widget filterDock() => _LegacyFilterDock(editor: this);
+  Widget workbenchFilterDock() =>
+      _LegacyFilterDock(editor: this, workbench: true);
 
-  Future<void> openFilterPicker() async {
+  Future<void> openFilterPicker({ThemeData? workbenchTheme}) async {
     if (!toolsEnabled) return;
     final window = _legacyFilterWindows[this] ??= _LegacyFilterWindow();
     if (window.open) return;
@@ -27,7 +41,14 @@ extension _LegacyFilterWorkspace on _EditorPageState {
         barrierColor: Colors.black.withValues(alpha: .35),
         builder: (context) {
           pickerRoute = ModalRoute.of(context);
-          return _LegacyFilterPicker(editor: this, window: window);
+          final picker = _LegacyFilterPicker(
+            editor: this,
+            window: window,
+            workbench: workbenchTheme != null,
+          );
+          return workbenchTheme == null
+              ? picker
+              : Theme(data: workbenchTheme, child: picker);
         },
       );
       // A second opening must not share the outgoing route's listeners/owner.
@@ -37,16 +58,24 @@ extension _LegacyFilterWorkspace on _EditorPageState {
     }
   }
 
-  List<Preset> get _sourceFilters =>
-      onlineFilters ? filters.online : widget.state.presets;
+  bool get _popularFilters => onlineFilters && filterCategory == '__popular__';
+
+  List<Preset> get _sourceFilters => !onlineFilters
+      ? widget.state.presets
+      : _popularFilters
+      ? filters.popular
+      : filters.online;
 
   String _filterCategoryLabel(Preset preset) =>
       preset.category.isEmpty ? '未分类' : preset.category;
 
   List<String> get _filterCategories {
-    final present = _sourceFilters.map(_filterCategoryLabel).toSet();
+    final present = (onlineFilters ? filters.online : widget.state.presets)
+        .map(_filterCategoryLabel)
+        .toSet();
     return [
       '',
+      if (onlineFilters) '__popular__',
       for (final name in ['人像', '风景', '胶片', '黑白', '日常', '夜景'])
         if (present.remove(name)) name,
       ...present.where((name) => name.isNotEmpty && name != '未分类'),
@@ -70,10 +99,27 @@ extension _LegacyFilterWorkspace on _EditorPageState {
       }
     });
     panelRevision.value++;
+    if (_popularFilters) unawaited(filters.loadPopular());
   }
+
+  bool get _loadingFilterSource =>
+      _popularFilters ? filters.loadingPopular : filters.loading;
+
+  Future<void> _refreshFilterSource() =>
+      _popularFilters ? filters.loadPopular(refresh: true) : filters.load();
 
   String get _filterStatus => preparingFilter
       ? '准备'
+      : _popularFilters
+      ? filters.loadingPopular
+            ? '加载'
+            : filters.popularError != null
+            ? '重试'
+            : filters.popularFeatured
+            ? '精选'
+            : filters.popular.isEmpty
+            ? '暂无'
+            : ''
       : onlineFilters && filters.loading
       ? '加载'
       : onlineFilters && filters.error != null
@@ -86,6 +132,11 @@ extension _LegacyFilterWorkspace on _EditorPageState {
 
   String get _filterStatusDetail => preparingFilter
       ? '正在准备滤镜'
+      : _popularFilters
+      ? filters.loadingPopular
+            ? '正在加载热门预设'
+            : filters.popularError ??
+                  (filters.popularFeatured ? '编辑精选' : '暂无热门预设，轻点刷新')
       : filters.loading
       ? '正在加载在线滤镜'
       : filters.error != null
@@ -150,8 +201,9 @@ extension _LegacyFilterWorkspace on _EditorPageState {
 }
 
 class _LegacyFilterDock extends StatefulWidget {
-  const _LegacyFilterDock({required this.editor});
+  const _LegacyFilterDock({required this.editor, this.workbench = false});
   final _EditorPageState editor;
+  final bool workbench;
   @override
   State<_LegacyFilterDock> createState() => _LegacyFilterDockState();
 }
@@ -185,6 +237,7 @@ class _LegacyFilterDockState extends State<_LegacyFilterDock> {
         .where(
           (preset) =>
               category.isEmpty ||
+              editor._popularFilters ||
               editor._filterCategoryLabel(preset) == category,
         )
         .toList();
@@ -200,13 +253,115 @@ class _LegacyFilterDockState extends State<_LegacyFilterDock> {
     final base = editor.recipe.clone().data
       ..['presetId'] = ''
       ..['presetName'] = ''
+      ..remove('presetCameraName')
       ..['strength'] = 0;
     final canAdjust = editor.toolsEnabled && (selected as String).isNotEmpty;
+    final cardWidth = widget.workbench
+        ? 70.0
+        : compact
+        ? 66.0
+        : 66.0 * scale;
+    final showOriginal = editor.widget.state.showPresetCameraNames;
+    final captionHeight = widget.workbench
+        ? media.textScaler.scale(16) +
+              5 +
+              (showOriginal ? media.textScaler.scale(16) + 3 : 0)
+        : 8 +
+              media.textScaler.scale(_filterCardTitle.fontSize!) *
+                  _filterCardTitle.height! +
+              (showOriginal
+                  ? 2 +
+                        media.textScaler.scale(_filterCardOriginal.fontSize!) *
+                            _filterCardOriginal.height!
+                  : 0);
+    // Reserve the image and caption separately. Extra text grows the dock.
+    final cardHeight =
+        (widget.workbench ? cardWidth : cardWidth * 3 / 4) + captionHeight;
+    final previewStrip = SizedBox(
+      height: cardHeight,
+      child: ListView.builder(
+        key: ValueKey('filter-strip-${editor.onlineFilters}-$category'),
+        controller: strip,
+        scrollDirection: Axis.horizontal,
+        padding: EdgeInsets.symmetric(horizontal: widget.workbench ? 12 : 18),
+        itemCount: rows.length + 1,
+        itemBuilder: (context, index) {
+          final preset = index == 0 ? null : rows[index - 1];
+          return Padding(
+            padding: EdgeInsets.only(right: widget.workbench ? 8 : 14),
+            child: Center(
+              child: SizedBox(
+                width: cardWidth,
+                height: cardHeight,
+                child: _LegacyFilterCard(
+                  editor: editor,
+                  preset: preset,
+                  recipe: base,
+                  large: false,
+                  workbench: widget.workbench,
+                  reservedCaptionHeight: captionHeight,
+                  onTap: editor.toolsEnabled
+                      ? () => editor.selectFilter(preset)
+                      : null,
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+    if (widget.workbench) {
+      return _workbenchControls(
+        context,
+        category: category,
+        previews: previewStrip,
+        strength: _strengthControl(context, canAdjust: canAdjust),
+      );
+    }
     return Column(
       key: const ValueKey('legacy-filter-dock'),
+      mainAxisSize: MainAxisSize.min,
       children: [
+        Container(
+          height: 38,
+          padding: const EdgeInsets.symmetric(horizontal: 20),
+          child: Row(
+            children: [
+              const Expanded(
+                child: Text(
+                  '套用预设',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: _editorWhite,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              TextButton.icon(
+                key: const ValueKey('filter-open-comparison'),
+                onPressed: editor.toolsEnabled
+                    ? editor.openPresetComparison
+                    : null,
+                style: TextButton.styleFrom(
+                  foregroundColor: _editorWhite,
+                  backgroundColor: const Color(0x18ffffff),
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  shape: const StadiumBorder(),
+                  minimumSize: const Size(0, 34),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  textStyle: Theme.of(context).textTheme.labelMedium
+                      ?.copyWith(fontWeight: FontWeight.w500),
+                ),
+                icon: const HueIcon(HueIconKind.splitCompare, size: 17),
+                label: const Text('同屏试色'),
+              ),
+            ],
+          ),
+        ),
         SizedBox(
-          height: 48,
+          height: compact ? 40 : 48,
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 20),
             child: Row(
@@ -278,126 +433,202 @@ class _LegacyFilterDockState extends State<_LegacyFilterDock> {
             ),
           ),
         ),
-        Expanded(
+        previewStrip,
+        _strengthControl(context, canAdjust: canAdjust),
+      ],
+    );
+  }
+
+  Widget _workbenchControls(
+    BuildContext context, {
+    required String category,
+    required Widget previews,
+    required Widget strength,
+  }) {
+    final editor = widget.editor;
+    final colors = Theme.of(context).colorScheme;
+    return Column(
+      key: const ValueKey('legacy-filter-dock'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8),
           child: LayoutBuilder(
             builder: (context, bounds) {
-              final desired = compact ? 59.0 : 83 * scale;
-              final cardHeight = desired.clamp(0.0, bounds.maxHeight);
-              return ListView.builder(
-                key: ValueKey('filter-strip-${editor.onlineFilters}-$category'),
-                controller: strip,
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 18),
-                itemCount: rows.length + 1,
-                itemBuilder: (context, index) {
-                  final preset = index == 0 ? null : rows[index - 1];
-                  return Padding(
-                    padding: const EdgeInsets.only(right: 14),
-                    child: Center(
-                      child: SizedBox(
-                        width: compact ? 66 : 66 * scale,
-                        height: cardHeight,
-                        child: _LegacyFilterCard(
-                          editor: editor,
-                          preset: preset,
-                          recipe: base,
-                          large: false,
-                          compact: compact,
-                          onTap: editor.toolsEnabled
-                              ? () => editor.selectFilter(preset)
-                              : null,
-                        ),
+              final showActionText =
+                  bounds.maxWidth / MediaQuery.textScalerOf(context).scale(1) >=
+                  248;
+              return Row(
+                children: [
+                  Expanded(
+                    child: Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: _LegacyFilterSources(
+                        online: editor.onlineFilters,
+                        enabled: editor.toolsEnabled,
+                        onChanged: (online) =>
+                            editor._browseFilters(online: online),
+                        workbench: true,
                       ),
                     ),
-                  );
-                },
+                  ),
+                  if (showActionText)
+                    TextButton.icon(
+                      key: const ValueKey('filter-open-comparison'),
+                      onPressed: editor.toolsEnabled
+                          ? editor.openPresetComparison
+                          : null,
+                      icon: const HueIcon(HueIconKind.splitCompare, size: 17),
+                      style: TextButton.styleFrom(
+                        foregroundColor: colors.onSurface,
+                        textStyle: const TextStyle(fontSize: 12),
+                      ),
+                      label: const Text('同屏试色'),
+                    )
+                  else
+                    IconButton(
+                      key: const ValueKey('filter-open-comparison'),
+                      tooltip: '同屏试色',
+                      onPressed: editor.toolsEnabled
+                          ? editor.openPresetComparison
+                          : null,
+                      icon: HueIcon(
+                        HueIconKind.splitCompare,
+                        color: colors.onSurface,
+                        size: 17,
+                      ),
+                    ),
+                  IconButton(
+                    key: const ValueKey('filter-view-all'),
+                    tooltip: '查看全部预设',
+                    onPressed: editor.toolsEnabled
+                        ? () => editor.openFilterPicker(
+                            workbenchTheme: Theme.of(context),
+                          )
+                        : null,
+                    icon: HueIcon(
+                      HueIconKind.presets,
+                      color: colors.onSurface,
+                      size: 18,
+                    ),
+                  ),
+                ],
               );
             },
           ),
         ),
-        SizedBox(
-          height: 48,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Row(
-              children: [
-                const SizedBox(
-                  width: 38,
-                  child: Text(
-                    '强度',
-                    style: TextStyle(fontSize: 11, color: _editorWhite),
-                  ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(10, 0, 10, 4),
+          child: Row(
+            children: [
+              Expanded(
+                child: _LegacyFilterCategories(
+                  categories: editor._filterCategories,
+                  selected: category,
+                  enabled: editor.toolsEnabled,
+                  onChanged: (value) => editor._browseFilters(category: value),
+                  workbench: true,
                 ),
-                Expanded(
-                  child: SliderTheme(
-                    data: SliderTheme.of(context).copyWith(
-                      activeTrackColor: _editorYellow,
-                      inactiveTrackColor: const Color(0x66ffffff),
-                      thumbColor: Colors.white,
-                      trackHeight: 2,
-                      thumbShape: const RoundSliderThumbShape(
-                        enabledThumbRadius: 7,
-                      ),
-                      overlayShape: const RoundSliderOverlayShape(
-                        overlayRadius: 16,
-                      ),
-                    ),
-                    // A disabled Slider changes its internal render ancestry.
-                    // Recreate that state rather than reparenting it underneath
-                    // a blocking route (Flutter issue #193706).
-                    child: KeyedSubtree(
-                      key: ValueKey('filter-strength-enabled-$canAdjust'),
-                      child: Slider(
-                        key: const ValueKey('filter-strength'),
-                        min: 0,
-                        max: 100,
-                        value: (editor.recipe.data['strength'] as num)
-                            .toDouble()
-                            .clamp(0, 100),
-                        onChangeStart: canAdjust
-                            ? (_) {
-                                editor.beginParameterGesture();
-                                editor.checkpoint();
-                              }
-                            : null,
-                        onChanged: canAdjust
-                            ? (value) => editor.change(
-                                () => editor.recipe.data['strength'] = value
-                                    .round(),
-                                snapshot: false,
-                              )
-                            : null,
-                        onChangeEnd: (_) => editor.endParameterGesture(),
-                      ),
-                    ),
-                  ),
-                ),
-                Semantics(
-                  button: true,
-                  label: '强度，${editor.recipe.data['strength']}，点击输入数值',
-                  child: InkWell(
-                    onTap: canAdjust ? editor._exactFilterStrength : null,
-                    child: SizedBox(
-                      width: 46,
-                      height: 48,
-                      child: Align(
-                        alignment: Alignment.centerRight,
-                        child: Text(
-                          '${editor.recipe.data['strength']}',
-                          style: const TextStyle(
-                            fontSize: 11,
-                            color: _editorWhite,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
+              ),
+              if (editor._filterStatus.isNotEmpty)
+                _LegacyFilterStatus(editor: editor, workbench: true),
+            ],
           ),
         ),
+        previews,
+        strength,
       ],
+    );
+  }
+
+  Widget _strengthControl(BuildContext context, {required bool canAdjust}) {
+    final editor = widget.editor;
+    final colors = widget.workbench ? Theme.of(context).colorScheme : null;
+    final labelColor = colors?.onSurfaceVariant ?? _editorWhite;
+    return SizedBox(
+      height: 36,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: Row(
+          children: [
+            SizedBox(
+              width: widget.workbench ? 34 : 38,
+              child: Text(
+                '强度',
+                style: TextStyle(fontSize: 11, color: labelColor),
+              ),
+            ),
+            Expanded(
+              child: SliderTheme(
+                data: SliderTheme.of(context).copyWith(
+                  activeTrackColor: colors?.primary ?? _editorYellow,
+                  inactiveTrackColor:
+                      colors?.outlineVariant ?? const Color(0x66ffffff),
+                  thumbColor: colors?.primary ?? Colors.white,
+                  trackHeight: 2,
+                  thumbShape: const RoundSliderThumbShape(
+                    enabledThumbRadius: 7,
+                  ),
+                  overlayShape: const RoundSliderOverlayShape(
+                    overlayRadius: 16,
+                  ),
+                ),
+                // A disabled Slider changes its internal render ancestry.
+                // Recreate that state rather than reparenting it underneath
+                // a blocking route (Flutter issue #193706).
+                child: KeyedSubtree(
+                  key: ValueKey('filter-strength-enabled-$canAdjust'),
+                  child: Slider(
+                    key: const ValueKey('filter-strength'),
+                    min: 0,
+                    max: 100,
+                    value: (editor.recipe.data['strength'] as num)
+                        .toDouble()
+                        .clamp(0, 100),
+                    onChangeStart: canAdjust
+                        ? (_) {
+                            editor.beginParameterGesture();
+                            editor.checkpoint();
+                          }
+                        : null,
+                    onChanged: canAdjust
+                        ? (value) => editor.change(
+                            () =>
+                                editor.recipe.data['strength'] = value.round(),
+                            snapshot: false,
+                          )
+                        : null,
+                    onChangeEnd: (_) => editor.endParameterGesture(),
+                  ),
+                ),
+              ),
+            ),
+            Semantics(
+              button: true,
+              label:
+                  "强度，${editor.recipe.data['strength']}${widget.workbench ? '%' : ''}，点击输入数值",
+              child: InkWell(
+                onTap: canAdjust ? editor._exactFilterStrength : null,
+                child: SizedBox(
+                  width: 46,
+                  height: 48,
+                  child: Align(
+                    alignment: Alignment.centerRight,
+                    child: Text(
+                      "${editor.recipe.data['strength']}${widget.workbench ? '%' : ''}",
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: colors?.primary ?? _editorWhite,
+                        fontFamily: widget.workbench ? 'monospace' : null,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -407,11 +638,13 @@ class _LegacyFilterSources extends StatelessWidget {
     required this.online,
     required this.enabled,
     required this.onChanged,
+    this.workbench = false,
   });
-  final bool online, enabled;
+  final bool online, enabled, workbench;
   final ValueChanged<bool> onChanged;
   @override
   Widget build(BuildContext context) {
+    if (workbench) return _workbenchSources(context);
     final scale = MediaQuery.textScalerOf(context).scale(1);
     final width = 104 * (scale / 1.3).clamp(1.0, 2.0);
     final trackHeight = (12 * scale + 16).clamp(32.0, 46.0);
@@ -480,6 +713,51 @@ class _LegacyFilterSources extends StatelessWidget {
                 ),
             ],
           ),
+        ],
+      ),
+    );
+  }
+
+  Widget _workbenchSources(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return SizedBox(
+      key: const ValueKey('filter-source-tabs'),
+      width: 108,
+      height: 44,
+      child: Row(
+        children: [
+          for (final (value, label) in [(false, '我的'), (true, '在线')])
+            Expanded(
+              child: Semantics(
+                selected: value == online,
+                child: TextButton(
+                  key: ValueKey('filter-source-${value ? 'online' : 'mine'}'),
+                  onPressed: enabled ? () => onChanged(value) : null,
+                  style: TextButton.styleFrom(
+                    foregroundColor: value == online
+                        ? colors.primary
+                        : colors.onSurfaceVariant,
+                    backgroundColor: value == online
+                        ? colors.primaryContainer
+                        : Colors.transparent,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    minimumSize: const Size(0, 32),
+                    padding: const EdgeInsets.symmetric(horizontal: 2),
+                    textStyle: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ),
+            ),
         ],
       ),
     );
@@ -566,10 +844,11 @@ class _LegacyFilterCategories extends StatelessWidget {
     required this.selected,
     required this.enabled,
     required this.onChanged,
+    this.workbench = false,
   });
   final List<String> categories;
   final String selected;
-  final bool enabled;
+  final bool enabled, workbench;
   final ValueChanged<String> onChanged;
   @override
   Widget build(BuildContext context) => SingleChildScrollView(
@@ -577,76 +856,126 @@ class _LegacyFilterCategories extends StatelessWidget {
     child: Row(
       children: [
         for (final category in categories)
-          Padding(
-            padding: const EdgeInsets.only(right: 6),
-            child: Semantics(
-              button: true,
-              selected: category == selected,
-              child: InkWell(
-                key: ValueKey('filter-category-$category'),
-                onTap: enabled ? () => onChanged(category) : null,
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(minWidth: 48),
-                  child: SizedBox(
-                    height: 48,
-                    child: Stack(
-                      alignment: Alignment.center,
-                      children: [
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 7),
-                          child: Text(
-                            category.isEmpty ? '全部' : category,
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              height: 1,
-                              leadingDistribution: TextLeadingDistribution.even,
-                              fontWeight: FontWeight.w500,
-                              color: category == selected
-                                  ? _editorWhite
-                                  : const Color(0x99ffffff),
+          if (workbench)
+            _workbenchCategory(context, category)
+          else
+            Padding(
+              padding: const EdgeInsets.only(right: 6),
+              child: Semantics(
+                button: true,
+                selected: category == selected,
+                child: InkWell(
+                  key: ValueKey('filter-category-$category'),
+                  onTap: enabled ? () => onChanged(category) : null,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minWidth: 48),
+                    child: SizedBox(
+                      height: 48,
+                      child: Stack(
+                        alignment: Alignment.center,
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 7),
+                            child: Text(
+                              category.isEmpty
+                                  ? '全部'
+                                  : category == '__popular__'
+                                  ? '热门'
+                                  : category,
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                height: 1,
+                                leadingDistribution:
+                                    TextLeadingDistribution.even,
+                                fontWeight: FontWeight.w500,
+                                color: category == selected
+                                    ? _editorWhite
+                                    : const Color(0x99ffffff),
+                              ),
                             ),
                           ),
-                        ),
-                        if (category == selected)
-                          Positioned(
-                            bottom: 5,
-                            child: Container(
-                              width: 18,
-                              height: 2,
-                              color: _editorYellow,
+                          if (category == selected)
+                            Positioned(
+                              bottom: 5,
+                              child: Container(
+                                width: 18,
+                                height: 2,
+                                color: _editorYellow,
+                              ),
                             ),
-                          ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 ),
               ),
             ),
-          ),
       ],
     ),
   );
+
+  Widget _workbenchCategory(BuildContext context, String category) {
+    final colors = Theme.of(context).colorScheme;
+    final active = selected == category;
+    return Padding(
+      padding: const EdgeInsetsDirectional.only(end: 3),
+      child: Semantics(
+        selected: active,
+        child: TextButton(
+          key: ValueKey('filter-category-$category'),
+          onPressed: enabled ? () => onChanged(category) : null,
+          style: TextButton.styleFrom(
+            foregroundColor: active ? colors.primary : colors.onSurfaceVariant,
+            backgroundColor: active
+                ? colors.primaryContainer
+                : Colors.transparent,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(7),
+            ),
+            minimumSize: const Size(42, 28),
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            visualDensity: VisualDensity.compact,
+            textStyle: const TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+          child: Text(switch (category) {
+            '' => '全部',
+            '__popular__' => '热门',
+            _ => category,
+          }, maxLines: 1),
+        ),
+      ),
+    );
+  }
 }
 
 class _LegacyFilterStatus extends StatelessWidget {
-  const _LegacyFilterStatus({required this.editor});
+  const _LegacyFilterStatus({required this.editor, this.workbench = false});
   final _EditorPageState editor;
+  final bool workbench;
   @override
   Widget build(BuildContext context) => Tooltip(
     message: editor._filterStatusDetail,
     child: InkWell(
       key: const ValueKey('filter-catalog-status'),
-      onTap: editor.toolsEnabled && !editor.filters.loading
-          ? editor.filters.load
+      onTap: editor.toolsEnabled && !editor._loadingFilterSource
+          ? editor._refreshFilterSource
           : null,
       child: SizedBox(
         width: 42,
-        height: 48,
+        height: workbench ? 36 : 48,
         child: Center(
           child: Text(
             editor._filterStatus,
             maxLines: 1,
-            style: const TextStyle(fontSize: 10, color: _editorMuted),
+            style: TextStyle(
+              fontSize: 10,
+              color: workbench
+                  ? Theme.of(context).colorScheme.onSurfaceVariant
+                  : _editorMuted,
+            ),
           ),
         ),
       ),
@@ -660,24 +989,29 @@ class _LegacyFilterCard extends StatelessWidget {
     required this.preset,
     required this.recipe,
     required this.large,
-    required this.compact,
     required this.onTap,
+    this.reservedCaptionHeight,
     this.pending = false,
+    this.workbench = false,
   });
   final _EditorPageState editor;
   final Preset? preset;
   final Json recipe;
-  final bool large, compact, pending;
+  final bool large, pending, workbench;
+  final double? reservedCaptionHeight;
   final VoidCallback? onTap;
   @override
   Widget build(BuildContext context) {
+    final colors = workbench ? Theme.of(context).colorScheme : null;
+    final dockCard = !large && !workbench;
     final id = preset == null ? '' : editor.filters.identity(preset!);
     final selected = editor.recipe.data['presetId'] == id;
-    final captionHeight = large
-        ? 26.0
-        : (compact
-              ? 20.0
-              : 21 * MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 2.0));
+    final includeName =
+        preset != null && editor.widget.state.showPresetCameraNames;
+    final captionHeight =
+        reservedCaptionHeight ??
+        (26.0 +
+            (includeName ? MediaQuery.textScalerOf(context).scale(12) + 3 : 0));
     return Semantics(
       button: true,
       selected: selected,
@@ -685,10 +1019,23 @@ class _LegacyFilterCard extends StatelessWidget {
           '${preset?.name ?? '原图'}${selected ? '，已选择' : ''}${pending ? '，正在准备' : ''}',
       child: Material(
         key: ValueKey('${large ? 'picker' : 'strip'}-filter-$id'),
-        color: large ? Colors.transparent : Colors.white,
+        color: colors != null
+            ? (selected ? colors.primaryContainer : colors.surfaceContainerLow)
+            : dockCard
+            ? _filterCardSurface
+            : Colors.transparent,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(large ? 12 : 7),
-          side: selected
+          side: colors != null
+              ? BorderSide(
+                  color: selected ? colors.primary : colors.outlineVariant,
+                )
+              : dockCard
+              ? BorderSide(
+                  color: selected ? _editorYellow : const Color(0x25ffffff),
+                  width: selected ? 1.25 : 1,
+                )
+              : selected
               ? const BorderSide(color: Color(0xffbbb9a1))
               : BorderSide.none,
         ),
@@ -703,7 +1050,7 @@ class _LegacyFilterCard extends StatelessWidget {
                   children: [
                     if (editor.restored && editor.sameOwner)
                       Opacity(
-                        opacity: selected ? .8 : 1,
+                        opacity: selected && large && !workbench ? .8 : 1,
                         child: EditorPresetThumbnail(
                           key: ValueKey(id),
                           catalog: editor.filters,
@@ -714,35 +1061,39 @@ class _LegacyFilterCard extends StatelessWidget {
                     if (selected)
                       IgnorePointer(
                         child: Align(
-                          alignment: large
-                              ? Alignment.bottomRight
-                              : Alignment.center,
+                          alignment: dockCard
+                              ? AlignmentDirectional.topEnd
+                              : Alignment.bottomRight,
                           child: Padding(
-                            padding: EdgeInsets.all(large ? 5 : 0),
+                            padding: EdgeInsets.all(dockCard ? 4 : 5),
                             child: Container(
-                              width: large ? 22 : 27,
-                              height: large ? 22 : 27,
+                              width: dockCard ? 18 : 22,
+                              height: dockCard ? 18 : 22,
                               decoration: BoxDecoration(
-                                color: const Color(0x99121c17),
+                                color:
+                                    colors?.primaryContainer ??
+                                    const Color(0x99121c17),
                                 borderRadius: BorderRadius.circular(20),
                               ),
                               child: Icon(
                                 Icons.check_rounded,
-                                color: Colors.white,
-                                size: large ? 17 : 21,
+                                color:
+                                    colors?.onPrimaryContainer ??
+                                    (dockCard ? _editorYellow : Colors.white),
+                                size: dockCard ? 14 : 17,
                               ),
                             ),
                           ),
                         ),
                       ),
                     if (pending)
-                      const IgnorePointer(
+                      IgnorePointer(
                         child: Center(
                           child: SizedBox.square(
                             dimension: 16,
                             child: CircularProgressIndicator(
                               strokeWidth: 1.5,
-                              color: _editorYellow,
+                              color: colors?.primary ?? _editorYellow,
                             ),
                           ),
                         ),
@@ -751,19 +1102,27 @@ class _LegacyFilterCard extends StatelessWidget {
                 ),
               ),
               Container(
-                color: large ? Colors.transparent : Colors.white,
                 height: captionHeight,
                 width: double.infinity,
                 alignment: Alignment.center,
                 padding: const EdgeInsets.symmetric(horizontal: 2),
-                child: Text(
-                  preset?.name ?? '原图',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: large ? 12 : 10.5,
-                    color: large ? _editorWhite : const Color(0xff1f2b29),
-                  ),
+                child: PresetDisplayName(
+                  state: editor.widget.state,
+                  preset: preset,
+                  title: preset?.name ?? '原图',
+                  textAlign: TextAlign.center,
+                  cameraStyle: dockCard
+                      ? _filterCardOriginal
+                      : TextStyle(
+                          fontSize: 11,
+                          color: colors?.onSurfaceVariant ?? Colors.white70,
+                        ),
+                  style: dockCard
+                      ? _filterCardTitle
+                      : TextStyle(
+                          fontSize: large ? 12 : 10.5,
+                          color: colors?.onSurface ?? _editorWhite,
+                        ),
                 ),
               ),
             ],
@@ -775,9 +1134,15 @@ class _LegacyFilterCard extends StatelessWidget {
 }
 
 class _LegacyFilterPicker extends StatefulWidget {
-  const _LegacyFilterPicker({required this.editor, required this.window});
+  const _LegacyFilterPicker({
+    required this.editor,
+    required this.window,
+    this.forComparison = false,
+    this.workbench = false,
+  });
   final _EditorPageState editor;
   final _LegacyFilterWindow window;
+  final bool forComparison, workbench;
   @override
   State<_LegacyFilterPicker> createState() => _LegacyFilterPickerState();
 }
@@ -856,6 +1221,12 @@ class _LegacyFilterPickerState extends State<_LegacyFilterPicker> {
 
   Future<void> choose(Preset? preset) async {
     if (!current || !editor.toolsEnabled || pendingId != null) return;
+    if (widget.forComparison) {
+      if (preset != null && route?.isCurrent == true) {
+        Navigator.of(context).pop(preset);
+      }
+      return;
+    }
     final target = editor;
     final expectedRevision = target.revision;
     final expectedPath = target.widget.photo.path;
@@ -883,6 +1254,7 @@ class _LegacyFilterPickerState extends State<_LegacyFilterPicker> {
       target.change(() {
         target.recipe.data['presetId'] = id;
         target.recipe.data['presetName'] = preset?.name ?? '无滤镜';
+        target.recipe.data.remove('presetCameraName');
         target.recipe.data['strength'] = preset == null ? 0 : 100;
       });
     } catch (error) {
@@ -910,29 +1282,39 @@ class _LegacyFilterPickerState extends State<_LegacyFilterPicker> {
   Widget build(BuildContext context) {
     final media = MediaQuery.of(context);
     final landscape = media.orientation == Orientation.landscape;
+    final colors = widget.workbench ? Theme.of(context).colorScheme : null;
+    final ink = colors?.onSurface ?? _editorWhite;
+    final muted = colors?.onSurfaceVariant ?? _editorMuted;
     final availableHeight =
         media.size.height - media.viewInsets.bottom - media.padding.top;
     final desired = landscape
-        ? (media.size.height * .9).clamp(322.0, media.size.height)
+        ? (media.size.height * .9).clamp(
+            math.min(322.0, media.size.height),
+            media.size.height,
+          )
         : media.size.height * .72;
-    final height = desired.clamp(0.0, availableHeight);
+    final height = desired.clamp(0.0, availableHeight).toDouble();
     final query = search.text.trim().toLowerCase();
     final category = editor._currentFilterCategory;
     final rows = editor._sourceFilters
         .where(
           (preset) =>
               (category.isEmpty ||
+                  editor._popularFilters ||
                   editor._filterCategoryLabel(preset) == category) &&
               (query.isEmpty ||
                   '${preset.name} ${editor._filterCategoryLabel(preset)}'
                       .toLowerCase()
-                      .contains(query)),
+                      .contains(query) ||
+                  preset.cameraName.toLowerCase().contains(query)),
         )
         .toList();
-    final originals = query.isEmpty ? 1 : 0;
+    final pickingComparison = widget.forComparison;
+    final originals = !pickingComparison && query.isEmpty ? 1 : 0;
     final base = editor.recipe.clone().data
       ..['presetId'] = ''
       ..['presetName'] = ''
+      ..remove('presetCameraName')
       ..['strength'] = 0;
     final enabled = current && editor.toolsEnabled && pendingId == null;
     final status =
@@ -942,28 +1324,39 @@ class _LegacyFilterPickerState extends State<_LegacyFilterPicker> {
             : editor._filterStatus.isNotEmpty
             ? editor._filterStatusDetail
             : '');
-    final sources = _LegacyFilterPickerSources(
-      online: editor.onlineFilters,
-      enabled: enabled,
-      compact: landscape,
-      onChanged: (online) => browse(online: online),
-    );
+    final sources = widget.workbench
+        ? _LegacyFilterSources(
+            online: editor.onlineFilters,
+            enabled: enabled,
+            onChanged: (online) => browse(online: online),
+            workbench: true,
+          )
+        : _LegacyFilterPickerSources(
+            online: editor.onlineFilters,
+            enabled: enabled,
+            compact: landscape,
+            onChanged: (online) => browse(online: online),
+          );
     final categories = _LegacyFilterCategories(
       categories: editor._filterCategories,
       selected: category,
       enabled: enabled,
       onChanged: (value) => browse(category: value),
+      workbench: widget.workbench,
     );
     final searchField = TextField(
       key: const ValueKey('filter-picker-search'),
       controller: search,
       readOnly: !enabled,
-      style: const TextStyle(fontSize: 13, color: _editorWhite),
+      style: TextStyle(fontSize: 13, color: ink),
       decoration: InputDecoration(
-        hintText: '搜索名称或分类',
-        hintStyle: const TextStyle(color: _editorMuted),
+        hintText: editor.onlineFilters ? '搜索名称、原名或分类' : '搜索名称或分类',
+        hintStyle: TextStyle(color: muted),
+        prefixIcon: widget.workbench
+            ? Icon(Icons.search, color: muted, size: 18)
+            : null,
         filled: true,
-        fillColor: const Color(0x50121c17),
+        fillColor: colors?.surfaceContainerLow ?? const Color(0x50121c17),
         contentPadding: const EdgeInsets.symmetric(
           horizontal: 14,
           vertical: 12,
@@ -988,11 +1381,13 @@ class _LegacyFilterPickerState extends State<_LegacyFilterPicker> {
           key: const ValueKey('legacy-filter-picker'),
           height: height,
           child: ClipRRect(
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(26)),
+            borderRadius: BorderRadius.vertical(
+              top: Radius.circular(widget.workbench ? 18 : 26),
+            ),
             child: BackdropFilter(
               filter: ui.ImageFilter.blur(sigmaX: 24, sigmaY: 24),
               child: Material(
-                color: const Color(0xe5232b26),
+                color: colors?.surface ?? _editorFilterSurface,
                 child: invalid
                     ? const SizedBox.expand()
                     : SafeArea(
@@ -1006,7 +1401,9 @@ class _LegacyFilterPickerState extends State<_LegacyFilterPicker> {
                                 height: 3,
                                 margin: const EdgeInsets.only(bottom: 8),
                                 decoration: BoxDecoration(
-                                  color: const Color(0xff657080),
+                                  color:
+                                      colors?.outline ??
+                                      const Color(0xff657080),
                                   borderRadius: BorderRadius.circular(2),
                                 ),
                               ),
@@ -1014,13 +1411,17 @@ class _LegacyFilterPickerState extends State<_LegacyFilterPicker> {
                                 height: 48,
                                 child: Row(
                                   children: [
-                                    const Expanded(
+                                    Expanded(
                                       child: Text(
-                                        '滤镜',
+                                        pickingComparison
+                                            ? '选择试色预设'
+                                            : widget.workbench
+                                            ? '全部预设'
+                                            : '滤镜',
                                         style: TextStyle(
                                           fontSize: 14,
                                           fontWeight: FontWeight.w500,
-                                          color: _editorWhite,
+                                          color: ink,
                                         ),
                                       ),
                                     ),
@@ -1030,9 +1431,9 @@ class _LegacyFilterPickerState extends State<_LegacyFilterPicker> {
                                       child: Text(
                                         '${rows.length}款',
                                         textAlign: TextAlign.center,
-                                        style: const TextStyle(
+                                        style: TextStyle(
                                           fontSize: 11,
-                                          color: _editorMuted,
+                                          color: muted,
                                         ),
                                       ),
                                     ),
@@ -1040,11 +1441,13 @@ class _LegacyFilterPickerState extends State<_LegacyFilterPicker> {
                                       key: const ValueKey(
                                         'filter-picker-close',
                                       ),
-                                      tooltip: '关闭滤镜',
+                                      tooltip: widget.workbench
+                                          ? '关闭预设'
+                                          : '关闭滤镜',
                                       onPressed: close,
-                                      icon: const Icon(
+                                      icon: Icon(
                                         Icons.close_rounded,
-                                        color: _editorWhite,
+                                        color: ink,
                                       ),
                                     ),
                                   ],
@@ -1085,8 +1488,9 @@ class _LegacyFilterPickerState extends State<_LegacyFilterPicker> {
                                 child: status.isNotEmpty
                                     ? InkWell(
                                         onTap:
-                                            enabled && !editor.filters.loading
-                                            ? editor.filters.load
+                                            enabled &&
+                                                !editor._loadingFilterSource
+                                            ? editor._refreshFilterSource
                                             : null,
                                         child: Padding(
                                           padding: const EdgeInsets.symmetric(
@@ -1096,9 +1500,9 @@ class _LegacyFilterPickerState extends State<_LegacyFilterPicker> {
                                             status,
                                             maxLines: 2,
                                             overflow: TextOverflow.ellipsis,
-                                            style: const TextStyle(
+                                            style: TextStyle(
                                               fontSize: 11,
-                                              color: _editorMuted,
+                                              color: muted,
                                             ),
                                           ),
                                         ),
@@ -1112,25 +1516,29 @@ class _LegacyFilterPickerState extends State<_LegacyFilterPicker> {
                                         child: Column(
                                           mainAxisSize: MainAxisSize.min,
                                           children: [
-                                            const Text(
-                                              '无匹配滤镜',
-                                              style: TextStyle(
-                                                color: _editorMuted,
-                                              ),
+                                            Text(
+                                              pickingComparison && query.isEmpty
+                                                  ? '没有可选预设，试试其他来源'
+                                                  : '无匹配滤镜',
+                                              textAlign: TextAlign.center,
+                                              style: TextStyle(color: muted),
                                             ),
-                                            TextButton(
-                                              onPressed: () {
-                                                search.clear();
-                                                resetPosition();
-                                                setState(() {});
-                                              },
-                                              child: const Text(
-                                                '清空搜索',
-                                                style: TextStyle(
-                                                  color: _editorYellow,
+                                            if (query.isNotEmpty)
+                                              TextButton(
+                                                onPressed: () {
+                                                  search.clear();
+                                                  resetPosition();
+                                                  setState(() {});
+                                                },
+                                                child: Text(
+                                                  '清空搜索',
+                                                  style: TextStyle(
+                                                    color:
+                                                        colors?.primary ??
+                                                        _editorYellow,
+                                                  ),
                                                 ),
                                               ),
-                                            ),
                                           ],
                                         ),
                                       )
@@ -1144,8 +1552,14 @@ class _LegacyFilterPickerState extends State<_LegacyFilterPicker> {
                                           bottom: 12,
                                         ),
                                         gridDelegate:
-                                            const SliverGridDelegateWithFixedCrossAxisCount(
-                                              crossAxisCount: 3,
+                                            SliverGridDelegateWithFixedCrossAxisCount(
+                                              crossAxisCount:
+                                                  widget.workbench && landscape
+                                                  ? ((media.size.width - 40) /
+                                                            132)
+                                                        .floor()
+                                                        .clamp(3, 6)
+                                                  : 3,
                                               crossAxisSpacing: 8,
                                               mainAxisSpacing: 10,
                                               mainAxisExtent: 112,
@@ -1163,8 +1577,8 @@ class _LegacyFilterPickerState extends State<_LegacyFilterPicker> {
                                             preset: preset,
                                             recipe: base,
                                             large: true,
-                                            compact: false,
                                             pending: pendingId == id,
+                                            workbench: widget.workbench,
                                             onTap: enabled
                                                 ? () => choose(preset)
                                                 : null,

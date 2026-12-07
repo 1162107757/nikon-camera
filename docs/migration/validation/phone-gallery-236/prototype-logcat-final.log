@@ -1,0 +1,37 @@
+--------- beginning of main
+11-17 05:19:04.591  1780  1780 I flutter : [IMPORTANT:flutter/shell/common/shell.cc(528)] [Action Required]: Impeller opt-out deprecated.
+11-17 05:19:04.591  1780  1780 I flutter :     The application opted out of Impeller by either using the
+11-17 05:19:04.591  1780  1780 I flutter :     `--no-enable-impeller` flag or the
+11-17 05:19:04.591  1780  1780 I flutter :     `io.flutter.embedding.android.EnableImpeller` `AndroidManifest.xml` entry.
+11-17 05:19:04.591  1780  1780 I flutter :     These options are going to go away in an upcoming Flutter release. Remove
+11-17 05:19:04.591  1780  1780 I flutter :     the explicit opt-out. If you need to opt-out, please report a bug describing
+11-17 05:19:04.591  1780  1780 I flutter :     the issue.
+11-17 05:19:04.591  1780  1780 I flutter : 
+11-17 05:19:04.591  1780  1780 I flutter :     https://github.com/flutter/flutter/issues/new?template=02_bug.yml
+11-17 05:19:04.591  1780  1780 I flutter : 
+11-17 05:19:04.731  1780  1812 I flutter : The Dart VM service is listening on http://127.0.0.1:41567/gYtvHkpV_K0=/
+11-17 05:19:05.401  1780  1780 I flutter : 00:00 +0: real Android MediaStore album buckets combine with media filters
+11-17 05:19:06.082  1780  1780 I flutter : 00:00 +1: prototype album menu changes the native folder and closes outside
+11-17 05:19:11.099  1780  1780 I flutter : 00:05 +2: prototype pills are compact inside a full height touch target
+11-17 05:19:11.289  1780  1780 I flutter : 00:05 +3: album name stays readable and batch action aligns with the right inset
+11-17 05:19:12.362  1780  1780 I flutter : 00:06 +4: empty search recovery clears query and reloads all from all
+11-17 05:19:14.831  1780  1780 I flutter : 00:09 +5: empty search recovery clears query and reloads all from raw
+11-17 05:19:17.296  1780  1780 I flutter : 00:11 +6: A filters appear only in phone album; RAW is a native query with fresh paging
+11-17 05:19:18.815  1780  1780 I flutter : 00:13 +7: late RAW response cannot replace a newly selected image category
+11-17 05:19:19.796  1780  1780 I flutter : 00:14 +8: video opens preview and never imports into the image editor
+11-17 05:19:20.995  1780  1780 I flutter : 00:15 +9: category bar works at width 320.0 with large text and dark mode
+11-17 05:19:22.490  1780  1780 I flutter : 00:17 +10: category bar works at width 390.0 with large text and dark mode
+11-17 05:19:23.941  1780  1780 I flutter : 00:18 +11: category bar works at width 800.0 with large text and dark mode
+11-17 05:19:25.055  1780  1780 I flutter : 00:19 +12: mandatory update is scheduled while anonymous usage is still pending
+11-17 05:19:25.060  1780  1780 I flutter : 00:19 +13: optional reminder waits for probability sync and tolerates usage failure
+11-17 05:19:25.065  1780  1780 I flutter : 00:19 +14: same version can remind again next launch after an earlier dismissal
+11-17 05:19:25.069  1780  1780 I flutter : 00:19 +15: one draw per launch; probability boundaries and mandatory updates
+11-17 05:19:25.071  1780  1780 I flutter : 00:19 +16: anonymous ID is a random UUID and has no account or hardware identifier
+11-17 05:19:25.080  1780  1780 I flutter : 00:19 +17: App selection retains the existing grid and scroll, then back only exits selection
+11-17 05:19:26.596  1780  1780 I flutter : 00:21 +18: Phone selection retains the existing grid and scroll, then back only exits selection
+11-17 05:19:28.469  1780  1780 I flutter : 00:23 +19: Selection uses the protected delete confirmation and an account switch invalidates selected actions
+11-17 05:19:30.314  1780  1780 I flutter : 00:24 +20: Photo stars survive reload, combine with search, and keep stable editor links
+11-17 05:19:36.424  1780  1780 I flutter : 00:31 +21: Four home tabs preserve an active camera page and do not cancel its connection
+11-17 05:19:39.768  1780  1780 I flutter : 00:34 +22: A category bar on native Android phone, dark large text and tablet
+11-17 05:19:49.810  1780  1780 I flutter : 00:44 +23: (tearDownAll)
+11-17 05:19:49.817  1780  1780 I flutter : 00:44 +24: All tests passed!

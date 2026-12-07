@@ -1,0 +1,238 @@
+{
+  "date": "2026-11-27",
+  "status": "approved-B-implemented",
+  "recommended": "B",
+  "scope": "phone and app album inline multi-selection: direct batch-preset entry and preview/export bottom sheet",
+  "mode": "built-in image_gen",
+  "productCodeChanged": true,
+  "buildStarted": true,
+  "published": false,
+  "referenceImages": [
+    {
+      "file": ".impeccable/review/album-export-A/portrait-app-selection.png",
+      "sha256": "b9fd2351d1c18196d7d04cafe0cdff1db6908ef629665198c367b91b2a55dbd0",
+      "role": "incumbent visual reference; prior native capture, not a new runtime capture"
+    },
+    {
+      "file": ".impeccable/review/album-export-A/portrait-phone-selection.png",
+      "sha256": "4d5bed41917df65b3950415c98c7d823911523829ba261e920ca65bd0c4ef696",
+      "role": "incumbent visual reference; prior native capture, not a new runtime capture"
+    }
+  ],
+  "artifacts": [
+    {
+      "variant": "A",
+      "file": "variant-a.png",
+      "sourceFile": "C:/Users/11621/.codex/generated_images/01a1d049-3904-7680-aca1-130a3db744c0/exec-f5b53d4f-b26b-41d4-8c16-c8f9771d5feb.png",
+      "sha256": "ccfa72903f5fec5871c645c16b864fbb0f08a98acc75420921112881cdad908e",
+      "bytes": 1614699,
+      "width": 1448,
+      "height": 1086,
+      "byteExactCopy": true
+    },
+    {
+      "variant": "B",
+      "file": "variant-b.png",
+      "sourceFile": "C:/Users/11621/.codex/generated_images/01a1d049-3904-7680-aca1-130a3db744c0/exec-ca83acfb-0137-4011-955d-6234dde33036.png",
+      "sha256": "5229599c3203d9693dbaa1a55b50b6f71f6c48cf9b83f714994534cfaf2fe1d0",
+      "bytes": 1597818,
+      "width": 1511,
+      "height": 1041,
+      "byteExactCopy": true
+    },
+    {
+      "variant": "flow",
+      "file": "preset-flow.png",
+      "sourceFile": "C:/Users/11621/.codex/generated_images/01a1d049-3904-7680-aca1-130a3db744c0/exec-ada5ace4-4fca-4dd5-a56e-930f14677f5b.png",
+      "sha256": "79214876cde1fb41fa81a8bf20225e1a8491658f0363cf0a6fe9224ce42d22c6",
+      "bytes": 1899853,
+      "width": 1536,
+      "height": 1024,
+      "byteExactCopy": true
+    }
+  ],
+  "flowCorrection": "Replaced left selected-photo strip middle thumbnail to match lake/city/coast across stages; original generation is preserved in the built-in output directory.",
+  "supersededFlowOriginal": "C:/Users/11621/.codex/generated_images/01a1d049-3904-7680-aca1-130a3db744c0/exec-f37bea20-c9f0-43ba-9d51-cd07baf12044.png",
+  "important": "Images are proposed UI concepts. Processing/permission/network/error/RAW performance is not validated by these mockups.",
+  "approvedVariant": "B",
+  "approval": "用户：用B吧，手机相册和应用相册都按这个方案实现，开始处理。",
+  "implementation": {
+    "workspace": "D:/dev/ai-project/nikon-camera",
+    "head": "cc013e7c8ab72dd00ae291ccd1d49b7f4b28897e",
+    "versionUnchanged": "0.31.16-dev+261",
+    "sources": [
+      {
+        "file": "cross-platform/app/lib/album_selection_actions.dart",
+        "sha256": "a23e48405bb125fd60c16e1b3314394a6d2ada47ae074b59462e448feed00d05"
+      },
+      {
+        "file": "cross-platform/app/lib/album_batch_presets.dart",
+        "sha256": "c16539488ba616196fa4011a2528c2215bddd533e51f5fb16b9878186795c1b8"
+      },
+      {
+        "file": "cross-platform/app/lib/album_preset_preview.dart",
+        "sha256": "0d361a5b38fa76186fb8b4f22cd478cb25ffec9cebf344faffc9d86507df7351"
+      },
+      {
+        "file": "cross-platform/app/lib/album_export_action.dart",
+        "sha256": "f1eae469588535497ba0c840241131be60b8c3a08a2a626d060aec53d49d1f7f"
+      },
+      {
+        "file": "cross-platform/app/lib/legacy_photos.dart",
+        "sha256": "d76ff76cc817f7d76bdf908cc1229cbb48e5bddfa0781bdcd4804dc5b6766b90"
+      },
+      {
+        "file": "cross-platform/app/lib/batch_export.dart",
+        "sha256": "fbcdd606dad61b2f99e8134f6b84c5b2c1cf11743d324b195ff5af3eb65c2a1a"
+      },
+      {
+        "file": "cross-platform/app/lib/photo_grid.dart",
+        "sha256": "b5a85d2c75ccbc530a84e4c1249bee58c0271ca1ec4b0de1f3315c82ea8cd459"
+      },
+      {
+        "file": "cross-platform/app/test/album_batch_presets_b_test.dart",
+        "sha256": "2a98d58754146f56ce879b22803b6c0e9de8630ab4fc92c3b84ef4f7d3a08ed2"
+      },
+      {
+        "file": "cross-platform/app/test/album_preset_preview_test.dart",
+        "sha256": "72005dc50887443bd3d8da8e2b2a10eb8b9038c5336ed18d7043ea203ae3f289"
+      },
+      {
+        "file": "cross-platform/app/test/batch_preset_export_test.dart",
+        "sha256": "17095660690dd941bc954c6355af66acba5711966662571cfa528bc21546fbf0"
+      },
+      {
+        "file": "cross-platform/app/test/album_inline_selection_test.dart",
+        "sha256": "35c9e1918b80b6ff02b266dd80a4efdd5eb860885cbf5e2fbea2a79268cedb9f"
+      },
+      {
+        "file": "cross-platform/app/integration_test/album_batch_presets_b_device_test.dart",
+        "sha256": "e0a98e1cee1aeb5a13ec37c2a71bf720586a5c6913dd2241251552802ccdf858"
+      },
+      {
+        "file": "cross-platform/app/integration_test/album_batch_presets_b_flows_test.dart",
+        "sha256": "ff4f455269e338adaf45f046996e295871ebab81f3a10c46ceb87a3eaaf97b58"
+      }
+    ],
+    "analyze": {
+      "items": 13,
+      "issues": 0,
+      "log": ".tooling/album-batch-presets-B/analyze-latest.log"
+    },
+    "hostPassing": [
+      {
+        "log": ".tooling/album-batch-presets-B/album_preset_preview-isolated.log",
+        "passed": 6
+      },
+      {
+        "log": ".tooling/album-batch-presets-B/batch_preset_export-isolated.log",
+        "passed": 3
+      },
+      {
+        "log": ".tooling/album-batch-presets-B/album_inline_selection-isolated.log",
+        "passed": 3
+      },
+      {
+        "log": ".tooling/album-batch-presets-B/batch-regressions-final.log",
+        "passed": 22
+      }
+    ],
+    "hostPassingCount": 34,
+    "nativeLayouts": {
+      "cases": 8,
+      "screenshots": 16,
+      "manifest": ".impeccable/review/album-batch-presets-B/captures.json",
+      "log": ".tooling/album-batch-presets-B/native-captures-logcat.log",
+      "note": "Screenshot scenario passed in combined run; subsequent app flow had a premature completion-button assertion, corrected and independently rerun."
+    },
+    "nativeFlows": {
+      "passed": 3,
+      "runtime": "Android 16 emulator / Impeller OpenGLES",
+      "log": ".tooling/album-batch-presets-B/native-ui.log",
+      "result": ".tooling/album-batch-presets-B/native-ui-result.json",
+      "exportsAndGallery": "controlled test doubles; UI logic and image rendering execute on Android"
+    },
+    "limits": [
+      "Windows host UI workers intermittently exited with native access violation; incomplete runs are retained and excluded from passing counts.",
+      "Android screenshots use real import, drafts and native rendering with fixture catalog metadata and phone-import mappings.",
+      "iOS shared Flutter page and iOS widget styling are covered; no native iOS build or physical-device verification in this task.",
+      "No physical gallery permission/save or camera/USB/Wi-Fi acceptance in this task."
+    ],
+    "userPackageBuilt": false,
+    "integrationApkOnly": true,
+    "published": false
+  },
+  "packageDelivery": {
+    "date": "2026-11-28",
+    "version": "0.31.18-dev+263",
+    "sourceCommit": "ebf0dec623fa732d410c7f630ee6bd0e719e1f33",
+    "published": false,
+    "manifest": "dist/Huevia-263-test-packages.json",
+    "android": {
+      "path": "D:\\dev\\ai-project\\nikon-camera\\dist\\Huevia-0.31.18-dev-263-android-arm64.apk",
+      "sha256": "e7eb7cd83906ec5e8bfc5ad6f7166320ce5bfb11496c384a04fc31876217b0d1",
+      "bytes": 54297118,
+      "signatureVerified": true,
+      "alignment16KiBVerified": true,
+      "sharedCapsuleAot": true
+    },
+    "ios": {
+      "path": "D:\\dev\\ai-project\\nikon-camera\\dist\\Huevia-0.31.18-dev-263-ios-unsigned.ipa",
+      "sha256": "6a0e43e8f25341aadcea5459656743900a92540f10bae41af50dec68c9ebb4a1",
+      "bytes": 65669898,
+      "unsigned": true,
+      "sharedCapsuleAot": true,
+      "flutterTestsPassed": 867,
+      "workflowRunId": 46115447944,
+      "workflowUrl": "https://github.com/1162107757/nikon-camera/actions/runs/46115447944"
+    },
+    "comparison": ".impeccable/review/album-b-capsule263/main-entry-comparison.png"
+  },
+  "capsuleCorrection263": {
+    "date": "2026-11-28",
+    "supersedesVisualAcceptanceOfBuild": 262,
+    "userRequirement": "套用预设与圆形导出共同放在同一整块白色半透明胶囊内",
+    "previousMismatch": "Reused generic 28dp-radius gray-white sheet material; did not strictly reproduce the approved white capsule. User rejected build 262 visual fidelity.",
+    "sourceCommit": "ebf0dec623fa732d410c7f630ee6bd0e719e1f33",
+    "status": "main-entry visual correction and both test packages verified; not publicly published",
+    "actualMainCaptureEvidence": ".impeccable/review/album-b-capsule263/main-entry-evidence.json",
+    "comparison": ".impeccable/review/album-b-capsule263/main-entry-comparison.png",
+    "mainEntrySource": "lib/main.dart",
+    "commonCapsuleInvariantPassed": true,
+    "targetedAnalyzeIssues": 0,
+    "windowsOldExportRegression": "worker exited 79 without completing; excluded from passing checks; full Mac CI required",
+    "published": false,
+    "macFlutterTestsPassed": 867,
+    "iosSimulatorPassed": true,
+    "iosPhysicalInstallationVerified": false
+  },
+  "packageDeliveryHistory": [
+    {
+      "date": "2026-11-28",
+      "version": "0.31.17-dev+262",
+      "sourceCommit": "72544645332d259e71350beddce46127d6dae2ec",
+      "published": false,
+      "android": {
+        "path": "D:\\dev\\ai-project\\nikon-camera\\dist\\Huevia-0.31.17-dev-262-android-arm64.apk",
+        "sha256": "8275f6e3b4baef982813ddd7e6576f60495682ba58b442ed900c95e4a9240b8d",
+        "bytes": 54297118,
+        "signatureVerified": true,
+        "alignment16KiBVerified": true,
+        "batchPresetBAot": true
+      },
+      "ios": {
+        "path": "D:\\dev\\ai-project\\nikon-camera\\dist\\Huevia-0.31.17-dev-262-ios-unsigned.ipa",
+        "sha256": "5475a6ef3f647eb1c5aa4e0cb828dc5eba232fa24363bcd5320d7848f9c6f1ff",
+        "bytes": 65666564,
+        "unsigned": true,
+        "batchPresetBAot": true,
+        "flutterTestsPassed": 867,
+        "workflowRunId": 46107029170,
+        "workflowUrl": "https://github.com/1162107757/nikon-camera/actions/runs/46107029170",
+        "deviceInstallationVerified": false
+      },
+      "iosSimulatorPassed": true,
+      "manifest": "dist/Huevia-262-test-packages.json"
+    }
+  ]
+}

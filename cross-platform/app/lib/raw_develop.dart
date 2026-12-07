@@ -10,9 +10,11 @@ import 'package:path/path.dart' as p;
 import 'domain.dart';
 import 'theme.dart';
 import 'raw_reference.dart';
+import 'raw_appearance.dart';
 import 'latest_preview_queue.dart';
 import 'editing_detail_preview.dart';
 import 'editing_viewport.dart';
+import 'photo_swipe_surface.dart';
 import 'widgets.dart';
 
 class RawDevelopPage extends StatefulWidget {
@@ -23,6 +25,8 @@ class RawDevelopPage extends StatefulWidget {
     this.automaticallyEdit = false,
     this.isCurrent,
     this.viewportState,
+    this.onDeveloped,
+    this.onListStep,
     this.embedded = false,
     this.onFinished,
     this.onBackReady,
@@ -34,6 +38,8 @@ class RawDevelopPage extends StatefulWidget {
   final bool automaticallyEdit;
   final bool Function()? isCurrent;
   final EditingViewportState? viewportState;
+  final void Function(Photo, EditingViewportState)? onDeveloped;
+  final void Function(int direction)? onListStep;
   final bool embedded;
   final ValueChanged<bool>? onFinished;
   final ValueChanged<VoidCallback?>? onBackReady;
@@ -60,6 +66,7 @@ class _RawPreviewRequest {
 
 class _RawDevelopPageState extends State<RawDevelopPage> {
   static const defaults = <String, dynamic>{
+    ...rawCameraReferenceSettings,
     'whiteBalance': 'CAMERA',
     'colorMode': 'CAMERA_JPEG',
     'temperature': 5500,
@@ -71,6 +78,7 @@ class _RawDevelopPageState extends State<RawDevelopPage> {
   late Json settings = {
     ...defaults,
     ...?widget.photo.info['lastDevelopment'] as Map<String, dynamic>?,
+    ...rawAppearanceSettings(widget.photo.info['lastDevelopment']),
   };
   late final String owner =
       widget.state.session['user']?['id'] as String? ?? '';
@@ -79,6 +87,7 @@ class _RawDevelopPageState extends State<RawDevelopPage> {
   double progress = 0;
   int revision = 0;
   bool running = false, forwarding = false;
+  bool automaticDevelopmentFailed = false;
   bool closing = false;
   String? borrowedPreview;
   Json? displayedRecipe;
@@ -169,7 +178,8 @@ class _RawDevelopPageState extends State<RawDevelopPage> {
   );
   Timer? debounce;
   StreamSubscription<dynamic>? events;
-  Json snapshot() => object(jsonDecode(jsonEncode(settings)));
+  Json snapshot() =>
+      object(jsonDecode(jsonEncode(rawRequestSettings(settings))));
   bool get sourceCurrent =>
       mounted &&
       !closing &&
@@ -414,6 +424,7 @@ class _RawDevelopPageState extends State<RawDevelopPage> {
         job = 'raw-develop-${DateTime.now().microsecondsSinceEpoch}';
     setState(() {
       forwarding = true;
+      automaticDevelopmentFailed = false;
       activeJob = job;
       progress = 0;
       error = null;
@@ -440,6 +451,9 @@ class _RawDevelopPageState extends State<RawDevelopPage> {
         'rawSourceSha': result['sourceSha'],
         'development': result['settings'],
         'rawColorStatus': result['rawColorStatus'],
+        if (result['editingBase'] != null) 'editingBase': result['editingBase'],
+        if (result['cameraJpegSha'] != null)
+          'cameraJpegSha': result['cameraJpegSha'],
       });
       if (!sourceCurrent) return;
       await widget.state.updatePhoto(widget.photo, {
@@ -449,6 +463,10 @@ class _RawDevelopPageState extends State<RawDevelopPage> {
         final sameSource =
             previewSourceSha.isEmpty || previewSourceSha == result['sourceSha'];
         final handoff = sameSource ? viewportState : EditingViewportState();
+        if (widget.onDeveloped case final show?) {
+          show(working, handoff);
+          return;
+        }
         final router = GoRouter.of(context), replace = widget.automaticallyEdit;
         final location = working.editorLocation;
         if (widget.embedded) finishEmbedded(true);
@@ -459,7 +477,12 @@ class _RawDevelopPageState extends State<RawDevelopPage> {
         }
       }
     } catch (failure) {
-      if (mounted && !closing) setState(() => error = '$failure');
+      if (mounted && !closing) {
+        setState(() {
+          automaticDevelopmentFailed = widget.automaticallyEdit;
+          error = '$failure';
+        });
+      }
     } finally {
       if (temporary != null) await discard(temporary, full: true);
       if (mounted && !closing) {
@@ -772,7 +795,9 @@ class _RawDevelopPageState extends State<RawDevelopPage> {
       detailRouteCurrent = routeCurrent;
       scheduleDetailViewport();
     }
-    if (widget.automaticallyEdit && error == null && !widget.embedded) {
+    if (widget.automaticallyEdit &&
+        !automaticDevelopmentFailed &&
+        !widget.embedded) {
       return Scaffold(
         backgroundColor: const Color(0xff242b27),
         appBar: HueHeader(title: widget.photo.name, back: true),
@@ -785,13 +810,16 @@ class _RawDevelopPageState extends State<RawDevelopPage> {
                 color: const Color(0xffffe335),
               ),
               const SizedBox(height: 16),
-              const Text('正在显影 RAW…', style: TextStyle(color: Colors.white)),
+              Text(
+                isCameraOriginalSettings(settings) ? '正在读取机内效果…' : '正在显影 RAW…',
+                style: const TextStyle(color: Colors.white),
+              ),
             ],
           ),
         ),
       );
     }
-    final image = Stack(
+    final plane = Stack(
       fit: StackFit.expand,
       children: [
         ColoredBox(color: Theme.of(context).colorScheme.surfaceContainer),
@@ -808,88 +836,118 @@ class _RawDevelopPageState extends State<RawDevelopPage> {
           ),
       ],
     );
+    final image = widget.onListStep == null
+        ? plane
+        : PhotoSwipeSurface(
+            key: const ValueKey('raw-list-photo-surface'),
+            canSwipe: () =>
+                sourceCurrent &&
+                !forwarding &&
+                !selectingReference &&
+                previewTransform.value.getMaxScaleOnAxis() <= 1.001,
+            onPrevious: () => widget.onListStep!(-1),
+            onNext: () => widget.onListStep!(1),
+            child: plane,
+          );
     final controls = ListView(
       padding: const EdgeInsets.all(20),
       children: [
         Text(widget.photo.name, style: Theme.of(context).textTheme.titleMedium),
         const SizedBox(height: 8),
-        const Text('保留 RAW 原文件，完成显影后继续编辑。'),
+        const Text('保留 RAW 数据，选择默认显示方式。'),
         const SizedBox(height: 20),
-        selection('colorMode', '色彩', [
-          ('CAMERA_JPEG', '匹配相机 JPEG'),
-          ('NEUTRAL', '中性 sRGB'),
+        selection('appearance', '默认显示', [
+          (rawCameraReferenceAppearance, 'RAW · 机内基准'),
+          (rawRenderAppearance, 'RAW 重新显影'),
         ]),
-        ListTile(
-          contentPadding: EdgeInsets.zero,
-          title: const Text('JPEG 色彩参考'),
-          subtitle: Text(
-            reference?.name ?? '优先使用 RAW 内嵌 JPEG，可手动选择同次拍摄的 JPEG。',
-          ),
-          trailing: selectingReference
-              ? const SizedBox(
-                  width: 20,
-                  height: 20,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : null,
-        ),
-        Wrap(
-          spacing: 8,
-          children: [
-            TextButton(
-              onPressed: forwarding || selectingReference
-                  ? null
-                  : chooseReference,
-              child: Text(reference == null ? '选择 JPEG 参考' : '更换 JPEG 参考'),
+        if (isCameraOriginalSettings(settings))
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 12),
+            child: Text(
+              '只需导入 NEF。默认显示使用文件内嵌的机内预览；曝光、高光、阴影和白平衡读取 16 位 RAW 工作数据，预览和导出使用同一处理流程。',
             ),
-            if (reference != null)
+          ),
+        if (!isCameraOriginalSettings(settings)) ...[
+          selection('colorMode', '色彩', [
+            ('CAMERA_JPEG', '相机色彩近似'),
+            ('NEUTRAL', '中性 sRGB'),
+          ]),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('JPEG 色彩参考'),
+            subtitle: Text(
+              reference?.name ?? '优先使用 RAW 内嵌 JPEG，可手动选择同次拍摄的 JPEG。',
+            ),
+            trailing: selectingReference
+                ? const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : null,
+          ),
+          Wrap(
+            spacing: 8,
+            children: [
               TextButton(
                 onPressed: forwarding || selectingReference
                     ? null
-                    : clearReference,
-                child: const Text('恢复内嵌参考'),
+                    : chooseReference,
+                child: Text(reference == null ? '选择 JPEG 参考' : '更换 JPEG 参考'),
               ),
-          ],
-        ),
-        const SizedBox(height: 12),
-        selection('whiteBalance', '白平衡', [
-          ('CAMERA', '相机白平衡'),
-          ('AUTO', '自动白平衡'),
-          ('CUSTOM', '自定义'),
-        ]),
-        slider(
-          'temperature',
-          '色温',
-          2000,
-          12000,
-          display: '${settings['temperature']} K',
-        ),
-        slider('tint', '色调', -100, 100),
-        slider(
-          'exposure',
-          '显影曝光',
-          -50,
-          50,
-          display:
-              '${((settings['exposure'] as num) / 10).toStringAsFixed(1)} EV',
-        ),
-        selection('highlights', '高光处理', [
-          for (var i = 0; i < 10; i++)
-            (
-              i,
-              i == 0
-                  ? '裁切'
-                  : i == 1
-                  ? '保留'
-                  : i == 2
-                  ? '混合（默认）'
-                  : '重建 $i',
-            ),
-        ]),
-        selection('quality', '解马赛克', [(3, '高质量 AHD'), (0, '快速线性')]),
+              if (reference != null)
+                TextButton(
+                  onPressed: forwarding || selectingReference
+                      ? null
+                      : clearReference,
+                  child: const Text('恢复内嵌参考'),
+                ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          selection('whiteBalance', '白平衡', [
+            ('CAMERA', '相机白平衡'),
+            ('AUTO', '自动白平衡'),
+            ('CUSTOM', '自定义'),
+          ]),
+          slider(
+            'temperature',
+            '色温',
+            2000,
+            12000,
+            display: '${settings['temperature']} K',
+          ),
+          slider('tint', '色调', -100, 100),
+          slider(
+            'exposure',
+            '显影曝光',
+            -50,
+            50,
+            display:
+                '${((settings['exposure'] as num) / 10).toStringAsFixed(1)} EV',
+          ),
+          selection('highlights', '高光处理', [
+            for (var i = 0; i < 10; i++)
+              (
+                i,
+                i == 0
+                    ? '裁切'
+                    : i == 1
+                    ? '保留'
+                    : i == 2
+                    ? '混合（默认）'
+                    : '重建 $i',
+              ),
+          ]),
+          selection('quality', '解马赛克', [(3, '高质量 AHD'), (0, '快速线性')]),
+        ],
         if (colorStatus.isNotEmpty)
           Text(
-            colorStatus == 'EXTERNAL_MATCHED'
+            colorStatus == rawCameraReferenceAppearance
+                ? 'RAW · 机内基准，保留 RAW 调节空间。'
+                : colorStatus == cameraOriginalAppearance
+                ? '机内效果 · 完整 JPEG 编辑底图，原始 RAW 已保留。'
+                : colorStatus == 'EXTERNAL_MATCHED'
                 ? '已使用所选 JPEG 的色彩近似，RAW 原始细节保持。'
                 : colorStatus.startsWith('EXTERNAL_')
                 ? '所选 JPEG 未通过画面对齐或高光校验，使用中性色彩。请确认来自同次拍摄，或更换参考照片。'
@@ -922,7 +980,7 @@ class _RawDevelopPageState extends State<RawDevelopPage> {
                       revision++;
                       unawaited(render());
                     },
-              child: const Text('重置显影'),
+              child: const Text('重置底图设置'),
             ),
             if (error != null)
               TextButton(
@@ -943,15 +1001,19 @@ class _RawDevelopPageState extends State<RawDevelopPage> {
               child: Row(
                 children: [
                   IconButton(
-                    tooltip: '取消显影',
+                    tooltip: '返回照片',
                     onPressed: () => finishEmbedded(false),
                     icon: const Icon(Icons.arrow_back),
                   ),
-                  const Expanded(child: Text('RAW 显影')),
+                  const Expanded(child: Text('RAW 图像')),
                   if (!forwarding)
                     TextButton(
                       onPressed: selectingReference ? null : openEditor,
-                      child: const Text('完成显影，继续编辑'),
+                      child: Text(
+                        isCameraOriginalSettings(settings)
+                            ? '保留 RAW，继续编辑'
+                            : '完成显影，继续编辑',
+                      ),
                     ),
                 ],
               ),
@@ -980,7 +1042,7 @@ class _RawDevelopPageState extends State<RawDevelopPage> {
       );
     }
     return Scaffold(
-      appBar: AppBar(title: const Text('RAW 显影')),
+      appBar: AppBar(title: const Text('RAW 图像')),
       body: SafeArea(
         top: false,
         child: LayoutBuilder(
@@ -1020,7 +1082,11 @@ class _RawDevelopPageState extends State<RawDevelopPage> {
                 )
               : FilledButton(
                   onPressed: selectingReference ? null : openEditor,
-                  child: const Text('完成显影，继续编辑'),
+                  child: Text(
+                    isCameraOriginalSettings(settings)
+                        ? '保留 RAW，继续编辑'
+                        : '完成显影，继续编辑',
+                  ),
                 ),
         ),
       ),

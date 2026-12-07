@@ -1,7 +1,10 @@
 package cc.huevia.shared;
 
 import cc.huevia.account.*;
+import cc.huevia.album.PhotoEditStore;
 import cc.huevia.library.SharedJson;
+import cc.huevia.ncp.NcpCompatibilityFixtures;
+import cc.huevia.ncp.Np2Fixtures;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
@@ -13,6 +16,7 @@ import java.util.concurrent.atomic.*;
 final class PublicInternetBoundaryTest {
     private static final String OWNER="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
     private static final String INSTALL="bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+    private static final String ASSET="cccccccc-cccc-4ccc-8ccc-cccccccccccc";
     private static int checks;
     private static void yes(boolean value){checks++;if(!value)throw new AssertionError("Public network boundary "+checks);}
     private static final class Store implements AccountRepository.Store {
@@ -38,7 +42,8 @@ final class PublicInternetBoundaryTest {
     private static AccountRepository.Response response(int status,Map<String,Object> value){return new AccountRepository.Response(status,SharedJson.encode(value).getBytes(StandardCharsets.UTF_8));}
     static int run(Path temporary)throws Exception {
         checks=0;Store store=new Store();Server server=new Server();
-        SharedRuntime runtime=new SharedRuntime(Files.createDirectory(temporary.resolve("public-network")).toString(),store,server,INSTALL);
+        Path directory=Files.createDirectory(temporary.resolve("public-network"));
+        SharedRuntime runtime=new SharedRuntime(directory.toString(),store,server,INSTALL);
         ExecutorService publicIo=Executors.newSingleThreadExecutor(),cameraQueue=Executors.newSingleThreadExecutor();
         try {
             Future<String> login=publicIo.submit(()->runtime.requestPublic("account.qq",SharedJson.encode(SharedRuntime.map("owner","","accessToken","synthetic-qq-provider-token")),()->false));
@@ -67,8 +72,47 @@ final class PublicInternetBoundaryTest {
             yes(SharedRuntime.accountNetworkOperation("account.qq")&&SharedRuntime.accountNetworkOperation("account.logout"));
             yes(SharedRuntime.publicNetworkOperation("online.page")&&SharedRuntime.publicNetworkOperation("online.preview")&&SharedRuntime.publicNetworkOperation("community.get"));
             yes(!SharedRuntime.publicNetworkOperation("online.download")&&!SharedRuntime.publicNetworkOperation("community.write")&&!SharedRuntime.accountNetworkOperation("camera.connect"));
+            onlinePresetOwnership(runtime,directory);
             System.out.println("PASS "+checks+" public network dispatch checks; runtime monitor stays free, logout generation and owner guards stay authoritative");
             return checks;
         } finally {server.release.countDown();publicIo.shutdownNow();cameraQueue.shutdownNow();}
+    }
+
+    private static void onlinePresetOwnership(SharedRuntime runtime,Path directory)throws Exception {
+        byte[] bytes=NcpCompatibilityFixtures.ncp();
+        String hash=PhotoEditStore.hash(bytes);
+        Path cache=Files.createDirectories(directory.resolve("online-presets/recipes"));
+        Files.write(cache.resolve(hash+".ncp"),bytes);
+        Map<String,Object> preset=SharedRuntime.map("id",ASSET,"name","账户预设",
+                "fileUrl","https://example.invalid/preset.ncp","byteLength",bytes.length,"sha256",hash,"fileFormat","NCP");
+        String signedDownload=SharedJson.encode(SharedRuntime.map("owner",OWNER,"preset",preset));
+        String guestDownload=SharedJson.encode(SharedRuntime.map("owner","","preset",preset));
+        AtomicInteger progress=new AtomicInteger();
+        try {
+            runtime.request("online.download",signedDownload,()->{
+                if(progress.incrementAndGet()==2){
+                    try{
+                        runtime.requestPublic("account.logout","{}",()->false);
+                        runtime.requestPublic("account.qq",SharedJson.encode(SharedRuntime.map("owner","","accessToken","synthetic-qq-provider-token")),()->false);
+                    }catch(IOException failure){throw new UncheckedIOException(failure);}
+                }
+                return false;
+            },value->{});
+            throw new AssertionError("Online download survived a replaced account session");
+        }catch(AccountException failure){yes("SESSION_CHANGED".equals(failure.code));}
+        yes(((List<?>)SharedJson.object(runtime.request("library.list","{}")).get("items")).isEmpty());
+        Map<String,Object> saved=SharedJson.object(runtime.request("online.download",signedDownload));
+        yes(Boolean.TRUE.equals(saved.get("added")));
+        yes(ASSET.equals(((Map<?,?>)saved.get("record")).get("discussionId")));
+        yes(Boolean.FALSE.equals(SharedJson.object(runtime.request("online.download",signedDownload)).get("added")));
+        runtime.requestPublic("account.logout","{}",()->false);
+        try{runtime.request("online.download",guestDownload);throw new AssertionError("Guest download was accepted");}
+        catch(AccountException failure){yes("AUTH_REQUIRED".equals(failure.code));}
+        yes(((List<?>)SharedJson.object(runtime.request("library.list","{}")).get("items")).isEmpty());
+        Path local=directory.resolve("guest-local.np2");
+        Files.write(local,Np2Fixtures.std());
+        Map<String,Object> imported=SharedJson.object(runtime.request("library.import",SharedJson.encode(SharedRuntime.map("owner","","path",local.toString(),"name","guest-local.np2"))));
+        yes(Boolean.TRUE.equals(imported.get("added")));
+        yes(((List<?>)SharedJson.object(runtime.request("library.list","{}")).get("items")).size()==1);
     }
 }

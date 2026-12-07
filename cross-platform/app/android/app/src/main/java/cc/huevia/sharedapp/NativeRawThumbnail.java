@@ -19,7 +19,7 @@ final class NativeRawThumbnail {
         public boolean cancelled(){return Thread.currentThread().isInterrupted()||cancel.getAsBoolean();}
         public void onProgress(double value){}
     }
-    private static native byte[] embeddedJpeg(String path,Callbacks callbacks)throws IOException;
+    static native byte[] embeddedJpeg(String path,Callbacks callbacks)throws IOException;
     private static native Bitmap preview(String path,int mode,int kelvin,int tint,int exposure,int highlights,int quality,Callbacks callbacks)throws IOException;
     static Map<String,Object> request(SharedRuntime runtime,File source,BooleanSupplier cancel)throws IOException {
         Callbacks callbacks=new Callbacks(cancel);check(callbacks);

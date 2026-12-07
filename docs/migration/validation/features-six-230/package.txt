@@ -1,0 +1,4 @@
+Android ARM64 release
+D:\dev\ai-project\nikon-camera\dist\migration230\huevia-0.31.0-dev-230-android-arm64.apk
+bytes=53526314
+sha256=d9f71ece2806c684906905fe73664f9360bc1eb0a8cd87cd57940407eced0145

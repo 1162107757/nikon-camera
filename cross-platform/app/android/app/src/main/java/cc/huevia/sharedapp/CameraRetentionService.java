@@ -28,9 +28,9 @@ public final class CameraRetentionService extends Service {
         if(!NativeConnectionProtection.wanted(this)){stopSelf();return START_NOT_STICKY;}
         PendingIntent open=PendingIntent.getActivity(this,501,new Intent(this,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
         PendingIntent stop=PendingIntent.getService(this,502,new Intent(this,CameraRetentionService.class).setAction(STOP),PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
-        Notification notification=new Notification.Builder(this,"camera-transfer").setSmallIcon(android.R.drawable.stat_sys_download).setContentTitle("相机照片接收")
-                .setContentText("保留连接与任务进度；可随时停止").setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true)
-                .addAction(new Notification.Action.Builder(null,"停止接收",stop).build()).build();
+        Notification notification=new Notification.Builder(this,"camera-transfer").setSmallIcon(android.R.drawable.stat_sys_download).setContentTitle("相机连接保护")
+                .setContentText("保留相机连接与接收进度").setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true)
+                .addAction(new Notification.Action.Builder(null,"停止保护",stop).build()).build();
         try{
             if(Build.VERSION.SDK_INT>=29)startForeground(21501,notification,ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE);else startForeground(21501,notification);
             running=true;requested=false;hold();handler.removeCallbacks(renew);handler.postDelayed(renew,5*60*1000);NativeConnectionProtection.serviceChanged();

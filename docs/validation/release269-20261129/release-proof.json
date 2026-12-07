@@ -1,0 +1,167 @@
+{
+  "schema": 1,
+  "version": "0.31.24+269",
+  "source": {
+    "branch": "codex/release269-20261129",
+    "commit": "18a251b84e3abd403ba40075bc58ef10efbc15b4",
+    "parent": "3774219a4cc8335cb524d6c9a5a349375fea6664",
+    "worktreeHead": "cc013e7c8ab72dd00ae291ccd1d49b7f4b28897e",
+    "tree": "a46623e5123a8d1cdc5e25b23bf519fb817b6d01",
+    "version": "0.31.24+269",
+    "scope": "user-authorized Android and iOS release; only version changed after validated R1"
+  },
+  "ciRunId": 46273850830,
+  "ciUrl": "https://github.com/1162107757/nikon-camera/actions/runs/46273850830",
+  "ciConclusion": "success",
+  "flutterTestsPassed": 882,
+  "appleNativeImageScenariosPassed": 1,
+  "versionOnlyChangeAfterR1": true,
+  "physicalZ6IIHotspotVerified": false,
+  "packages": {
+    "android": {
+      "path": "D:\\dev\\ai-project\\nikon-camera\\dist\\Huevia-0.31.24-269-android-arm64.apk",
+      "bytes": 54428218,
+      "sha256": "5bd17374723c3d84a16434d3493f60c6dee28a6c583b2005de5ee3f74f428e93",
+      "entrypoint": "lib/main.dart",
+      "containsHotspotUi": true,
+      "containsNativeDiscoveryChannel": true,
+      "containsIntegrationFixture": false,
+      "published": true
+    },
+    "ios": {
+      "path": "D:\\dev\\ai-project\\nikon-camera\\dist\\Huevia-0.31.24-269-ios-unsigned.ipa",
+      "bytes": 65759393,
+      "sha256": "8a87271ebf19e4c6e3ddfe79eb8e8011b9cb0d96db39a3177e670882474c4110",
+      "bundleId": "cc.huevia.next",
+      "version": "0.31.24",
+      "build": "269",
+      "bonjour": [
+        "_ptp._tcp"
+      ],
+      "entrypoint": "lib/main.dart release",
+      "deviceArm64": true,
+      "containsHotspotUi": true,
+      "containsNativeDiscovery": true,
+      "containsIntegrationFixture": false,
+      "published": true,
+      "selfSigningRequired": true
+    }
+  },
+  "publicVerification": {
+    "versionName": "0.31.24",
+    "versionCode": 269,
+    "manifestProbes": [
+      {
+        "platform": "android",
+        "origin": "official",
+        "channel": "stable",
+        "installed": 268,
+        "versionCode": 269,
+        "updateAvailable": true,
+        "releaseId": "02850652-ec0f-41f3-b662-5f9d91a97321",
+        "sha256": "5bd17374723c3d84a16434d3493f60c6dee28a6c583b2005de5ee3f74f428e93"
+      },
+      {
+        "platform": "android",
+        "origin": "official",
+        "channel": "beta",
+        "installed": 268,
+        "versionCode": 269,
+        "updateAvailable": true,
+        "releaseId": "02850652-ec0f-41f3-b662-5f9d91a97321",
+        "sha256": "5bd17374723c3d84a16434d3493f60c6dee28a6c583b2005de5ee3f74f428e93"
+      },
+      {
+        "platform": "android",
+        "origin": "bridge",
+        "channel": "beta",
+        "installed": 268,
+        "versionCode": 269,
+        "updateAvailable": true,
+        "releaseId": "02850652-ec0f-41f3-b662-5f9d91a97321",
+        "sha256": "5bd17374723c3d84a16434d3493f60c6dee28a6c583b2005de5ee3f74f428e93"
+      },
+      {
+        "platform": "android",
+        "origin": "official",
+        "channel": "stable",
+        "installed": 269,
+        "versionCode": 269,
+        "updateAvailable": false,
+        "releaseId": "02850652-ec0f-41f3-b662-5f9d91a97321",
+        "sha256": "5bd17374723c3d84a16434d3493f60c6dee28a6c583b2005de5ee3f74f428e93"
+      },
+      {
+        "platform": "ios",
+        "origin": "official",
+        "channel": "stable",
+        "installed": 268,
+        "versionCode": 269,
+        "updateAvailable": true,
+        "releaseId": "9f4b6a5d-3058-4042-bfd0-984fe8b48ae9",
+        "sha256": "8a87271ebf19e4c6e3ddfe79eb8e8011b9cb0d96db39a3177e670882474c4110"
+      },
+      {
+        "platform": "ios",
+        "origin": "official",
+        "channel": "beta",
+        "installed": 268,
+        "versionCode": 269,
+        "updateAvailable": true,
+        "releaseId": "9f4b6a5d-3058-4042-bfd0-984fe8b48ae9",
+        "sha256": "8a87271ebf19e4c6e3ddfe79eb8e8011b9cb0d96db39a3177e670882474c4110"
+      },
+      {
+        "platform": "ios",
+        "origin": "bridge",
+        "channel": "beta",
+        "installed": 268,
+        "versionCode": 269,
+        "updateAvailable": true,
+        "releaseId": "9f4b6a5d-3058-4042-bfd0-984fe8b48ae9",
+        "sha256": "8a87271ebf19e4c6e3ddfe79eb8e8011b9cb0d96db39a3177e670882474c4110"
+      },
+      {
+        "platform": "ios",
+        "origin": "official",
+        "channel": "stable",
+        "installed": 269,
+        "versionCode": 269,
+        "updateAvailable": false,
+        "releaseId": "9f4b6a5d-3058-4042-bfd0-984fe8b48ae9",
+        "sha256": "8a87271ebf19e4c6e3ddfe79eb8e8011b9cb0d96db39a3177e670882474c4110"
+      }
+    ],
+    "downloads": [
+      {
+        "platform": "android",
+        "downloadUrl": "https://huevia.cc/preset-library/next/releases/02850652-ec0f-41f3-b662-5f9d91a97321/file",
+        "fullPublicBytesVerified": true,
+        "sha256": "5bd17374723c3d84a16434d3493f60c6dee28a6c583b2005de5ee3f74f428e93",
+        "method": "sequential urllib full-response SHA-256",
+        "elapsedSeconds": 100.16
+      },
+      {
+        "platform": "ios",
+        "downloadUrl": "https://huevia.cc/preset-library/ios/releases/9f4b6a5d-3058-4042-bfd0-984fe8b48ae9/file",
+        "fullPublicBytesVerified": true,
+        "sha256": "8a87271ebf19e4c6e3ddfe79eb8e8011b9cb0d96db39a3177e670882474c4110",
+        "method": "sequential urllib full-response SHA-256",
+        "elapsedSeconds": 34.55
+      }
+    ],
+    "pages": [
+      {
+        "url": "https://huevia.cc/",
+        "singleAndroidEntry": true,
+        "iosEntry": true
+      },
+      {
+        "url": "https://huevia.cc/preset-library/download/",
+        "singleAndroidEntry": true,
+        "iosEntry": true
+      }
+    ],
+    "published": true
+  }
+}

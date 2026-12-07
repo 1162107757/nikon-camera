@@ -1,0 +1,56 @@
+{
+  "version": 238,
+  "apk": {
+    "packageName": "cc.huevia.next",
+    "versionCode": 238,
+    "versionName": "0.31.0-dev",
+    "abis": [
+      "arm64-v8a"
+    ],
+    "byteLength": 53739302,
+    "sha256": "50be5644eb81177967b6ec2055fc9c49595c1699869c1c2d0e6c9d4eddc36b8e",
+    "signerSha256": "76398947a8b493df81ebf2e90ad7b62e3eefee5fcf6cf865feaaa9bef8127b75",
+    "signatureVerified": true,
+    "requestsReadMediaVideo": false
+  },
+  "validation": {
+    "platform": "Android 12 API31 x86_64 emulator",
+    "nativeWidgetScenariosPassed": 11,
+    "flutterTestsPassedBeforeTearDown": 17,
+    "unitScenariosInFlutterCount": 6,
+    "analyze": "6 files, no issues",
+    "rawJniAfterR8": "verified",
+    "actualNativeCollageExport": true,
+    "mediaStoreOutput": "JPEG 3000x4000",
+    "originalBytesUnchanged": true,
+    "strictMockShaAndRetryContract": "passed",
+    "wholeViewPanPinchZoomOutFit": "passed",
+    "panelDragCollapseExpand": "passed",
+    "explicitPhotoCrop": "passed",
+    "textMoveClearFinishAndResumePan": "passed",
+    "responsive": [
+      "390x844",
+      "360x800 text1.3",
+      "320x640",
+      "900x1200"
+    ],
+    "captureCount": 9,
+    "physicalPhoneOrCameraTested": false,
+    "appleRuntimeTested": false
+  },
+  "changes": {
+    "save": "standard ExportSettings freeze supplies expectedSourceSha; native source guard retained",
+    "view": "separate whole-image transform from per-photo crop and text movement",
+    "panel": "three draggable stops and explicit toggle; tool-specific lists",
+    "preserved": "237 gallery video removal and repeated slot deletion source untouched this round"
+  },
+  "review": {
+    "reviewer": "impeccable_finish_reviewer_238",
+    "F1": "resolved",
+    "disposition": "ship",
+    "scope": "F1 text-mode exit and direct regressions"
+  },
+  "appOnlineReleasePublished": false,
+  "backendChangedThisVersion": false,
+  "gradlePropertiesRestored": true
+}

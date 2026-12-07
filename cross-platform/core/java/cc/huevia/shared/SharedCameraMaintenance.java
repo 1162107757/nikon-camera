@@ -19,16 +19,16 @@ final class SharedCameraMaintenance {
     private boolean current(long token){synchronized(lock){return allowed&&active&&generation==token;}}
     void reconcile(){reconcile(-1);}
     private void reconcile(long expectedGeneration){
-        Thread start=null;boolean stop=false;String cancelJob="";
+        Thread start=null;boolean stop=false;
         synchronized(lock){
             if(expectedGeneration>=0&&generation!=expectedGeneration)return;
             boolean connected=camera.maintenanceConnection();
             boolean wanted=allowed&&(connected||camera.maintenancePreparing());
             if(wanted&&!active){active=true;long token=++generation;start=new Thread(()->loop(token),"camera-readonly-heartbeat");start.setDaemon(true);}
-            else if(!wanted&&active){active=false;generation++;lock.notifyAll();stop=true;cancelJob=camera.maintenanceJob();}
+            else if(!wanted&&active){active=false;generation++;lock.notifyAll();stop=true;}
         }
-        // Never hold the clock lock across protocol close or a native observer.
-        if(stop){camera.cancelMaintenance(cancelJob);ConnectionTrace.mark("CAMERA_HEARTBEAT_STOPPED");}
+        // Let an issued, time-bounded read finish. Aborting it would close the camera session.
+        if(stop)ConnectionTrace.mark("CAMERA_HEARTBEAT_STOPPED");
         if(start!=null){ConnectionTrace.mark("CAMERA_HEARTBEAT_STARTED");start.start();}
         camera.notifyMaintenanceObserver();
     }

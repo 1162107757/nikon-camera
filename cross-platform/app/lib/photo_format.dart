@@ -6,6 +6,7 @@ const _photoExtensions = {
   'png',
   'heic',
   'heif',
+  'hif',
   'webp',
   'tif',
   'tiff',
@@ -46,10 +47,13 @@ String photoEditorFormatLabel({
   required String filePath,
   required String name,
   String? rawSourcePath,
+  bool cameraOriginal = false,
+  bool rawReference = false,
 }) {
   final current = photoFormatLabel(filePath: filePath, name: name);
   final source = rawSourcePath == null || rawSourcePath == filePath
       ? null
       : _fileFormat(rawSourcePath);
-  return '$current · 编辑照片${source == null ? '' : ' · 来源 $source'}';
+  if (rawReference && source != null) return '$source · RAW 编辑 · 机内基准';
+  return '$current · ${cameraOriginal ? '机内效果' : '编辑照片'}${source == null ? '' : ' · 来源 $source'}';
 }

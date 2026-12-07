@@ -19,6 +19,9 @@ import 'updates.dart';
 import 'legacy_migration.dart';
 import 'connection_protection.dart';
 import 'camera_downloads.dart';
+import 'support.dart';
+import 'feedback.dart';
+import 'photo_print.dart';
 
 class SettingsPage extends StatelessWidget {
   const SettingsPage({super.key, required this.state});
@@ -91,10 +94,12 @@ class SettingsPage extends StatelessWidget {
       String note = '',
       String value = '',
       int unread = 0,
+      Widget? trailing,
     }) => Material(
       color: p.card,
       child: InkWell(
         onTap: onTap,
+        excludeFromSemantics: trailing != null,
         child: Container(
           constraints: const BoxConstraints(minHeight: 56),
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
@@ -166,13 +171,23 @@ class SettingsPage extends StatelessWidget {
                     color: p.secondary,
                   ),
                 ),
-              if (value.isEmpty)
+              if (trailing != null)
+                trailing
+              else if (value.isEmpty)
                 HueIcon(HueIconKind.chevron, size: 14, color: p.secondary),
             ],
           ),
         ),
       ),
     );
+    Future<void> setPresetOriginalName(bool enabled) async {
+      try {
+        await state.saveUiPreferences({'showPresetCameraNames': enabled});
+      } catch (_) {
+        if (context.mounted) report(context, '预设原名设置暂未保存。');
+      }
+    }
+
     Widget group(List<Widget> children) => ClipRRect(
       borderRadius: BorderRadius.circular(16),
       child: ColoredBox(
@@ -340,6 +355,21 @@ class SettingsPage extends StatelessWidget {
                     ThemeMode.dark => '深色',
                   },
                 ),
+                MergeSemantics(
+                  child: row(
+                    HueIconKind.presets,
+                    '显示预设原名',
+                    () => setPresetOriginalName(!state.showPresetCameraNames),
+                    trailing: ListenableBuilder(
+                      listenable: state,
+                      builder: (_, _) => Switch.adaptive(
+                        value: state.showPresetCameraNames,
+                        onChanged: setPresetOriginalName,
+                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                    ),
+                  ),
+                ),
                 row(
                   HueIconKind.album,
                   '预览模板',
@@ -352,6 +382,14 @@ class SettingsPage extends StatelessWidget {
                   value: state.core.customTemplate ? '自选模板' : '摄影样片 · 10 张',
                 ),
                 row(
+                  HueIconKind.file,
+                  '局域网打印',
+                  () => hueRootPage<void>(
+                    context,
+                    MaterialPageRoute(builder: (_) => const PhotoPrintPage()),
+                  ),
+                ),
+                row(
                   HueIconKind.help,
                   '使用帮助',
                   () => hueRootPage<void>(
@@ -360,13 +398,21 @@ class SettingsPage extends StatelessWidget {
                   ),
                 ),
                 row(
+                  HueIconKind.edit,
+                  '问题反馈',
+                  () => hueRootPage<void>(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => FeedbackPage(state: state),
+                    ),
+                  ),
+                ),
+                row(
                   HueIconKind.download,
                   '检查更新',
                   () => hueRootPage<void>(
                     context,
-                    MaterialPageRoute(
-                      builder: (_) => UpdatesPage(state: state),
-                    ),
+                    MaterialPageRoute(builder: (_) => const UpdatesPage()),
                   ),
                 ),
                 row(
@@ -377,6 +423,14 @@ class SettingsPage extends StatelessWidget {
                     MaterialPageRoute(
                       builder: (_) => LegacyMigrationPage(state: state),
                     ),
+                  ),
+                ),
+                row(
+                  HueIconKind.star,
+                  '打赏',
+                  () => hueRootPage<void>(
+                    context,
+                    MaterialPageRoute(builder: (_) => const SupportPage()),
                   ),
                 ),
                 row(

@@ -41,6 +41,7 @@ class LiveCore extends HueviaCore {
   bool cancelClosesCamera = false;
   bool usePreset = true;
   bool supportsRaw = true;
+  bool nikonSendQueue = false;
   bool thumbnailFails = false;
   String activeFormat = 'jpeg';
   String transport = 'wifi';
@@ -69,6 +70,7 @@ class LiveCore extends HueviaCore {
     'session': session,
     'trustedCamera': trusted,
     'supportsLive': true,
+    'nikonSendQueue': nikonSendQueue,
     'transport': transport,
     'liveFormats': ['jpeg', if (supportsRaw) 'raw'],
   };
@@ -152,20 +154,20 @@ class LiveCore extends HueviaCore {
         return liveState();
       case 'camera.live.poll':
         await pollGate?.future;
+        bool matches(Json item) =>
+            activeFormat == 'mixed' ||
+            (item['raw'] == true) == (activeFormat == 'raw');
         final otherFormats = visible
             .where(
               (item) =>
-                  (item['raw'] == true) != (activeFormat == 'raw') &&
-                  otherSeen.add(item['objectKey'] as String),
+                  !matches(item) && otherSeen.add(item['objectKey'] as String),
             )
             .length;
         return {
           'session': session,
           'watchId': activeWatch,
           'format': activeFormat,
-          'items': visible
-              .where((item) => (item['raw'] == true) == (activeFormat == 'raw'))
-              .toList(),
+          'items': visible.where(matches).toList(),
           'otherFormatCount': otherFormats,
           'baselineUpdates': [],
           'baselineRemoved': [],
@@ -415,6 +417,45 @@ void main() {
       expect(live.phase, CameraLivePhase.watching);
       expect(core.tasks.every((task) => task['status'] == 'saved'), true);
     });
+    test(
+      'Nikon phone hotspot resumes a JPEG task and saves both formats',
+      () async {
+        final live = state.controller;
+        core.nikonSendQueue = true;
+        core.persistentActive = true;
+        core.usePreset = false;
+        await live.start('project-one', '拍摄', resume: true);
+        expect(core.lastStart['format'], 'mixed');
+        expect(core.lastStart['queueScope'], 'newPhotos');
+        core.visible = [
+          shot(2),
+          {...shot(3, raw: true), 'name': 'DSC_2.NEF'},
+        ];
+        await live.pollOnce();
+        await live.pollOnce();
+        expect(live.error, isNull);
+        expect(live.completed, 2);
+        expect(
+          state.registered.map(p.extension),
+          orderedEquals(['.jpg', '.nef']),
+        );
+        final downloads = core.requests.where(
+          (request) => request.$1 == 'camera.download',
+        );
+        expect(
+          downloads.map((request) => request.$2['raw']),
+          orderedEquals([false, true]),
+        );
+        expect(
+          downloads.every((request) => request.$2['format'] == 'mixed'),
+          true,
+        );
+        expect(
+          live.latestPreviewPath,
+          p.join(core.root, 'raw-thumbnails', '${sha(3)}.jpg'),
+        );
+      },
+    );
     test('RAW selection freezes the run, ignores the JPEG companion and preserves a NEF preview source', () async {
       final live = state.controller;
       expect(live.selectedFormat, CameraLiveFormat.jpeg);
@@ -1136,6 +1177,195 @@ void main() {
       expect(live.completed, 1);
       expect(state.registered, hasLength(1));
       expect(core.calls, isNot(contains('camera.live.stop')));
+    });
+    test(
+      'Switching projects commits the in-flight photo to the old project',
+      () async {
+        final live = state.controller;
+        await live.start('project-one', '棚拍人像');
+        core.visible = [shot(2), shot(3)];
+        final download = core.downloadGate = Completer<void>();
+        final polling = live.pollOnce();
+        await untilLive(() => core.downloads == 1);
+
+        final switching = live.stopAfterCurrentFile(
+          expectedOwner: live.currentOwner,
+          expectedProjectId: 'project-one',
+        );
+        await Future<void>.delayed(Duration.zero);
+        expect(live.active, isTrue);
+        expect(core.calls, isNot(contains('project.live.stop')));
+
+        download.complete();
+        await polling;
+        expect(await switching, isTrue);
+        expect(core.downloads, 1);
+        expect(core.completed.values.single['projectId'], 'project-one');
+        expect(state.registered, hasLength(1));
+        expect(
+          core.calls.indexOf('project.live.commit'),
+          lessThan(core.calls.indexOf('project.live.stop')),
+        );
+        expect(core.cancelledJobs, isEmpty);
+        expect(core.connected, isTrue);
+        expect(live.active, isFalse);
+      },
+    );
+    for (final transport in ['usb', 'wifi']) {
+      test(
+        'Unprotected $transport background drains and commits a download before pausing discovery',
+        () async {
+          core.transport = transport;
+          core.nikonSendQueue = transport == 'wifi';
+          core.cancelClosesCamera = true;
+          core.usePreset = false;
+          final live = state.controller;
+          await live.start('project-one', '拍摄');
+          core.visible = [shot(2), shot(3)];
+          core.downloadGate = Completer<void>();
+          final polling = live.pollOnce();
+          await untilLive(() => core.downloads == 1);
+          live.didChangeAppLifecycleState(AppLifecycleState.paused);
+          core.downloadGate!.complete();
+          await polling;
+          expect(core.cancelledJobs, isEmpty);
+          expect(core.connected, true);
+          expect(core.downloads, 1);
+          expect(live.completed, 1);
+          expect(live.phase, CameraLivePhase.paused);
+          expect(core.calls, isNot(contains('camera.live.ack')));
+          final watch = live.watchId;
+          live.didChangeAppLifecycleState(AppLifecycleState.resumed);
+          await live.pollOnce();
+          expect(core.downloads, 2);
+          expect(live.completed, 2);
+          expect(state.registered, hasLength(2));
+          expect(core.visible, isEmpty);
+          expect(live.watchId, watch);
+          expect(core.cancelledJobs, isEmpty);
+        },
+      );
+    }
+    test('An in-flight poll drains in background without downloading its new candidate', () async {
+      final live = state.controller;
+      core.cancelClosesCamera = true;
+      await live.start('project-one', '拍摄');
+      core.visible = [shot(2)];
+      core.pollGate = Completer<void>();
+      final polling = live.pollOnce();
+      await untilLive(() => core.calls.contains('camera.live.poll'));
+      live.didChangeAppLifecycleState(AppLifecycleState.paused);
+      core.pollGate!.complete();
+      await polling;
+      expect(core.downloads, 0);
+      expect(core.pending, hasLength(1));
+      expect(core.cancelledJobs, isEmpty);
+      live.didChangeAppLifecycleState(AppLifecycleState.resumed);
+      await live.pollOnce();
+      expect(live.completed, 1);
+      expect(core.connected, true);
+    });
+    test('Going to background while arming retains the original watch and project lease', () async {
+      final live = state.controller;
+      core.watchGate = Completer<void>();
+      final arming = live.start('project-one', '拍摄');
+      await untilLive(() => core.calls.contains('camera.live.start'));
+      live.didChangeAppLifecycleState(AppLifecycleState.paused);
+      core.watchGate!.complete();
+      await arming;
+      expect(live.phase, CameraLivePhase.paused);
+      expect(live.active, true);
+      expect(core.cancelledJobs, isEmpty);
+      live.didChangeAppLifecycleState(AppLifecycleState.resumed);
+      await live.pollOnce();
+      expect(core.calls.where((op) => op == 'camera.live.start'), hasLength(1));
+      expect(
+        core.calls.where((op) => op == 'project.live.start'),
+        hasLength(1),
+      );
+      expect(live.phase, CameraLivePhase.watching);
+    });
+    for (final retired in [false, true]) {
+      test(
+        'Foreground recovery verifies journal, continues Nikon queue and deduplicates receipts (retired=$retired)',
+        () async {
+          final live = state.controller;
+          core.nikonSendQueue = true;
+          await live.start('project-one', '拍摄');
+          core.visible = [shot(2)];
+          await live.pollOnce();
+          live.didChangeAppLifecycleState(AppLifecycleState.paused);
+          if (retired)
+            expect(live.connectionLost(expectedSession: live.session), true);
+          core.session = 'session-two';
+          if (retired)
+            expect(live.connectionRestored(session: core.session), true);
+          live.didChangeAppLifecycleState(AppLifecycleState.resumed);
+          final restored = await live.resumeAfterReconnect(
+            core.status(),
+            previousSession: 'session-one',
+          );
+          expect(restored, true);
+          expect(core.lastStart['cursor'], core.cursor);
+          expect(core.lastStart['queueScope'], 'newPhotos');
+          expect(live.session, 'session-two');
+          core.visible = [shot(2), shot(3, raw: true)];
+          await live.pollOnce();
+          expect(live.completed, 2);
+          expect(core.downloads, 2);
+          expect(state.registered, hasLength(2));
+          expect(
+            await live.resumeAfterReconnect(
+              core.status(),
+              previousSession: 'session-one',
+            ),
+            false,
+          );
+        },
+      );
+    }
+    test('Other camera, untrusted identity and a manually stopped producer cannot auto-resume', () async {
+      final live = state.controller;
+      await live.start('project-one', '拍摄');
+      expect(live.connectionLost(expectedSession: live.session), true);
+      core.session = 'session-two';
+      for (final change in [
+        {'cameraId': 'another-camera'},
+        {'trustedCamera': false},
+        {'session': 'session-one'},
+      ]) {
+        expect(
+          await live.resumeAfterReconnect({
+            ...core.status(),
+            ...change,
+          }, previousSession: 'session-one'),
+          false,
+        );
+      }
+      await live.stop();
+      expect(
+        await live.resumeAfterReconnect(
+          core.status(),
+          previousSession: 'session-one',
+        ),
+        false,
+      );
+      expect(core.calls.where((op) => op == 'camera.live.start'), hasLength(1));
+    });
+    test('Automatic recovery rejects a journal that has since acquired a different watch', () async {
+      final live = state.controller;
+      await live.start('project-one', '拍摄');
+      expect(live.connectionLost(expectedSession: live.session), true);
+      core.session = 'session-two';
+      core.activeWatch = 'another-run';
+      expect(
+        await live.resumeAfterReconnect(
+          core.status(),
+          previousSession: 'session-one',
+        ),
+        false,
+      );
+      expect(core.calls.where((op) => op == 'camera.live.start'), hasLength(1));
     });
     test('Background pauses discovery; foreground reconciliation receives missed notifications', () async {
       final live = state.controller;

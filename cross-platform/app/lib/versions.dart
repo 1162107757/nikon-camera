@@ -6,6 +6,8 @@ import 'package:share_plus/share_plus.dart';
 import 'package:path/path.dart' as p;
 
 import 'domain.dart';
+import 'export_save.dart';
+import 'photo_swipe_surface.dart';
 import 'widgets.dart';
 
 class VersionsPage extends StatefulWidget {
@@ -17,6 +19,7 @@ class VersionsPage extends StatefulWidget {
     this.state,
     this.isCurrent,
     this.expectedSourceSha,
+    this.originalName,
   });
   final HueviaCore core;
   final String owner;
@@ -24,6 +27,7 @@ class VersionsPage extends StatefulWidget {
   final AppState? state;
   final bool Function()? isCurrent;
   final String? expectedSourceSha;
+  final String? originalName;
   @override
   State<VersionsPage> createState() => _VersionsPageState();
 }
@@ -146,6 +150,9 @@ class _VersionsPageState extends State<VersionsPage> {
             ShareParams(
               sharePositionOrigin: shareAnchor(context),
               files: [XFile(checked['path'] as String)],
+              fileNameOverrides: [
+                exportJpegName(widget.originalName ?? '照片', number: 1),
+              ],
               text: '${checked['name']} · Huevia',
             ),
           );
@@ -153,12 +160,25 @@ class _VersionsPageState extends State<VersionsPage> {
           await Navigator.push<void>(
             context,
             MaterialPageRoute(
-              builder: (_) => VersionPreviewPage(
-                core: widget.core,
-                owner: widget.owner,
-                version: checked,
-                state: widget.state,
-                isCurrent: widget.isCurrent,
+              builder: (_) => PhotoSequence<Json>(
+                items: versions,
+                initial: version,
+                builder: (entry, previous, next) => VersionPreviewPage(
+                  core: widget.core,
+                  owner: widget.owner,
+                  state: widget.state,
+                  isCurrent: widget.isCurrent,
+                  version: entry == version ? checked : entry,
+                  resolve: entry == version
+                      ? null
+                      : () => widget.core.call('version.open', {
+                          'owner': widget.owner,
+                          'id': entry['id'],
+                          if (widget.path != null) 'path': widget.path,
+                        }),
+                  onPrevious: previous,
+                  onNext: next,
+                ),
               ),
             ),
           );
@@ -282,10 +302,15 @@ class VersionPreviewPage extends StatefulWidget {
     required this.version,
     this.state,
     this.isCurrent,
+    this.resolve,
+    this.onPrevious,
+    this.onNext,
   });
   final HueviaCore core;
   final String owner;
   final Json version;
+  final Future<Json> Function()? resolve;
+  final VoidCallback? onPrevious, onNext;
   final AppState? state;
   final bool Function()? isCurrent;
   @override
@@ -294,6 +319,7 @@ class VersionPreviewPage extends StatefulWidget {
 
 class _VersionPreviewPageState extends State<VersionPreviewPage> {
   String? preview, error;
+  late Json version = widget.version;
   late final job = 'saved-preview-${DateTime.now().microsecondsSinceEpoch}';
   bool get current =>
       mounted &&
@@ -323,8 +349,12 @@ class _VersionPreviewPageState extends State<VersionPreviewPage> {
   Future<void> load() async {
     if (!current) return;
     try {
+      if (widget.resolve != null) {
+        version = await widget.resolve!();
+        if (!current) return;
+      }
       final result = await widget.core.call('media.originalPreview', {
-        'path': widget.version['path'],
+        'path': version['path'],
         'owner': widget.owner,
       }, job);
       final path = result['path'] as String;
@@ -363,26 +393,30 @@ class _VersionPreviewPageState extends State<VersionPreviewPage> {
       child: Column(
         children: [
           Expanded(
-            child: Center(
-              child: error != null
-                  ? Padding(
-                      padding: const EdgeInsets.all(24),
-                      child: Text(error!),
-                    )
-                  : preview == null
-                  ? const CircularProgressIndicator()
-                  : Image.file(
-                      File(preview!),
-                      fit: BoxFit.contain,
-                      errorBuilder: (_, _, _) => const Text('无法读取成品预览。'),
-                    ),
+            child: SwipeZoomImage(
+              onPrevious: current ? widget.onPrevious : null,
+              onNext: current ? widget.onNext : null,
+              child: Center(
+                child: error != null
+                    ? Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Text(error!),
+                      )
+                    : preview == null
+                    ? const CircularProgressIndicator()
+                    : Image.file(
+                        File(preview!),
+                        fit: BoxFit.contain,
+                        errorBuilder: (_, _, _) => const Text('无法读取成品预览。'),
+                      ),
+              ),
             ),
           ),
           Padding(
             padding: const EdgeInsets.all(20),
             child: Text(
-              '${widget.version['width']} × ${widget.version['height']} · '
-              '${widget.version['name']}',
+              '${version['width'] ?? '–'} × ${version['height'] ?? '–'} · '
+              '${version['name'] ?? ''}',
               maxLines: 3,
               overflow: TextOverflow.ellipsis,
             ),

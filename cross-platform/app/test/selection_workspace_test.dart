@@ -4,7 +4,9 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:huevia/camera_workbench_layout.dart';
 import 'package:huevia/domain.dart';
+import 'package:huevia/editing_viewport.dart';
 import 'package:huevia/selection_mask.dart';
 import 'package:huevia/selection_workspace.dart';
 import 'package:huevia/theme.dart';
@@ -96,6 +98,7 @@ void main() {
     Size size = const Size(375, 812),
     double scale = 1,
     bool existing = false,
+    bool portraitTool = false,
     Future<Json> Function(Json)? maskBuilder,
   }) async {
     tester.view.physicalSize = size;
@@ -135,7 +138,7 @@ void main() {
                     final result = await Navigator.of(context)
                         .push<SelectionResult>(
                           MaterialPageRoute(
-                            builder: (_) => SelectionWorkspace(
+                            builder: (routeContext) => SelectionWorkspace(
                               state: h.state,
                               photo: Photo(core.source.path, 'own.png', {}),
                               owner: '',
@@ -151,6 +154,42 @@ void main() {
                               maskBuilder:
                                   maskBuilder ??
                                   (input) async => buildSelectionMask(input),
+                              embedded: portraitTool,
+                              workbenchPortrait: portraitTool,
+                              onFinished: portraitTool
+                                  ? (result) =>
+                                        Navigator.pop(routeContext, result)
+                                  : null,
+                              embeddedLayoutBuilder: portraitTool
+                                  ? (_, photo, panel) {
+                                      const colors = WorkbenchColors(
+                                        Brightness.light,
+                                      );
+                                      return Theme(
+                                        data: colors.toolTheme(
+                                          hueviaTheme(Brightness.light),
+                                        ),
+                                        child: Scaffold(
+                                          body: CameraWorkbenchLayout(
+                                            colors: colors,
+                                            header: const SizedBox.shrink(),
+                                            viewer: photo,
+                                            filmstrip: const ColoredBox(
+                                              key: Key(
+                                                'test-selection-filmstrip',
+                                              ),
+                                              color: Colors.grey,
+                                            ),
+                                            footer: const SizedBox.shrink(),
+                                            inspector: panel,
+                                            inspectorHeight:
+                                                (panel as EditingToolPanel)
+                                                    .preferredHeight,
+                                          ),
+                                        ),
+                                      );
+                                    }
+                                  : null,
                             ),
                           ),
                         );
@@ -182,6 +221,44 @@ void main() {
 
   FilledButton done(WidgetTester tester) =>
       tester.widget<FilledButton>(find.widgetWithText(FilledButton, '完成'));
+
+  testWidgets(
+    'The portrait selection inspector keeps the photo and commits a brush stroke',
+    (tester) async {
+      final h = await open(
+        tester,
+        size: const Size(812, 375),
+        scale: 1.6,
+        portraitTool: true,
+      );
+      final panel = find.byKey(const Key('workbench-portrait-selection'));
+      expect(panel, findsOneWidget);
+      expect(find.byKey(const Key('test-selection-filmstrip')), findsOneWidget);
+      final photo = photoRect(tester);
+      expect(
+        tester.getRect(panel).left,
+        greaterThanOrEqualTo(photo.right - .1),
+      );
+      expect(done(tester).onPressed, isNull);
+      await tester.tapAt(photo.center);
+      await settle(tester);
+      expect(done(tester).onPressed, isNotNull);
+      final finish = find.byKey(
+        const Key('workbench-portrait-selection-apply'),
+      );
+      expect(finish.hitTestable(), findsOneWidget);
+      await tester.tap(finish);
+      await tester.pumpAndSettle();
+      await settle(tester);
+      expect(h.results.single!.regionId, 'fixed-region');
+      final change = h.core.calls
+          .singleWhere((call) => call.$1 == 'local.change')
+          .$2;
+      expect(object(change['value'])['strokes'], hasLength(1));
+      expect(tester.takeException(), isNull);
+      await cleanup(tester, h);
+    },
+  );
   for (final setting in [
     (const Size(375, 812), 1.0),
     (const Size(812, 375), 2.0),

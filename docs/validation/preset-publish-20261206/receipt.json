@@ -1,0 +1,619 @@
+{
+  "verifiedAt": "2026-12-06T01:37:18.593Z",
+  "scope": "Previously imported V7, V8 and supplement drafts; duplicates excluded",
+  "importedDrafts": 67,
+  "published": 58,
+  "excludedDuplicates": [
+    {
+      "id": "f6c55ff0-ed2e-4110-8e23-48c9203f383c",
+      "name": "SunkissedColl Julia",
+      "group": "supplement",
+      "revision": 1,
+      "sha256": "c03f17ce0fde89248370f3497dceb91d6c3c6c08b89095dd7bba0e3abaacde50",
+      "byteLength": 392,
+      "parameterSha256": "acf11560dd03fa0ede90cda2453317c9242caa6457b96a468a40559888a93686",
+      "metadataHash": "1ba23aa55c74c6dbc9670b11e9503f96e07d2b581e5ed63e4a13cef572d0da45",
+      "duplicateOf": {
+        "id": "181e9625-d49c-4cce-9be1-70aa61ca1927",
+        "name": "日照冷调",
+        "basis": "published"
+      }
+    },
+    {
+      "id": "171182b7-f602-4765-8675-2893270a5bd7",
+      "name": "VitalityFilm Pmango",
+      "group": "supplement",
+      "revision": 1,
+      "sha256": "b53fcefc80142a8636cb223acf7a9539e6b29ce048bfe83e753d0c479101d4fc",
+      "byteLength": 392,
+      "parameterSha256": "25072967b355c02e10dfd33b00aa0e88a8c642d121622b514ca0cf1b03ccccf9",
+      "metadataHash": "1985ffe7cd67f88520bf4e84293b401548da9cfef8bca1a97eaa4419fc4721fc",
+      "duplicateOf": {
+        "id": "4a863da4-61b7-4ad4-ad77-321212c0bf66",
+        "name": "元气胶片",
+        "basis": "published"
+      }
+    },
+    {
+      "id": "11b1c300-6146-4738-aafd-6158ebb7281f",
+      "name": "MatteBlueGray tanco",
+      "group": "supplement",
+      "revision": 1,
+      "sha256": "5ae7c986d3510b5ca9f6981d0b7fb848e07f625e7b281821a8696519e5e990a5",
+      "byteLength": 978,
+      "parameterSha256": "b2e12b5c8533d39f77ffeb4bf9f166f3cf36c37b198bb1c577c2da7ce0ce9da5",
+      "metadataHash": "f200709e41ad83d2a37f060bd6f06cacceef263f763400358d50a72274756230",
+      "duplicateOf": {
+        "id": "5b0f42f9-12b3-4928-ab23-ce2f68c8e718",
+        "name": "哑光蓝灰",
+        "basis": "published"
+      }
+    },
+    {
+      "id": "52c296a9-f455-42f8-bd33-cd4572d367ac",
+      "name": "Negative YeCy 01a",
+      "group": "supplement",
+      "revision": 1,
+      "sha256": "b3a0dba2011310aed8b53e579e0743dfb624035163c705d73dc9a5616df372c3",
+      "byteLength": 392,
+      "parameterSha256": "17fcc0efa4c5200dad4deef14205708d6756d329ab213bd437922850810566ee",
+      "metadataHash": "7937a899aca1a9f5272adc1e3a6b303e3b08cdaefd74ef57856c7a0b559e5169",
+      "duplicateOf": {
+        "id": "42f520a5-c619-4451-bed3-f1a36d2545e9",
+        "name": "黄青负片01",
+        "basis": "published"
+      }
+    },
+    {
+      "id": "d055b7bc-6a5f-4ada-a184-055b1a0a7685",
+      "name": "SunkissedWarm Julia",
+      "group": "supplement",
+      "revision": 1,
+      "sha256": "3b4caab23dc0aae378dc0ed44ded6e804f8983aaea49a5fe97d7c10c127a98c1",
+      "byteLength": 392,
+      "parameterSha256": "9fa74d8642f2b40aeca974b861ee8088036ef864fb0c806037621ac9dbab6b8b",
+      "metadataHash": "5e23b09c5815fa2b0d2656ea884bd719549c34df9981e8060bc56f4420d9103b",
+      "duplicateOf": {
+        "id": "48405c5b-9680-4068-8928-23c19a794684",
+        "name": "日晒暖肤 · Sunkissed Warm",
+        "basis": "selected-draft"
+      }
+    },
+    {
+      "id": "8716811e-7a7b-4b74-9942-35bc78a7d792",
+      "name": "ClrPortrait Tsakai",
+      "group": "supplement",
+      "revision": 1,
+      "sha256": "5022e45970383988931d4415cd6613e3c55e7e865dbbca355c7985e1aa9d434c",
+      "byteLength": 978,
+      "parameterSha256": "fbd2eb1f2f7b25d67a05ab34831a981f8ed7e49e22ae08e6cd155fa49c40c6b0",
+      "metadataHash": "ea054a672897314143aacb88d8921e6f74e9fef5755cfd26f38ce13525ce56c2",
+      "duplicateOf": {
+        "id": "9feb3487-37ba-4dce-bbed-716b71ce6ed2",
+        "name": "清透人像",
+        "basis": "published"
+      }
+    },
+    {
+      "id": "50315cfc-4670-4b19-ab95-b37b99597cf1",
+      "name": "VintageM Tsakai",
+      "group": "supplement",
+      "revision": 1,
+      "sha256": "b64d874fc70fb44a95afd4cff29d88e087a76c0695a4fbae51196db181cabbf9",
+      "byteLength": 978,
+      "parameterSha256": "4d9ae887aa19e087f55df9011aab53a57378bdc30c8d0f8a5038a1ee70e97fe2",
+      "metadataHash": "d9e3917bd0dc997f864f4fa1a7a18888cfa640f2e53f742a3fbe1a60025624fe",
+      "duplicateOf": {
+        "id": "b3c1cfb2-d968-4290-9e45-da3a820a81a6",
+        "name": "复古电影调",
+        "basis": "published"
+      }
+    },
+    {
+      "id": "23697bcd-ad3f-4108-83a2-ddae687d9c47",
+      "name": "ClrMode TealOr 01a",
+      "group": "supplement",
+      "revision": 1,
+      "sha256": "f7b5586ed98d696fabd7cf0a6299f6522d5e2f630757085d1e674e501a1aa044",
+      "byteLength": 392,
+      "parameterSha256": "4f83d01d072e5985f833be0b92a39dea8358aad8207a4a663d1a2361dca0f52a",
+      "metadataHash": "2794d26e7ce4fc6ad461f4802ea3cfe8a72106e0b4c088a7b5c028202dc7b5f4",
+      "duplicateOf": {
+        "id": "9a362d47-6fa3-43f3-b483-12f6da0d6fbb",
+        "name": "青橙浓彩01",
+        "basis": "published"
+      }
+    },
+    {
+      "id": "03f74cb7-f4fc-4346-a159-855254badf2b",
+      "name": "Negative Film CY01a",
+      "group": "supplement",
+      "revision": 1,
+      "sha256": "4117a948e6bed6d5471e994de9ece9d51c5cf1e6016b69db644cad77fce3b836",
+      "byteLength": 392,
+      "parameterSha256": "61a3d250c81eb8f77a21f4f6d5afa17a439b4dd136811376f1ad261cfd6e4ab4",
+      "metadataHash": "1bf49e9fe9a83bb7b23f6f865464b4ece7a1c4fbf853c4ad34059ed87b5639da",
+      "duplicateOf": {
+        "id": "581d6c18-a2d4-4342-865b-01fbda64619d",
+        "name": "青调负片01",
+        "basis": "published"
+      }
+    }
+  ],
+  "publicBefore": 386,
+  "publicAfter": 444,
+  "statuses": {
+    "published": 444,
+    "draft": 9,
+    "unpublished": 7
+  },
+  "existingPublicRecordsUnchanged": 386,
+  "publicDownloadsVerified": [
+    {
+      "id": "cf34ca18-facb-4d24-a199-79f52ce4f714",
+      "name": "中性电影胶片 · Fabio",
+      "sha256": "a5842375eec8f432b6992dd0d52b42d279b6fecfc27ce1a29772b46cb5cce0a1",
+      "parameterSha256": "81ba39e0b647fea4e68bf150ec60ec33887525b3368ac48c08cf2cacd67683f4",
+      "byteLength": 978,
+      "publicDownloadVerified": true
+    },
+    {
+      "id": "f3e015f3-2814-446a-b7f3-0d2a14483385",
+      "name": "Portra 400 暖肤柔光 · MSLT V1",
+      "sha256": "1be54af9be2e0403524d16d1c64d02fe1832c0d4fde6ca30e0c83c4d9f32a301",
+      "parameterSha256": "2addf4ea516df45ed75e46dea9b478014fc1b02aca65775eb778fa291d89f5b2",
+      "byteLength": 978,
+      "publicDownloadVerified": true
+    },
+    {
+      "id": "f5905f4e-1697-4aad-9e18-04aa13855971",
+      "name": "清透青蓝风景 · Yu",
+      "sha256": "b125d4cf8ad4ad26580b9e1f1cdde75dd90c878f33aac9bc575b409bf05e7b72",
+      "parameterSha256": "39269ed5aa6a24410445755caba98f50bfbd849d8aad7f22deeff7ddb66e6075",
+      "byteLength": 978,
+      "publicDownloadVerified": true
+    },
+    {
+      "id": "4a3b1b2e-e922-4217-b6fa-1b5e84496224",
+      "name": "秋日暖金 · Leno",
+      "sha256": "3dd20e9529471c8c1e5e51e8284e2d7ded0b99d72b700b82eab7bfbb3972e017",
+      "parameterSha256": "e0a32bad736f7ac65e29aef800d50037ba1cf6af415ca096d1aee604106bd8cc",
+      "byteLength": 392,
+      "publicDownloadVerified": true
+    },
+    {
+      "id": "3bf1886a-92c4-46dc-956f-f24141358d39",
+      "name": "蜜金暖光 · Harland",
+      "sha256": "9ccc8b31e9ff35e442e14ab725f21df28fc24aaf68f509cfe41b5b569731a635",
+      "parameterSha256": "ccd62ea43681e7a96adf9e1d27ab9809245b0eac2db5180ca8171dbcfe2e16db",
+      "byteLength": 978,
+      "publicDownloadVerified": true
+    },
+    {
+      "id": "8b3c5929-3acf-4042-974a-f34a8771cff9",
+      "name": "街头泼彩 · Gilmar",
+      "sha256": "c01f879a22779ecedc1a70c8eaae3555e8102976f4bda38e1be9f1c9105340fb",
+      "parameterSha256": "2d5a2e54e0df061c76f00119b7b241fe7a8284e9ce04f03c58151e03d6ecb567",
+      "byteLength": 392,
+      "publicDownloadVerified": true
+    },
+    {
+      "id": "06d02b0e-ebd6-4b78-9b66-969f88cf92d2",
+      "name": "街头原色撞色 · Gilmar",
+      "sha256": "52ed68bc85f639b768f962860d61baded590d3701767709e2f9efcd60f1156d1",
+      "parameterSha256": "a2727f1c36ed3a41b5689512f1f4c3b34a38e2562effd55f1dbf59cc95139e46",
+      "byteLength": 392,
+      "publicDownloadVerified": true
+    },
+    {
+      "id": "3f94b27b-1a4d-42d5-9e41-6a56e520f968",
+      "name": "深影暖棕街拍 · G",
+      "sha256": "f02c01c403f1661668d88106bb9b6bea6e6e680690737a8ba729a080ae3ce1c6",
+      "parameterSha256": "f5205740dfeaebc245f4b320453133da1f620fbd996a0faa36ab59cc4a39e5a3",
+      "byteLength": 392,
+      "publicDownloadVerified": true
+    },
+    {
+      "id": "598be71f-8955-4263-ae98-6585f177fe0e",
+      "name": "柔暖日光 · Harland",
+      "sha256": "a1ef6f67db5ad80e9908f1aae92aac9b1d9e0bb1c07d4c6be51614725da5169c",
+      "parameterSha256": "e7383ab883b33c897348000d128b1ff224bebaef2389e281bff6a08189c50583",
+      "byteLength": 978,
+      "publicDownloadVerified": true
+    },
+    {
+      "id": "48405c5b-9680-4068-8928-23c19a794684",
+      "name": "日晒暖肤 · Sunkissed Warm",
+      "sha256": "f7575f53f0b0d86f98dda815ba8d04a81baebfec34444aed2fc3ce33f3ad1739",
+      "parameterSha256": "9fa74d8642f2b40aeca974b861ee8088036ef864fb0c806037621ac9dbab6b8b",
+      "byteLength": 392,
+      "publicDownloadVerified": true
+    },
+    {
+      "id": "46cafdf3-a16c-4da9-9a28-c0c0e28340f6",
+      "name": "Vista 200 暖红冷蓝",
+      "sha256": "c857aa298c8e83fe7da54d33a8758489d30ad063c6da425fa8fa0b1af9cc9dfe",
+      "parameterSha256": "8e420a1dda7de4a1141b7cefbad5c598a607495d38672c2cca44d7fe84b467c8",
+      "byteLength": 978,
+      "publicDownloadVerified": true
+    },
+    {
+      "id": "6b0d3ef7-b4f4-41d6-80be-7ab3583a6bf3",
+      "name": "旧照片暖棕 · Antique Sepia",
+      "sha256": "e04924f0e1c0a9ec5b95a16554eb3acd982b2b60cb96ba53a9921287065fa305",
+      "parameterSha256": "1271ca853d9e199bf97c0880d225ffc8c0ca2ef45b1479039e2e8911174c8049",
+      "byteLength": 978,
+      "publicDownloadVerified": true
+    },
+    {
+      "id": "360c6d83-fcf3-46b6-90f9-1068efefa166",
+      "name": "Astia 100F 柔暖肤色",
+      "sha256": "6bdb77758ac8e4be09c00c8bd1196e78b2f713aed815b24ff5cd24d33669717e",
+      "parameterSha256": "4ebd1c051248ae2a8759f0c2194ac8b696e32a09873f3ec01af5303fc6957b81",
+      "byteLength": 978,
+      "publicDownloadVerified": true
+    },
+    {
+      "id": "85622d87-d309-4cbb-bf1f-e79cee18e0f4",
+      "name": "银灰漂白旁路",
+      "sha256": "e99777557ea6f044a3561308fe998f2387be4e0d2cb7b4ee86c8178ece2a22dd",
+      "parameterSha256": "4277b03e2c2db36cd1ad04480c7f4a5388954ade9e5c3be88b15b2fbc997d705",
+      "byteLength": 978,
+      "publicDownloadVerified": true
+    },
+    {
+      "id": "7dccc065-a69a-4cfd-a1d0-75327bcd943f",
+      "name": "青橙分色电影",
+      "sha256": "c786cef2301682353eeff2757f10e81878715c0776fce289b92fdd15e6a895ee",
+      "parameterSha256": "f0df6afa6046c91d557b02ece724317a94120bd1672a3c7d5841155e16688f65",
+      "byteLength": 978,
+      "publicDownloadVerified": true
+    },
+    {
+      "id": "d5580303-a726-4bc4-a043-7e03a6f460d9",
+      "name": "800T 钨丝夜色 · 蓝光暖影",
+      "sha256": "f8514d20dc0d0074d2bc66e5741f7df50f06913bc7e513639461a50d54cf9856",
+      "parameterSha256": "ad1a0d7386f0fb3c64614da32756ea2ac23980ee130678e55d09e778311c81f7",
+      "byteLength": 978,
+      "publicDownloadVerified": true
+    },
+    {
+      "id": "336f198c-2cac-4d7e-9570-74669818b8f6",
+      "name": "Classic Chrome 低饱和纪实",
+      "sha256": "184f8650b557f08eb0284f3e5f43e30653c081ccd11f814fcb74fd08a4ef8597",
+      "parameterSha256": "17b417da9d998abf9a9a959629cbfa600cc3892fac0bc85a5451daabc1ba9ff5",
+      "byteLength": 978,
+      "publicDownloadVerified": true
+    },
+    {
+      "id": "e6ec322b-d039-4087-b93d-d266253ce498",
+      "name": "低反差平调 · Flat Look",
+      "sha256": "0e2b2f9a19e53e82f00f7f54a103d89e13050e1f0f2df338dea7945a37997335",
+      "parameterSha256": "bdd673f5e7b25664ee8fb41760dcb12402810540907acf7f0ad799d277c1dbf5",
+      "byteLength": 978,
+      "publicDownloadVerified": true
+    },
+    {
+      "id": "f7911926-d9a9-44be-a7b5-b5229798e2b7",
+      "name": "HP5 柔阶黑白",
+      "sha256": "55dd50261818ce30520ebd8b6824f8d1bfdca54be52f39109f7da8b46917a1aa",
+      "parameterSha256": "c4901c3a866b2880418e41bd8529b871632ca12d71140fd1b08a58ab20aa1026",
+      "byteLength": 978,
+      "publicDownloadVerified": true
+    },
+    {
+      "id": "9dccd454-99d6-4c57-a884-da2381738451",
+      "name": "Kodachrome 64 暖红正片",
+      "sha256": "a80d495516f3a6dfe0be43ca24e017e98a3660dd5ffe85d2afc2febed7b92aa4",
+      "parameterSha256": "066fd96c24708207c483e5a565ce2ade138c0af6194be610ea194d4c1166411b",
+      "byteLength": 978,
+      "publicDownloadVerified": true
+    },
+    {
+      "id": "ec168237-265b-49b7-afee-89d6998417c0",
+      "name": "Gold 200 金暖日常",
+      "sha256": "6f89bbf2ab212830a1b4c6a5770717b5b1f4993f34629fc58712d6e67ab94a35",
+      "parameterSha256": "18ebf562576a892a686c5c9c5d5348c2184bf59ef8ef3d357d91e51270700f69",
+      "byteLength": 978,
+      "publicDownloadVerified": true
+    },
+    {
+      "id": "66f6aca7-d9e4-4824-b659-ae8bcb954bc5",
+      "name": "Monochrom 深黑高反差",
+      "sha256": "28c67fed0eec6c2aa98908c5b7b2beaac27d1af6377424ed7d1530794b8bd1b4",
+      "parameterSha256": "12c5fe1638f4409244947a0520a1c0fc1a555ddc52b0d2d49f657acf65eed89a",
+      "byteLength": 978,
+      "publicDownloadVerified": true
+    },
+    {
+      "id": "112b688e-0af2-4d96-9043-74881fef3266",
+      "name": "北欧冷青 · Nordic Mood",
+      "sha256": "89118b0c21ba9f579600ebdfa5fd23095bcbbc9c18a822dbf6d9542dc18d22d8",
+      "parameterSha256": "d82aa5050b6238ae10eee46c4fff9ffeb92bfaf824c9fe0fb7b3cd1340bd509f",
+      "byteLength": 978,
+      "publicDownloadVerified": true
+    },
+    {
+      "id": "a7ca2a84-6894-4b03-b263-8a4443a61da3",
+      "name": "海岸青蓝金光 · Pacific Drift",
+      "sha256": "0372a2a5510747733ef70d65ffd821065fdf0af05e9b007ba85c3a4a739724c3",
+      "parameterSha256": "6e3e8e7a69f4eacc3cded006a25f029626dab4f04f91bd34a2782d6420af6183",
+      "byteLength": 978,
+      "publicDownloadVerified": true
+    },
+    {
+      "id": "bdae4b0f-3741-4a4e-af9f-6ba72452ced9",
+      "name": "Portra 400 低反差暖肤 · ZRelay",
+      "sha256": "191ffce44799747a185c0b7e1bd9bbb17062f0d7f0f5427226f00b6bba217091",
+      "parameterSha256": "7beebb64d87ff68991666d19bd160a2b0963c01d4b2c51fa0fe6a24176e1756e",
+      "byteLength": 978,
+      "publicDownloadVerified": true
+    },
+    {
+      "id": "6da02146-fc75-41b3-a830-6caa0825abd8",
+      "name": "Pro 400H 薄荷淡彩",
+      "sha256": "0a5ec11af53267c99d8b27b8a551b60abb03bcb001bd24deb19b43bbcaaa1d26",
+      "parameterSha256": "7de95b2a82e896beb95753a06d8fc48e68cba945c88f7a3e0ce9421decae8d43",
+      "byteLength": 978,
+      "publicDownloadVerified": true
+    },
+    {
+      "id": "3c98a464-0f22-4a78-8221-12b45470b0aa",
+      "name": "Tri-X 400 硬朗黑白",
+      "sha256": "85d27e9d049aeacb29aeffb29da2d5aa88015d266672b63c057d837667c7b0ce",
+      "parameterSha256": "a5289e16b58d310959eb296845d41cb4274fe7efe4ca3cce12e3b6a5ab33aafb",
+      "byteLength": 978,
+      "publicDownloadVerified": true
+    },
+    {
+      "id": "a8fe6496-36c4-42ab-a508-737bf0c113e8",
+      "name": "Velvia 50 高彩蓝绿",
+      "sha256": "473a49c4a3c12c505ca1963608921ae0ce9dffde3dd810b01f5cf9036458ef2d",
+      "parameterSha256": "c986859b98db31d6439a87c6abacb577d8db41c2e4524f74506cb091c6612112",
+      "byteLength": 978,
+      "publicDownloadVerified": true
+    },
+    {
+      "id": "b02b1d45-5539-4f72-83f1-054bea298dd5",
+      "name": "猫眼暖橙冷影 · YW",
+      "sha256": "284380425a28684cc4eb7b200874bf793d4ecf53213a19369901ec841d60e254",
+      "parameterSha256": "fd49c1c49882af5dd93ed7578ce2de737586ec60a8065f12231af796f71b8730",
+      "byteLength": 392,
+      "publicDownloadVerified": true
+    },
+    {
+      "id": "d1962bca-c4c8-4822-b976-26dbdd059b96",
+      "name": "暗场冷青 · CineBias CC",
+      "sha256": "b0fd10e50a7b0813a29bf809a5a8b319da222ef12fb1c176cde9051ebac92a6b",
+      "parameterSha256": "c170f75a8568ffef4ecbdf9474e33f2b6effada3b8f2ba2286a9bc6d43f015ec",
+      "byteLength": 978,
+      "publicDownloadVerified": true
+    },
+    {
+      "id": "708a845e-8b4e-46be-b805-bfa647156a6d",
+      "name": "复古旅拍 · 暖黄青蓝",
+      "sha256": "9ed00627d4a1d3dc448f7aa6edde0242678d0e53720b675a2bca8f2ebf87a42c",
+      "parameterSha256": "1587a2c618d25afbcfa8ee0584abd50456d41681874eec90d7fa3ff4e3cb685a",
+      "byteLength": 392,
+      "publicDownloadVerified": true
+    },
+    {
+      "id": "0eb8f257-832b-45df-9dff-96d12ad51902",
+      "name": "咖啡馆暖棕 · YW",
+      "sha256": "c5c9ff0eb445713e2a600cb24781396a0e6d2ab4890f6ac46016913ad512c464",
+      "parameterSha256": "593e4e30e71e34f3351bcf3cde71db70bf0a5e1b663c04eb3b63ecffa97797d5",
+      "byteLength": 392,
+      "publicDownloadVerified": true
+    },
+    {
+      "id": "7fa57f10-24a9-4919-ab1e-bd8fa83e79e9",
+      "name": "Vista 200 暖红冷蓝 · 曲线 V8",
+      "sha256": "08455f6e163c3a8c97e04bcf589948fc9b41fc92e13f18b46da982b0c15db873",
+      "parameterSha256": "fc3b205e84d8fedcefedda18c661b9cf5efed5d336a5ca3302d845db0f18b13c",
+      "byteLength": 978,
+      "publicDownloadVerified": true
+    },
+    {
+      "id": "de7ba11f-e6fb-4356-9ec0-9091c8cc218a",
+      "name": "旧相片暖棕 · 曲线 V8",
+      "sha256": "d78ad3c382a203072aacd988ef120ff144286d0804d871f56d8dc93835947163",
+      "parameterSha256": "d20bddebe22d1921de03e4a9f1cd7126f18f968ca39f7bc9ddd0c00bea28386e",
+      "byteLength": 978,
+      "publicDownloadVerified": true
+    },
+    {
+      "id": "e80da4ab-f8a8-454f-8b18-b033e4f9044d",
+      "name": "Astia 100F 柔暖肤色 · 曲线 V8",
+      "sha256": "7868a95b5c6b8ca345c038b1098378e5e0a8d5f268cde2c452bd3928ac3c3bb7",
+      "parameterSha256": "8797078b5fb89a95b7aa6e3744664be14e1e927895a67852ec308a340aa45f9b",
+      "byteLength": 978,
+      "publicDownloadVerified": true
+    },
+    {
+      "id": "fb21d762-8052-49b8-bc39-3110ea2ba1da",
+      "name": "银灰漂白旁路 · 曲线 V8",
+      "sha256": "0586fb5e8177b5f189f49a8041c2c0d128e29c766257f3495099b74d4914652a",
+      "parameterSha256": "2cf0c4075506e42d3c31ef47da54d35b1ce5bf9668785d61d2a7a0e3366bf6b1",
+      "byteLength": 978,
+      "publicDownloadVerified": true
+    },
+    {
+      "id": "a02a1601-cf86-4e24-89ac-117cc9837b64",
+      "name": "青橙分色电影 · 曲线 V8",
+      "sha256": "3c372aa58b1db011f057aa51b0845cfdab92e1d449ecf0cfb8f3053f3247a9ce",
+      "parameterSha256": "8f32540746e8fe84e8cad4b548813aab590128f0cebac68a9aa51f43bd63e3ae",
+      "byteLength": 978,
+      "publicDownloadVerified": true
+    },
+    {
+      "id": "d9946994-0518-460c-a0f7-77982345508a",
+      "name": "800T 钨丝蓝夜 · 曲线 V8",
+      "sha256": "0a6c607805256c41e71a19f0d359497012c3e614eff5edf87c711724f9013093",
+      "parameterSha256": "a44992d394c3b315a91a66453372e6a74fdb073014efde7a65cc6a20b93d1152",
+      "byteLength": 978,
+      "publicDownloadVerified": true
+    },
+    {
+      "id": "c0d35724-3105-45df-9425-6f9a943097c5",
+      "name": "Classic Chrome 低饱和纪实 · 曲线 V8",
+      "sha256": "f0df3db29bc7288abd6bfe844591771623d5853d7c78d77477ef9f48c79706c8",
+      "parameterSha256": "4125bb9599f5055263b34413925260f7ef268885a341af9e0d9f2721ce4f3fa6",
+      "byteLength": 978,
+      "publicDownloadVerified": true
+    },
+    {
+      "id": "14a5c726-c415-40ac-8642-f06238b7bddd",
+      "name": "低反差平调 · 曲线 V8",
+      "sha256": "5aa6f7250c19e53bb539c8a528bc00ab9c64f0828ed5da16c3021e5e54dba30a",
+      "parameterSha256": "e6d47fc73b340f2bfaa399dffcc647c2431dbe25024ed8db7916d0cb9932fbcb",
+      "byteLength": 978,
+      "publicDownloadVerified": true
+    },
+    {
+      "id": "346d543c-4e18-48cd-b3af-7326266fe04e",
+      "name": "HP5 柔阶黑白 · 曲线 V8",
+      "sha256": "3e1792f2986a15417158363f88633a98f0e571aac0a3a3232cc7a0c58d0de6a5",
+      "parameterSha256": "26572384616c2c7c2e46d76116842057c0cf3230c8ac4d7922c403348708a6a6",
+      "byteLength": 978,
+      "publicDownloadVerified": true
+    },
+    {
+      "id": "5ae65103-8a03-4216-9b6a-1d646a5ea991",
+      "name": "Kodachrome 64 暖红正片 · 曲线 V8",
+      "sha256": "999b284b50d814ffc865a48a344a12c878edb1c9f3de6de42472a3eb8e42f3b1",
+      "parameterSha256": "c5abbdecface143ca0bf1dda3b81a980f7d0a0ed31f50520bc8c834b00742867",
+      "byteLength": 978,
+      "publicDownloadVerified": true
+    },
+    {
+      "id": "485da41b-2275-4a42-b250-bf04478fb14a",
+      "name": "Gold 200 金暖日常 · 曲线 V8",
+      "sha256": "6a933e39e3591142873ac4d9a976317a4b66cfb2706d2e3f545637ce156885e5",
+      "parameterSha256": "f4ebd966e28e2b7b6ba6f30bf0f393c651dc50980f45e9e56919aca099c80fa3",
+      "byteLength": 978,
+      "publicDownloadVerified": true
+    },
+    {
+      "id": "29d98860-ab27-424f-9149-937a69f45e12",
+      "name": "Monochrom 深黑微反差 · 曲线 V8",
+      "sha256": "23e37e2660bdd82e249df7b374a70b0e980739576448055b24553af65ba681a6",
+      "parameterSha256": "a9b0a03ccecde77a435291fa89633912e0f3ad7afe0b6c5b0a52a90adc3809ad",
+      "byteLength": 978,
+      "publicDownloadVerified": true
+    },
+    {
+      "id": "d75fa8cc-6381-40f6-96f1-6bcb508c2a6b",
+      "name": "北欧冷青 · 曲线 V8",
+      "sha256": "36516524d22f5cd9870f72ffb15ce9537f12e648ae53c800ca0bf5ba1e5adaa6",
+      "parameterSha256": "88b4073f73781291ceb2092e84df8b2fc69bf9c39508d06dd11ba9a81a48c0c7",
+      "byteLength": 978,
+      "publicDownloadVerified": true
+    },
+    {
+      "id": "d6c058f2-aa26-4d3e-a131-1a872e06f49d",
+      "name": "海岸青蓝金光 · 曲线 V8",
+      "sha256": "49ab1a305e8233cd9f37c50020e8e12fc905f67d2b928e586006eddebb33322b",
+      "parameterSha256": "2a3b121f2cf163401bca80365774118341b632dc6c1a0e8dda7f8acc79ed5a66",
+      "byteLength": 978,
+      "publicDownloadVerified": true
+    },
+    {
+      "id": "a0143ee5-f2b5-4e2c-b973-c52a5066a652",
+      "name": "Portra 400 低反差暖肤 · 曲线 V8",
+      "sha256": "3949d84f1cf5315284faea7fbab674075bc8934c084736abc1b87766794ba210",
+      "parameterSha256": "44e175beaecb15d7d44923eb698e3b2de76daa8599f65bd40bfde99139bdaa22",
+      "byteLength": 978,
+      "publicDownloadVerified": true
+    },
+    {
+      "id": "cd9f6d83-0ea2-4d10-9731-69c7c427ce15",
+      "name": "Pro 400H 薄荷淡彩 · 曲线 V8",
+      "sha256": "7ca25005c5192e9b98f4ec1369eb88fa5bd77a39a8e31ea0f643a627f974fb4e",
+      "parameterSha256": "e80ab1816c1124a860ccaa82ce31c99b9a02a5ca25bcb0c528218cb9d7ee3f6c",
+      "byteLength": 978,
+      "publicDownloadVerified": true
+    },
+    {
+      "id": "9c97ccc4-47cb-4b3f-9baa-85b32d2ebaa8",
+      "name": "Tri-X 400 硬朗黑白 · 曲线 V8",
+      "sha256": "d15f96af323d27e7bb0d4d1bb1f8e3f9627b89b80dc63796eb5fbedb873e8af0",
+      "parameterSha256": "4bc673c5a8c41e4f3835cf44f9978d10bc5fa5ab89f3e564ae04d81c87483e96",
+      "byteLength": 978,
+      "publicDownloadVerified": true
+    },
+    {
+      "id": "31f2f761-ded4-4572-9651-a5077193bab1",
+      "name": "Velvia 50 高彩蓝绿 · 曲线 V8",
+      "sha256": "81b0ac21a8d739eb99e085d9eafd0ad059c66741b5b75bb68d8a98593fe99709",
+      "parameterSha256": "83de44262a7f981e5350fd77a9f31ae1dde693938433940be634d3050d24b582",
+      "byteLength": 978,
+      "publicDownloadVerified": true
+    },
+    {
+      "id": "9b672639-9afb-4936-8106-b66972de9f1d",
+      "name": "HNCS 自然肤色",
+      "sha256": "170d057162d06110132d4cc9cc6212dc6dfbbed61d68c60cf3f52c3c506b0f1a",
+      "parameterSha256": "0b5b151ee82226d154b08f431f04521c234bbb1012dcb69e40e8f6759cb8a99f",
+      "byteLength": 978,
+      "publicDownloadVerified": true
+    },
+    {
+      "id": "12a642df-b35b-4b32-8718-514b52e7048d",
+      "name": "Acros 细腻灰阶",
+      "sha256": "5a53db1bae7b5576dcd458fc477c5e973c77c18aab57bbd137e6ba86e127a243",
+      "parameterSha256": "649eb4276f39f3a2595d5a750f86dfdd113d9292e450e0236b21ac451bd25706",
+      "byteLength": 978,
+      "publicDownloadVerified": true
+    },
+    {
+      "id": "7f846d0d-abcc-40eb-bd1e-5e26c3cda7a6",
+      "name": "Classic Neg 青绿深影",
+      "sha256": "6d4040efdd8d7281c518d4ecd407639f342f558b393542637d6bbc6e4ab13cd1",
+      "parameterSha256": "b7f92abe0fdbd4874878101fc63e8cc6e7af73465593ccdecb792340b0681174",
+      "byteLength": 978,
+      "publicDownloadVerified": true
+    },
+    {
+      "id": "3c36f985-ec8c-48f5-a551-74bf1b63ec6f",
+      "name": "Eterna 柔灰电影",
+      "sha256": "28d635ca262a0dbeb97249b8ec80d05b2a4ab0b16d3698b1abaf61da423b251a",
+      "parameterSha256": "93949dc4c48f7cdb3a933c26f7a05abaf41301d7d36d9515598bd73bdf71f40b",
+      "byteLength": 978,
+      "publicDownloadVerified": true
+    },
+    {
+      "id": "a8229c56-864c-4c1c-a38c-d4abf985a76b",
+      "name": "M Color 暖肤深影",
+      "sha256": "37c6b8915a783ee58d8925e58a9f8a9131c12ccde073098140aed2ad16815855",
+      "parameterSha256": "bca9d1be50944d52f7780cea3f70e3d0b2e7505accfab07ee14935d699fa0854",
+      "byteLength": 978,
+      "publicDownloadVerified": true
+    },
+    {
+      "id": "5f9ff76e-e218-430e-ac38-9057a6b1ff0e",
+      "name": "GR 硬朗高反差黑白",
+      "sha256": "aa730d2701c709476585e32c675f594b4df449b249674517e0667e05fce9fc18",
+      "parameterSha256": "048ffbef25fb1db4a27dc568c1e57b2c4809995c9d716ae4c28e2d1faf93f40a",
+      "byteLength": 978,
+      "publicDownloadVerified": true
+    },
+    {
+      "id": "90116259-334f-49a6-b229-5b2ea9d4b2b0",
+      "name": "GR 负片清淡青灰",
+      "sha256": "b8b706cdd7f609c469e15373108003d4ea6248dde5e5701d1a566c99c2230da6",
+      "parameterSha256": "fcf62d7109a8f8fc742694c3aff3b03f694c8aaa133bd44fe871699d84bcbf1c",
+      "byteLength": 978,
+      "publicDownloadVerified": true
+    },
+    {
+      "id": "15ef44cb-a310-454f-8fdf-3a685f60c8d5",
+      "name": "GR 正片浓彩街色",
+      "sha256": "1b3c342c2132ec1fc874795b89b35184004efd5d61c25acf34c3c55c8db52ce8",
+      "parameterSha256": "82efb6ee280e38c56def040a3eae03039f1f44c742f01399eef855eba470c5de",
+      "byteLength": 978,
+      "publicDownloadVerified": true
+    }
+  ],
+  "noNewParameterDuplicates": true,
+  "existingFilesOrMetadataEdited": false
+}

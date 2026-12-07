@@ -6,7 +6,7 @@ export class ApiError extends Error {
 let csrfToken = '';
 // Works both at /admin/ and behind a gateway route such as /preset-library/admin/.
 const basePath = new URL('../', import.meta.url).pathname.replace(/\/$/, '');
-export async function request(path, { method = 'GET', body, raw = false, type, signal } = {}) {
+export async function request(path, { method = 'GET', body, raw = false, download = false, type, signal } = {}) {
   const headers = { Accept: 'application/json' };
   if (method !== 'GET' && path !== '/api/login') {
     if (!csrfToken) throw new ApiError('登录状态尚未确认，请重新登录。', 'SESSION_REQUIRED', 401);
@@ -16,6 +16,7 @@ export async function request(path, { method = 'GET', body, raw = false, type, s
   let response;
   try { response = await fetch(basePath + path, { method, headers, credentials: 'same-origin', cache: 'no-store', body: body === undefined ? undefined : raw ? body : JSON.stringify(body), signal }); }
   catch (error) { if (error.name === 'AbortError') throw error; throw new ApiError('无法连接管理服务，请检查网络后重试。', 'NETWORK_ERROR'); }
+  if (download && response.ok) return response.blob();
   let data;
   try { data = await response.json(); }
   catch { throw new ApiError(response.status === 404 ? '管理 API 尚未配置，请将此页面与管理服务部署在同一站点。' : '管理服务返回了无法读取的响应，请稍后重试。', response.status === 404 ? 'NOT_CONFIGURED' : 'INVALID_RESPONSE', response.status); }

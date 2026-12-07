@@ -206,6 +206,39 @@ const _card = Color(0xff292724), _text = Color(0xfff6f1eb);
 const _secondary = Color(0xffbab1a7), _primary = Color(0xfff3b493);
 const _primaryContainer = Color(0xff51382d), _error = Color(0xffffb4a7);
 
+/// Carries the portrait panel's colors into modal routes opened by that panel.
+class RetouchDialogTheme extends InheritedTheme {
+  const RetouchDialogTheme({
+    super.key,
+    required this.colors,
+    required super.child,
+  });
+
+  final ColorScheme colors;
+
+  static ColorScheme? maybeColors(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<RetouchDialogTheme>()?.colors;
+
+  @override
+  Widget wrap(BuildContext context, Widget child) =>
+      RetouchDialogTheme(colors: colors, child: child);
+
+  @override
+  bool updateShouldNotify(RetouchDialogTheme oldWidget) =>
+      oldWidget.colors != colors;
+}
+
+ColorScheme _retouchDialogColors(BuildContext context) =>
+    RetouchDialogTheme.maybeColors(context) ??
+    const ColorScheme.dark(
+      surface: _card,
+      onSurface: _text,
+      onSurfaceVariant: _secondary,
+      primary: _primary,
+      secondaryContainer: _primaryContainer,
+      error: _error,
+    );
+
 Future<RetouchMoreAction?> showRetouchMoreMenu(
   BuildContext context, {
   required RetouchMoreState state,
@@ -415,6 +448,7 @@ Future<int?> showRetouchOriginalPopupChoices(
   required List<String> items,
   int? selected,
 }) {
+  final colors = _retouchDialogColors(anchor);
   final overlay =
       Navigator.of(anchor).overlay!.context.findRenderObject() as RenderBox;
   final box = anchor.findRenderObject() as RenderBox;
@@ -422,7 +456,7 @@ Future<int?> showRetouchOriginalPopupChoices(
   return showMenu<int>(
     context: anchor,
     position: RelativeRect.fromRect(rect, Offset.zero & overlay.size),
-    color: _card,
+    color: colors.surface,
     surfaceTintColor: Colors.transparent,
     constraints: const BoxConstraints(minWidth: 196, maxWidth: 320),
     items: [
@@ -433,7 +467,7 @@ Future<int?> showRetouchOriginalPopupChoices(
           height: 48,
           child: Text(
             items[i],
-            style: const TextStyle(fontSize: 14, color: _text),
+            style: TextStyle(fontSize: 14, color: colors.onSurface),
           ),
         ),
     ],
@@ -530,7 +564,10 @@ class _OriginalIntegerDialogState extends State<_OriginalIntegerDialog> {
         controller: input,
         keyboardType: TextInputType.number,
         maxLines: 1,
-        style: const TextStyle(fontSize: 14, color: _text),
+        style: TextStyle(
+          fontSize: 14,
+          color: _retouchDialogColors(context).onSurface,
+        ),
         decoration: InputDecoration(errorText: error, errorMaxLines: 2),
         onSubmitted: (_) => accept(),
       ),
@@ -714,10 +751,15 @@ class _SaveToneCardDialogState extends State<_SaveToneCardDialog> {
           enabled: !busy,
           maxLength: 12,
           maxLines: 1,
-          style: const TextStyle(fontSize: 14, color: _text),
+          style: TextStyle(
+            fontSize: 14,
+            color: _retouchDialogColors(context).onSurface,
+          ),
           decoration: InputDecoration(
             hintText: '例如：日常暖肤',
-            hintStyle: const TextStyle(color: _secondary),
+            hintStyle: TextStyle(
+              color: _retouchDialogColors(context).onSurfaceVariant,
+            ),
             errorText: error,
             errorMaxLines: 3,
             counterText: '',
@@ -783,13 +825,17 @@ class _CustomToneDialogState extends State<_CustomToneDialog> {
   @override
   Widget build(BuildContext context) {
     final color = Color(0xff000000 | rgb);
+    final colors = _retouchDialogColors(context);
+    final track =
+        RetouchDialogTheme.maybeColors(context)?.primary ??
+        const Color(0xffffe335);
     final width = math.min(520.0, MediaQuery.sizeOf(context).width - 24);
     final height = math.min(560.0, MediaQuery.sizeOf(context).height * .68);
     final foreground = color.computeLuminance() > .179
         ? Colors.black
         : Colors.white;
     return Dialog(
-      backgroundColor: _card,
+      backgroundColor: colors.surface,
       surfaceTintColor: Colors.transparent,
       alignment: Alignment.bottomCenter,
       insetPadding: const EdgeInsets.fromLTRB(12, 24, 12, 24),
@@ -810,14 +856,14 @@ class _CustomToneDialogState extends State<_CustomToneDialog> {
                       style: TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.w500,
-                        color: _text,
+                        color: colors.onSurface,
                       ),
                     ),
                   ),
                   IconButton(
                     tooltip: '关闭肤色选择器',
                     onPressed: () => finish(RetouchTonePickerAction.preview),
-                    icon: const Icon(Icons.close, color: _text),
+                    icon: Icon(Icons.close, color: colors.onSurface),
                   ),
                 ],
               ),
@@ -865,17 +911,17 @@ class _CustomToneDialogState extends State<_CustomToneDialog> {
                               width: 56,
                               child: Text(
                                 ['色相', '饱和度', '明度'][axis],
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 12,
-                                  color: Color(0xfff4f5f7),
+                                  color: colors.onSurface,
                                 ),
                               ),
                             ),
                             Expanded(
                               child: SliderTheme(
                                 data: SliderTheme.of(context).copyWith(
-                                  activeTrackColor: const Color(0xffffe335),
-                                  thumbColor: const Color(0xffffe335),
+                                  activeTrackColor: track,
+                                  thumbColor: track,
                                   trackHeight: 2,
                                   thumbShape: const RoundSliderThumbShape(
                                     enabledThumbRadius: 8,
@@ -915,9 +961,9 @@ class _CustomToneDialogState extends State<_CustomToneDialog> {
                               child: Text(
                                 '${(axis == 0 ? hsv.hue : (axis == 1 ? hsv.saturation : hsv.value) * 100).round()}${axis == 0 ? '°' : '%'}',
                                 textAlign: TextAlign.end,
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 12,
-                                  color: Color(0xffc8cdca),
+                                  color: colors.onSurfaceVariant,
                                 ),
                               ),
                             ),
@@ -944,9 +990,9 @@ class _CustomToneDialogState extends State<_CustomToneDialog> {
                         alignment: Alignment.centerLeft,
                         child: Text(
                           message,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 12,
-                            color: Color(0xffc8cdca),
+                            color: colors.onSurfaceVariant,
                           ),
                         ),
                       ),
@@ -966,7 +1012,9 @@ class _CustomToneDialogState extends State<_CustomToneDialog> {
         key: ValueKey(key),
         onPressed: action,
         style: TextButton.styleFrom(
-          foregroundColor: const Color(0xffffe335),
+          foregroundColor:
+              RetouchDialogTheme.maybeColors(context)?.primary ??
+              const Color(0xffffe335),
           minimumSize: const Size(0, 48),
           padding: const EdgeInsets.symmetric(horizontal: 4),
           textStyle: const TextStyle(fontSize: 13),
@@ -1041,7 +1089,7 @@ class _PortraitDialog extends StatelessWidget {
   final List<Widget> actions;
   @override
   Widget build(BuildContext context) => Dialog(
-    backgroundColor: _card,
+    backgroundColor: _retouchDialogColors(context).surface,
     surfaceTintColor: Colors.transparent,
     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
     child: ConstrainedBox(
@@ -1054,9 +1102,9 @@ class _PortraitDialog extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(24, 24, 24, 16),
             child: Text(
               title,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 16,
-                color: _text,
+                color: _retouchDialogColors(context).onSurface,
                 fontWeight: FontWeight.w500,
               ),
             ),
@@ -1066,16 +1114,19 @@ class _PortraitDialog extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(24, 0, 24, 16),
               child: Text(
                 message!,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 14,
                   height: 1.22,
-                  color: _secondary,
+                  color: _retouchDialogColors(context).onSurfaceVariant,
                 ),
               ),
             ),
           if (child != null) Flexible(child: child!),
           if (busy)
-            const LinearProgressIndicator(minHeight: 2, color: _primary),
+            LinearProgressIndicator(
+              minHeight: 2,
+              color: _retouchDialogColors(context).primary,
+            ),
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
             child: OverflowBar(
@@ -1121,9 +1172,11 @@ class _Choice extends StatelessWidget {
             text,
             style: TextStyle(
               fontSize: 14,
-              color: (selected ? _primary : _text).withValues(
-                alpha: onTap == null ? .4 : 1,
-              ),
+              color:
+                  (selected
+                          ? _retouchDialogColors(context).primary
+                          : _retouchDialogColors(context).onSurface)
+                      .withValues(alpha: onTap == null ? .4 : 1),
             ),
           ),
         ),
@@ -1149,16 +1202,23 @@ class _DialogButton extends StatelessWidget {
     onPressed: onPressed,
     style: TextButton.styleFrom(
       foregroundColor:
-          accent ?? (primary ? (danger ? _error : _primary) : _secondary),
+          accent ??
+          (primary
+              ? danger
+                    ? _retouchDialogColors(context).error
+                    : _retouchDialogColors(context).primary
+              : _retouchDialogColors(context).onSurfaceVariant),
       backgroundColor: primary && !danger
-          ? _primaryContainer
+          ? _retouchDialogColors(context).secondaryContainer
           : Colors.transparent,
       minimumSize: const Size(64, 48),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       side: primary && danger
-          ? BorderSide(color: _error.withValues(alpha: .35))
+          ? BorderSide(
+              color: _retouchDialogColors(context).error.withValues(alpha: .35),
+            )
           : BorderSide.none,
     ),
     child: Text(text),

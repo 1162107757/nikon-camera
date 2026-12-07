@@ -5,6 +5,24 @@ const scrypt = promisify(scryptCallback);
 export const sha256 = value => createHash('sha256').update(value).digest('hex');
 export const randomToken = () => randomBytes(32).toString('base64url');
 
+// The shipped iOS Instant parser expects UTC with a literal Z. Preserve the full
+// database fraction because updatedAt also serves as an exact profile revision.
+export function accountTimestamp(value) {
+  if (typeof value !== 'string') return value;
+  const match = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(\.\d{1,9})?([+-]\d{2}:\d{2})$/.exec(value);
+  if (!match) return value;
+  const utc = new Date(match[1] + match[3]);
+  if (!Number.isFinite(utc.valueOf())) return value;
+  return utc.toISOString().slice(0, -5) + (match[2] || '') + 'Z';
+}
+
+const ACCOUNT_FIELDS = ['id', 'username', 'nickname', 'avatarUrl', 'avatarSource', 'provider', 'status', 'createdAt', 'lastLoginAt', 'loginCount', 'updatedAt'];
+export function accountUserView(row) {
+  const view = Object.fromEntries(ACCOUNT_FIELDS.map(field => [field, row[field]]));
+  for (const field of ['createdAt', 'lastLoginAt', 'updatedAt']) view[field] = accountTimestamp(view[field]);
+  return view;
+}
+
 export async function hashPassword(password) {
   if (typeof password !== 'string' || password.length < 8 || password.length > 256) {
     throw new Error('管理员密码须为 8 至 256 个字符。');
@@ -57,10 +75,13 @@ export class LoginGate {
     this.maximum = maximum; this.concurrent = concurrent; this.windowMs = windowMs; this.now = now;
     this.startedAt = now(); this.attempts = 0; this.active = 0;
   }
-  acquire() {
-    const now = this.now();
-    if (now - this.startedAt >= this.windowMs) { this.startedAt = now; this.attempts = 0; }
-    if (++this.attempts > this.maximum || this.active >= this.concurrent) return null;
+  acquire({ countAttempt = true } = {}) {
+    if (countAttempt) {
+      const now = this.now();
+      if (now - this.startedAt >= this.windowMs) { this.startedAt = now; this.attempts = 0; }
+      if (++this.attempts > this.maximum) return null;
+    }
+    if (this.active >= this.concurrent) return null;
     this.active++;
     let released = false;
     return () => { if (!released) { this.active--; released = true; } };

@@ -9,7 +9,8 @@ import 'package:huevia/retouch_original_controls.dart';
 import 'package:huevia/retouch_workspace.dart';
 import 'package:huevia/theme.dart';
 
-import 'retouch_workspace_test.dart' show PortraitMenuCore;
+import 'retouch_workspace_test.dart'
+    show PortraitMenuCore, settleRetouchFixture;
 
 class RetouchFrameCall {
   RetouchFrameCall(this.edge, this.local, this.path);
@@ -41,6 +42,7 @@ class RealtimePortraitCore extends PortraitMenuCore {
     calls.add((operation, object(jsonDecode(jsonEncode(payload)))));
     final path = '$root/previews/realtime-${frames.length}.png';
     File('$root/previews/portrait.png').copySync(path);
+    previewPaths.add(path);
     final pending = RetouchFrameCall(
       payload['maxEdge'] as int,
       object(payload['recipe'])['localData'] as String,
@@ -107,10 +109,10 @@ void main() {
         ),
       ),
     );
-    await pumpIo(tester);
+    await settleRetouchFixture(tester, core);
     await tester.tap(find.text('面部'));
-    await pumpIo(tester);
-    await tester.tap(find.text('提亮').first);
+    await settleRetouchFixture(tester, core);
+    await tester.tap(find.text('提亮'));
     await tester.pump();
     final dynamic editor = tester.state(find.byType(RetouchWorkspace));
     expect(editor.busy, isFalse);

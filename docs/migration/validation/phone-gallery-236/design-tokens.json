@@ -1,0 +1,158 @@
+{
+  "schemaVersion": 2,
+  "title": "Design System: Huevia 手机相册控制区 · 236",
+  "scope": "phone-album-categories-236",
+  "normativeSource": "design-handoff.md#frontmatter",
+  "description": "局部原生 Flutter 设计扩展；不替代根 DESIGN.md 或 .impeccable/design.json。token primitives 位于 design-handoff.md frontmatter，本文件记录原生组件几何、状态、动效与证据边界。",
+  "units": {
+    "layout": "Flutter logical pixel (dp)",
+    "typography": "Flutter fontSize with platform text scaling (sp)",
+    "iconCanvas": "20-unit internal painter canvas, scaled to 17dp"
+  },
+  "sources": {
+    "surface": ".impeccable/surfaces/phone-album-categories-236.md",
+    "visualAuthority": "docs/design-review/phone-album-categories-20261117/user-prototype-correction.png",
+    "finalReview": ".tooling/phone-gallery236/prototype-review.md",
+    "implementation": [
+      "cross-platform/app/lib/phone_album_categories.dart",
+      "cross-platform/app/lib/phone_album_picker.dart",
+      "cross-platform/app/lib/legacy_photos.dart",
+      "cross-platform/app/lib/photo_grid.dart",
+      "cross-platform/app/lib/legacy_theme.dart"
+    ]
+  },
+  "extensions": {
+    "paletteBinding": "HuePalette(home: true); main.dart invokes hueviaTheme with its default home=true",
+    "colorMeta": {
+      "warm-surface": { "role": "neutral", "displayName": "暖白表面" },
+      "warm-container": { "role": "neutral", "displayName": "暖灰容器" },
+      "warm-ink": { "role": "neutral", "displayName": "墨色" },
+      "warm-secondary": { "role": "neutral", "displayName": "次级暖灰" },
+      "warm-outline": { "role": "neutral", "displayName": "暖灰分隔线" },
+      "dark-surface": { "role": "neutral", "displayName": "暗色表面" },
+      "dark-container": { "role": "neutral", "displayName": "暗灰容器" },
+      "dark-ink": { "role": "neutral", "displayName": "暗色浅墨" },
+      "dark-secondary": { "role": "neutral", "displayName": "暗色次级文字" },
+      "dark-outline": { "role": "neutral", "displayName": "暗色分隔线" }
+    },
+    "typographyMeta": {
+      "title": { "purpose": "相册触发器名称，单行省略" },
+      "label": { "purpose": "分类、批量入口与相册行名称" },
+      "metadata": { "purpose": "菜单标题与相册数量" },
+      "fontFallback": "Roboto inherited from hueviaTheme; Chinese glyph fallback is platform managed"
+    },
+    "shadows": [
+      {
+        "name": "native-album-menu",
+        "elevation": 12,
+        "shadowColor": "rgba(0, 0, 0, 0.2)",
+        "purpose": "仅原生相册菜单；不新增全局阴影规则"
+      }
+    ],
+    "motion": [
+      {
+        "name": "native-album-menu-fade",
+        "durationMs": 140,
+        "implementation": "showGeneralDialog + FadeTransition",
+        "purpose": "菜单进入与退出"
+      }
+    ],
+    "geometry": {
+      "categoryBar": {
+        "scrollDirection": "horizontal",
+        "minimumTouchHeightDp": 48,
+        "visibleHeightAtNormalTextDpApprox": 31,
+        "visibleHeightRule": "13sp × 1.3 line height + 7dp top + 7dp bottom; grows with text scaling",
+        "minimumWidthDp": "((availableWidth - 40 - 28) / 5).clamp(60, 82)",
+        "shape": "StadiumBorder",
+        "selectedState": "ink fill / surface foreground",
+        "unselectedState": "container fill / ink foreground",
+        "disabledForeground": "secondary",
+        "semantics": "selected",
+        "belowGapDp": 8
+      },
+      "categoryIcons": {
+        "sizeDp": 17,
+        "canvasUnits": 20,
+        "strokeWidthCanvasUnits": 1.5,
+        "strokeCap": "round",
+        "strokeJoin": "round",
+        "symbols": ["四格", "图片框", "完整三层同心圆", "带框 RAW", "矩形内播放"],
+        "implementation": "PhoneCategoryIcon / _CategoryPainter; self-painted, no icon font substitution"
+      },
+      "toolbar": {
+        "order": ["album-trigger", "divider", "count", "right-aligned-batch"],
+        "albumMinimumTouchSizeDp": [48, 48],
+        "batchMinimumTouchSizeDp": [72, 48],
+        "batchVisiblePaddingDp": { "horizontal": 14, "vertical": 6 },
+        "batchShape": "StadiumBorder"
+      },
+      "albumMenu": {
+        "widthDp": "(screenWidth * 0.52).clamp(210, 260)",
+        "alignment": "left-aligned under toolbar anchor",
+        "leftEdgeGuardDp": 12,
+        "topOffsetAfterToolbarDp": 1,
+        "radiusDp": 16,
+        "listPaddingDp": 8,
+        "barrierColor": "transparent",
+        "dismiss": ["row-selection", "outside-tap", "system-back"],
+        "rowMinimumTouchHeightDp": 48,
+        "rowRadiusDp": 9,
+        "selectedFill": "ink at alpha 0.07",
+        "selectedNameWeight": 600,
+        "unselectedNameWeight": 400,
+        "thumbnailSizeDp": 34,
+        "thumbnailRadiusDp": 7,
+        "checkSlotWidthDp": 20,
+        "checkSizeDp": 17,
+        "data": "native albums: cover, name, count, one selected id"
+      },
+      "phoneDateGroupSelect": {
+        "minimumTouchSizeDp": [56, 48],
+        "visiblePaddingDp": { "horizontal": 13, "vertical": 5 },
+        "shape": "StadiumBorder",
+        "disabledWhen": "group has no non-video media"
+      }
+    }
+  },
+  "components": [
+    { "name": "PhoneAlbumToolbar", "kind": "native-toolbar", "source": "phone_album_picker.dart", "description": "上行相册／数量与右缘批量入口" },
+    { "name": "PhoneAlbumCategories", "kind": "native-filter", "refersTo": "category-unselected", "source": "phone_album_categories.dart", "description": "短高可见底色与独立触摸区域；窄屏和大字横向滚动" },
+    { "name": "PhoneCategoryIcon", "kind": "native-custom-painter", "source": "phone_album_categories.dart", "description": "五种自绘线形媒体符号" },
+    { "name": "showPhoneAlbumPicker", "kind": "native-dialog", "source": "phone_album_picker.dart", "description": "原生相册数据、左对齐窄面板与唯一选中状态" },
+    { "name": "Phone date-group select", "kind": "native-group-action", "source": "photo_grid.dart", "description": "日期／数量在左，短底色选择入口在右" }
+  ],
+  "narrative": {
+    "northStar": "紧凑的原生图库控制区",
+    "keyCharacteristics": ["上行相册、数量与右侧批量入口，下行五项媒体分类", "可见底色紧凑，触摸区域独立保证可用尺寸", "原生相册菜单左对齐、窄面板", "仅手机相册拥有此分类控制区"],
+    "rules": [
+      { "name": "The Readable Row Rule", "section": "typography", "body": "数量与右侧操作占据独立空间，相册名称利用剩余宽度；大字体下分类可横向滚动，不缩小文字来硬塞五项。" },
+      { "name": "The Visible-and-Touch Rule", "section": "layout", "body": "保留短高可见底色与至少 48dp 触摸区域的区分；不能把透明命中区域画成用户已拒绝的高分类胶囊。" }
+    ],
+    "notCanonized": ["用户拒绝的旧高分类胶囊", "历史 A-media-types 图", "固定演示相册名称／数量／素材", "debug 标记", "RAW 图标内部小字作为正文规范", "一次性局部几何作为全局字号／圆角／断点"]
+  },
+  "evidence": {
+    "reviewDisposition": "ship",
+    "reviewCoverage": "F1–F5 resolved and direct regressions only",
+    "layoutScreenshots": ["phone.png", "phone-album-menu.png", "phone-camera.png", "phone-dark-large.png", "tablet.png", "app-album-unchanged.png"],
+    "layoutFixtureLimit": "Android 12 emulator, actual Flutter UI with existing photography and controlled media entries; not real user media or metadata classification proof",
+    "widget": { "path": "prototype-widget-tests.log", "passed": 11 },
+    "nativePipeline": { "path": "prototype-native-tests-final.log", "passedScenarios": 18 },
+    "nativeLogcat": { "path": "prototype-logcat-final.log", "finalCounter": 24, "includesTeardown": true, "status": "All tests passed" },
+    "countsMustNotBeSummed": true,
+    "metadataProof": "native pipeline evidence, separate from layout fixtures; standard Motion Photo metadata, not filenames",
+    "analyze": { "path": "prototype-analyze.log", "status": "No issues found" },
+    "backendDeployment": { "path": "backend-deployed.json", "deployed": true },
+    "adminPreview": { "path": "admin-usage-preview.jpg", "dataKind": "local sample data only" },
+    "androidRelease": {
+      "verificationSource": "verification.json",
+      "verificationOwner": "parent agent",
+      "build": "arm64 release succeeded",
+      "identityChecks": ["package name", "version 236", "existing signing identity"],
+      "sha256": "6fe23b2d506f61a7ee8a32af70a01b3f48265dd7da4e54908ea7ee2ea5b43e05",
+      "documenterReranBuild": false
+    },
+    "wholeApplicationCertified": false,
+    "ios": "PhotoKit / AVKit source sync only; no Apple build, device or runtime tests"
+  }
+}

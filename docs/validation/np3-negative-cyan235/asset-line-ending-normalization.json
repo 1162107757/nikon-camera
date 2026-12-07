@@ -1,0 +1,20 @@
+{
+  "reason": "Windows checkout CRLF only; preserve exact frozen asset bytes from 234",
+  "assets": [
+    "assets/preset-showcase/manifest.json",
+    "assets/third-party/libfuji-MIT.txt",
+    "assets/third-party/libraw/COPYRIGHT",
+    "assets/third-party/libraw/LICENSE.CDDL",
+    "assets/third-party/libraw/LICENSE.LGPL",
+    "assets/third-party/libraw/LLVM-NOTICE.txt",
+    "assets/third-party/libraw/NOTICE.txt",
+    "assets/third-party/libraw/RawDeveloper.java",
+    "assets/third-party/libraw/RawDevelopmentSettings.java",
+    "assets/third-party/libraw/RawJpegColorMatch.java",
+    "assets/third-party/libraw/build-raw-native.ps1",
+    "assets/third-party/libraw/huevia_raw.cpp",
+    "assets/third-party/litert/LICENSE-LiteRT.txt",
+    "assets/third-party/litert/LICENSE-MediaPipe.txt",
+    "assets/third-party/litert/README.md"
+  ]
+}

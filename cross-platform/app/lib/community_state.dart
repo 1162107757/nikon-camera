@@ -86,9 +86,7 @@ class CommunityStale implements Exception {
 class CommunityApi {
   CommunityApi(this.state);
   final AppState state;
-  String get owner => state.session['logoutPending'] == true
-      ? ''
-      : state.session['user']?['id'] as String? ?? '';
+  String get owner => state.signedInOwner;
 
   Future<Json> read(String path, {bool login = false}) async {
     final expected = owner;

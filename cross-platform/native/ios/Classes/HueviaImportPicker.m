@@ -68,7 +68,22 @@
     PHPickerViewController *picker=[[PHPickerViewController alloc] initWithConfiguration:configuration];picker.delegate=self;_photoPicker=picker;
     [presenter presentViewController:picker animated:YES completion:nil];return;
   }
-  UIDocumentPickerViewController *picker=[[UIDocumentPickerViewController alloc] initForOpeningContentTypes:@[UTTypeData] asCopy:NO];
+  BOOL copyPreset = preset && kind.length == 0;
+  NSArray<UTType *> *contentTypes = @[UTTypeData];
+  if (copyPreset) {
+    // Some providers only expose a generic item type. Also pass the system's
+    // concrete extension types so providers can match them directly.
+    NSMutableArray<UTType *> *presetTypes = [NSMutableArray arrayWithArray:@[UTTypeItem, UTTypeData]];
+    for (NSString *extension in @[@"ncp", @"np2", @"np3"]) {
+      UTType *type = [UTType typeWithFilenameExtension:extension];
+      if (type) [presetTypes addObject:type];
+    }
+    contentTypes = presetTypes;
+  }
+  // A preset is imported as a private copy. Request an import copy from Files
+  // so providers can hand off the file without granting open-in-place access.
+  UIDocumentPickerViewController *picker = [[UIDocumentPickerViewController alloc]
+    initForOpeningContentTypes:contentTypes asCopy:copyPreset];
   picker.delegate=self;picker.allowsMultipleSelection=NO;picker.shouldShowFileExtensions=YES;
   _activePicker=picker;
   [presenter presentViewController:picker animated:YES completion:nil];
@@ -119,22 +134,30 @@
 }
 - (void)documentPicker:(UIDocumentPickerViewController *)controller didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
   if(controller!=_activePicker)return;
+  _activePicker=nil;
   NSUInteger generation=_generation;NSURL *url=urls.firstObject;if(!url){[self finish:@"{\"cancelled\":true}" generation:generation];return;}
   HueviaTask *task=_task;NSString *root=_root,*kind=_submissionKind,*owner=_owner;BOOL preset=_preset;
+  BOOL copyPreset=preset&&kind.length==0;
   _background=[UIApplication.sharedApplication beginBackgroundTaskWithName:@"Huevia file import" expirationHandler:^{[task cancelIfActive];}];
   dispatch_async(_queue,^{@autoreleasepool{
     __block NSString *receipt=nil;__block id failure=nil;
-    BOOL scoped=[url startAccessingSecurityScopedResource];
+    void (^stage)(NSURL *)=^(NSURL *file){
+      @try {
+        JavaIoFileInputStream *input=[[JavaIoFileInputStream alloc] initWithNSString:file.path];
+        // J2ObjC escapes NSObject's reserved copy message as copy__.
+        receipt=kind.length?[CcHueviaSharedSharedImport stageSubmissionWithJavaIoInputStream:input withNSString:url.lastPathComponent withNSString:kind withNSString:owner withNSString:root withJavaUtilFunctionBooleanSupplier:task]:[CcHueviaSharedSharedImport copy__WithJavaIoInputStream:input withNSString:url.lastPathComponent withBoolean:preset withNSString:root withJavaUtilFunctionBooleanSupplier:task];
+      }@catch(id problem){failure=problem;}
+    };
+    BOOL scoped=!copyPreset&&[url startAccessingSecurityScopedResource];
     @try {
-      NSError *error=nil;NSFileCoordinator *coordinator=[[NSFileCoordinator alloc] initWithFilePresenter:nil];
-      [coordinator coordinateReadingItemAtURL:url options:0 error:&error byAccessor:^(NSURL *file){
-        @try {
-          JavaIoFileInputStream *input=[[JavaIoFileInputStream alloc] initWithNSString:file.path];
-          // J2ObjC escapes NSObject's reserved `copy` message as `copy__`.
-          receipt=kind.length?[CcHueviaSharedSharedImport stageSubmissionWithJavaIoInputStream:input withNSString:url.lastPathComponent withNSString:kind withNSString:owner withNSString:root withJavaUtilFunctionBooleanSupplier:task]:[CcHueviaSharedSharedImport copy__WithJavaIoInputStream:input withNSString:url.lastPathComponent withBoolean:preset withNSString:root withJavaUtilFunctionBooleanSupplier:task];
-        }@catch(id problem){failure=problem;}
-      }];
-      if(error&&!failure)failure=error;
+      if(copyPreset){
+        stage(url);
+      }else{
+        NSError *error=nil;
+        NSFileCoordinator *coordinator=[[NSFileCoordinator alloc] initWithFilePresenter:nil];
+        [coordinator coordinateReadingItemAtURL:url options:0 error:&error byAccessor:stage];
+        if(error&&!failure)failure=error;
+      }
     }@catch(id problem){failure=problem;}
     @finally{if(scoped)[url stopAccessingSecurityScopedResource];[task finish];}
     dispatch_async(dispatch_get_main_queue(),^{

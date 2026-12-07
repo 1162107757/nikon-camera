@@ -2,6 +2,8 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:huevia/camera_workbench_layout.dart';
+import 'package:huevia/editing_viewport.dart';
 import 'package:huevia/retouch_blemish_review.dart';
 import 'package:huevia/retouch_original_controls.dart';
 
@@ -58,6 +60,70 @@ Future<({Future<List<int>?> result, NavigatorState navigator})> open(
 }
 
 void main() {
+  testWidgets(
+    'The portrait blemish inspector keeps the list and confirms only the selected repair',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 780);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final current = ValueNotifier(true);
+      final result = <List<int>?>[];
+      const colors = WorkbenchColors(Brightness.light);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: RetouchBlemishReview(
+              photo: const ColoredBox(color: Color(0xff957a65)),
+              imageWidth: 1000,
+              imageHeight: 500,
+              candidates: entries,
+              isCurrent: current,
+              embedded: true,
+              workbenchPortrait: true,
+              onFinished: result.add,
+              embeddedLayoutBuilder: (context, photo, panel) => Theme(
+                data: colors.toolTheme(ThemeData.light()),
+                child: CameraWorkbenchLayout(
+                  colors: colors,
+                  header: const SizedBox.shrink(),
+                  viewer: photo,
+                  filmstrip: const ColoredBox(
+                    key: Key('test-candidate-filmstrip'),
+                    color: Colors.grey,
+                  ),
+                  footer: const SizedBox.shrink(),
+                  inspector: panel,
+                  inspectorHeight: (panel as EditingToolPanel).preferredHeight,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('workbench-portrait-blemish-review')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('test-candidate-filmstrip')), findsOneWidget);
+      expect(find.text('已选 2 / 2 处'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('blemish-select-none')));
+      await tester.pump();
+      final confirm = find.byKey(const ValueKey('blemish-confirm'));
+      expect(tester.widget<FilledButton>(confirm).onPressed, isNull);
+      await tester.tap(find.byKey(const ValueKey('blemish-checkbox-1')));
+      await tester.pump();
+      expect(markers(tester).selected, {1});
+      await tester.tap(confirm);
+      expect(result, [
+        [1],
+      ]);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+      current.dispose();
+    },
+  );
   test('targets use true normalized positions and image-short-edge radii', () {
     final result = RetouchBlemishMarkerGeometry.project(
       entries,

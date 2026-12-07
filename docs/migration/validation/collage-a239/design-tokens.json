@@ -1,0 +1,104 @@
+{
+  "schemaVersion": 1,
+  "name": "Huevia collage A / 239",
+  "scope": "cross-platform/app/lib/collage_workspace.dart",
+  "authority": {
+    "contract": ".impeccable/surfaces/collage-a239.md",
+    "approvedReference": "docs/design-review/collage-20261117/restyle-options/A-warm-white.png",
+    "sources": [
+      "cross-platform/app/lib/collage_chrome.dart",
+      "cross-platform/app/lib/collage_workspace.dart",
+      "cross-platform/app/lib/collage_thumbnail.dart",
+      "cross-platform/app/lib/collage_viewport.dart"
+    ],
+    "usage": "Surface-scoped extracted tokens; do not replace global DESIGN.md or .impeccable/design.json. All measurements use Flutter logical pixels unless explicitly stated."
+  },
+  "colors": {
+    "surface": "#f7f5f3",
+    "container": "#efede9",
+    "ink": "#262320",
+    "muted": "#706a63",
+    "outline": "#e4dfd8",
+    "accent": "#b3432d",
+    "tint": "#f4d6c0",
+    "on-tint": "#85311f",
+    "preview": "#252525",
+    "on-accent": "#ffffff",
+    "handle": "#b6b0aa"
+  },
+  "typography": {
+    "mode": { "fontSize": 16, "lineHeight": 1.2, "fontWeight": 400 },
+    "mode-selected": { "fontSize": 16, "lineHeight": 1.2, "fontWeight": 600 },
+    "section": { "fontSize": 14, "fontWeight": 400 },
+    "control": { "fontSize": 13, "fontWeight": 400 },
+    "label": { "fontSize": 12, "fontWeight": 400 },
+    "ratio-selected": { "fontSize": 12, "lineHeight": 1, "fontWeight": 600 },
+    "toolbar": { "fontSize": 12, "lineHeight": 1.1, "fontWeight": 400 },
+    "toolbar-selected": { "fontSize": 12, "lineHeight": 1.1, "fontWeight": 500 },
+    "input": { "fontSize": 16, "fontWeight": 400 }
+  },
+  "rounded": {
+    "panel-top": 15,
+    "control": 6,
+    "thumbnail-content": 3,
+    "edit-button": 7,
+    "handle": 2
+  },
+  "spacing": { "toolbar-icon-label": 4, "layout-card-padding": 3, "layout-cross-axis": 8, "layout-main-axis": 10 },
+  "components": {
+    "workspace-chrome": { "backgroundColor": "{colors.surface}", "textColor": "{colors.ink}" },
+    "tool-panel": { "backgroundColor": "{colors.surface}", "rounded": "{rounded.panel-top}" },
+    "preview": { "backgroundColor": "{colors.preview}" },
+    "ratio": { "backgroundColor": "{colors.container}", "textColor": "{colors.ink}", "rounded": "{rounded.control}", "padding": "7px", "typography": "{typography.label}" },
+    "ratio-selected": { "backgroundColor": "{colors.tint}", "textColor": "{colors.on-tint}", "rounded": "{rounded.control}", "padding": "7px", "typography": "{typography.ratio-selected}" },
+    "layout-selected": { "backgroundColor": "{colors.tint}", "rounded": "{rounded.control}", "padding": "3px" },
+    "edit-button": { "textColor": "{colors.accent}", "rounded": "{rounded.edit-button}", "padding": "0px 12px" },
+    "toolbar-selected": { "textColor": "{colors.accent}", "typography": "{typography.toolbar-selected}", "height": "64px" }
+  },
+  "extensions": {
+    "fontPolicy": "Inherit application Flutter textTheme and platform font with system text scaling; no new bundled typeface.",
+    "depth": "Tonal separation and thin borders; no new decorative shadow. Charcoal parent behind the clipped warm-white panel exposes its top shoulders.",
+    "layout": {
+      "topBarHeight": 56,
+      "bottomToolsHeight": 64,
+      "primaryHitTargetMinimum": 48,
+      "panel": { "collapsedHeight": 68, "defaultFraction": 0.42, "expandedFraction": 0.75, "remainingPreviewMinimum": 120, "contentVisibleAtHeight": 156, "snapFractions": [0, 0.42, 0.75], "flingVelocityThreshold": 500 },
+      "ratios": { "count": 8, "horizontalScroll": true, "hitWidthMin": 48, "hitWidthMax": 66, "hitHeight": 48, "railHeight": 58 },
+      "layoutGrid": { "columns": 5, "paddingLTRB": [13, 6, 13, 12], "crossAxisSpacing": 8, "mainAxisSpacing": 10, "rowHeightMin": 56, "rowHeightMax": 140 },
+      "templateGrid": { "columns": 3, "paddingLTRB": [20, 20, 20, 24], "mainAxisSpacing": 18, "crossAxisSpacing": 14, "childAspectRatio": 0.9 },
+      "handle": { "width": 28, "height": 4, "slotHeight": 19 },
+      "toolbarIconSize": 22
+    },
+    "borders": { "layoutSelectedWidth": 1.5, "layoutDefaultWidth": 0.5, "templateSelectedWidth": 2, "templateDefaultWidth": 1, "modeSelectionHeight": 2 },
+    "motion": { "ratioStateDurationMs": 140, "policy": "Preserve existing panel drag/snap behavior and callbacks." },
+    "thumbnails": { "source": "Actual selected photo paths, order, sizes and transforms", "decodedLongestEdgeMaxPhysicalPixelsPerImage": 192, "oneCacheSharedByAllLayoutAndTemplateThumbnails": true, "deduplicateByPath": true, "disposeRemovedStaleAndUnmountedImages": true, "renderer": ["composeCollage", "paintCollageImage"], "productionRasterAssetsAdded": 0 },
+    "contrast": {
+      "method": "WCAG relative luminance on opaque sRGB token pairs; rounded to two decimals",
+      "ratios": { "ink-on-surface": 14.37, "muted-on-surface": 4.91, "accent-on-surface": 5.14, "white-on-accent": 5.59, "white-on-preview": 15.33, "selected-ratio-on-tint": 6.20 },
+      "onTintPolicy": "collageUiOnTint #85311f is used only for selected 12 logical-pixel ratio labels on unchanged #f4d6c0. All other accent uses remain unchanged.",
+      "assertion": "Native capture test asserts the actual resolved selected-ratio widget foreground/background contrast.",
+      "limitation": "These calculations and the selected-ratio assertion do not establish complete accessibility certification."
+    },
+    "preservation": {
+      "interactionBaseline": 238,
+      "preservedSourceProof": "preserved-render-save.json",
+      "outputGeometry": "Existing rectangular collagePatterns; no diagonal composition mode added",
+      "chromeColorsExcludedFromOutputRecipe": true,
+      "existingOutputTextColorsPreserved": true
+    },
+    "evidence": {
+      "nativeSingleScreenCaptures": 15,
+      "hero": { "path": "hero-repro.png", "size": [1254, 1254] },
+      "platform": "Android 12/API31 x86_64 emulator, actual Flutter rendering",
+      "captureSizes": [[390, 844], [360, 800], [900, 1200]],
+      "additionalLayoutRegressionSize": [320, 640],
+      "testedLargeTextScale": 1.3,
+      "flutterTests": { "total": 17, "nativeWidgetScenarios": 11, "unitScenarios": 6 },
+      "staticAnalysisFiles": 6,
+      "nativeExport": "native-export.json: actual NativeCore source-SHA-guarded JPEG export, gallery.publish and gallery.page; originals unchanged",
+      "reviewScope": "F1 visible panel shoulders and F2 selected-ratio text contrast corrected. Final review is limited to F1/F2 and direct regressions; the main task persists final recapture, tests and verdict separately. Initial finish-review.md FIX is historical.",
+      "resultAuthority": "verification.json and the final review record persisted by the main task",
+      "limitations": ["Fixture photographs and controlled photo-management callbacks", "RepaintBoundary captures exclude Android system status bar", "Debug corner banner belongs to test builds", "No physical phone or camera validation", "No Apple build or runtime validation", "No full TalkBack, frame-rate or color-calibration certification", "No HTML/CSS detector for native Flutter", "Final ARM64 APK identity is recorded separately by the main task", "Local delivery only; no public release or backend changes"]
+    }
+  }
+}

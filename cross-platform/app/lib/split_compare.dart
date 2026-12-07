@@ -13,6 +13,7 @@ class SplitCompare extends StatefulWidget {
   const SplitCompare({
     super.key,
     required this.effect,
+    this.initialPlaceholder,
     this.original,
     this.enabled = false,
     this.onRetry,
@@ -26,8 +27,14 @@ class SplitCompare extends StatefulWidget {
     this.originalDetailController,
     this.viewportState,
     this.viewportPlane,
+    this.transformationController,
+    this.fitPreview = false,
+    this.keepFitOnResize = false,
+    this.photoFit = BoxFit.contain,
+    this.effectLabel = '效果',
   });
   final String effect;
+  final Widget? initialPlaceholder;
   final String? original;
   final bool enabled;
   final VoidCallback? onRetry;
@@ -41,18 +48,30 @@ class SplitCompare extends StatefulWidget {
       originalDetailController;
   final EditingViewportState? viewportState;
   final EditingViewportPlane? viewportPlane;
+  final TransformationController? transformationController;
+  final bool fitPreview;
+  final bool keepFitOnResize;
+  final BoxFit photoFit;
+  final String effectLabel;
   @override
   State<SplitCompare> createState() => _SplitCompareState();
 }
 
 class _SplitCompareState extends State<SplitCompare> {
-  final transform = TransformationController();
+  final _transform = TransformationController();
+  TransformationController get transform =>
+      widget.transformationController ?? _transform;
+  TransformationController? fitTransform;
+  TransformationController get displayTransform => widget.fitPreview
+      ? (fitTransform ??= TransformationController())
+      : transform;
   late EditingViewportBinding viewportBinding;
   final ownViewport = EditingViewportState();
   double divider = .5;
   Size viewport = Size.zero;
   Rect imageRect = Rect.zero;
   bool reportScheduled = false;
+  bool hasShownEffectFrame = false;
 
   @override
   void initState() {
@@ -60,6 +79,7 @@ class _SplitCompareState extends State<SplitCompare> {
     viewportBinding = EditingViewportBinding(
       shared: widget.viewportState ?? ownViewport,
       transform: transform,
+      keepFitOnResize: widget.keepFitOnResize,
     );
     transform.addListener(reportViewport);
   }
@@ -73,10 +93,10 @@ class _SplitCompareState extends State<SplitCompare> {
       return;
     }
     final visible = Rect.fromPoints(
-      transform.toScene(Offset.zero),
-      transform.toScene(Offset(viewport.width, viewport.height)),
+      displayTransform.toScene(Offset.zero),
+      displayTransform.toScene(Offset(viewport.width, viewport.height)),
     ).intersect(imageRect);
-    final scale = transform.value.getMaxScaleOnAxis();
+    final scale = displayTransform.value.getMaxScaleOnAxis();
     final region = visible.isEmpty
         ? Rect.zero
         : Rect.fromLTRB(
@@ -118,11 +138,19 @@ class _SplitCompareState extends State<SplitCompare> {
   @override
   void didUpdateWidget(covariant SplitCompare oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.viewportState != widget.viewportState) {
+    if (oldWidget.viewportState != widget.viewportState ||
+        oldWidget.keepFitOnResize != widget.keepFitOnResize ||
+        oldWidget.transformationController != widget.transformationController) {
+      final previous = oldWidget.transformationController ?? _transform;
+      if (previous != transform) {
+        previous.removeListener(reportViewport);
+        transform.addListener(reportViewport);
+      }
       viewportBinding.dispose();
       viewportBinding = EditingViewportBinding(
         shared: widget.viewportState ?? ownViewport,
         transform: transform,
+        keepFitOnResize: widget.keepFitOnResize,
       );
     }
   }
@@ -131,19 +159,30 @@ class _SplitCompareState extends State<SplitCompare> {
   void dispose() {
     viewportBinding.dispose();
     transform.removeListener(reportViewport);
-    transform.dispose();
+    _transform.dispose();
+    fitTransform?.dispose();
     super.dispose();
   }
 
-  Widget image(String path, {EditingDetailPreviewController? details}) => Stack(
+  Widget image(
+    String path, {
+    bool effectSurface = false,
+    EditingDetailPreviewController? details,
+  }) => Stack(
     fit: StackFit.expand,
     children: [
       Image.file(
         File(path),
         width: double.infinity,
         height: double.infinity,
-        fit: BoxFit.contain,
+        fit: widget.photoFit,
         gaplessPlayback: true,
+        frameBuilder: effectSurface && widget.initialPlaceholder != null
+            ? (_, child, frame, synchronous) {
+                if (synchronous || frame != null) hasShownEffectFrame = true;
+                return hasShownEffectFrame ? child : widget.initialPlaceholder!;
+              }
+            : null,
         excludeFromSemantics: true,
         errorBuilder: (_, _, _) => Center(
           child: TextButton(
@@ -167,7 +206,7 @@ class _SplitCompareState extends State<SplitCompare> {
       imageRect = pixels == null || pixels.isEmpty || viewport.isEmpty
           ? Rect.zero
           : Alignment.center.inscribe(
-              applyBoxFit(BoxFit.contain, pixels, viewport).destination,
+              applyBoxFit(widget.photoFit, pixels, viewport).destination,
               Offset.zero & viewport,
             );
       viewportBinding.layout(
@@ -175,14 +214,28 @@ class _SplitCompareState extends State<SplitCompare> {
         imageRect: imageRect,
         plane: widget.viewportPlane,
         active:
+            !widget.fitPreview &&
             TickerMode.valuesOf(context).enabled &&
             (ModalRoute.of(context)?.isCurrent ?? true),
       );
       reportAfterLayout();
       void adjust(double value) =>
           setState(() => divider = value.clamp(0.0, 1.0));
+      final gestures = MediaQuery.systemGestureInsetsOf(context);
+      // The clipping line can reach either endpoint; its 48dp grip stays fully
+      // inside the viewport, beyond the system's edge-back gesture areas.
+      final gripWidth = box.maxWidth.clamp(0.0, 48.0);
+      final maxLeft = (box.maxWidth - gripWidth).clamp(0.0, double.infinity);
+      final safeLeft = (gestures.left + 12).clamp(0.0, maxLeft / 2);
+      final safeRight = (gestures.right + 12).clamp(0.0, maxLeft / 2);
+      final gripLeft = (box.maxWidth * divider - gripWidth / 2).clamp(
+        safeLeft,
+        maxLeft - safeRight,
+      );
       Widget surface(String path) => InteractiveViewer(
-        transformationController: transform,
+        transformationController: displayTransform,
+        panEnabled: !widget.fitPreview,
+        scaleEnabled: !widget.fitPreview,
         minScale: 1,
         maxScale: 32,
         child: SizedBox(
@@ -191,7 +244,11 @@ class _SplitCompareState extends State<SplitCompare> {
           child: Stack(
             fit: StackFit.expand,
             children: [
-              image(path, details: widget.detailController),
+              image(
+                path,
+                effectSurface: true,
+                details: widget.detailController,
+              ),
               if (!widget.enabled &&
                   widget.warning != null &&
                   widget.selectionSize != null)
@@ -271,9 +328,9 @@ class _SplitCompareState extends State<SplitCompare> {
               child: ClipRect(
                 clipper: _FractionClip(divider),
                 child: AnimatedBuilder(
-                  animation: transform,
+                  animation: displayTransform,
                   builder: (_, _) => Transform(
-                    transform: transform.value,
+                    transform: displayTransform.value,
                     alignment: Alignment.topLeft,
                     child: image(
                       widget.original!,
@@ -284,13 +341,22 @@ class _SplitCompareState extends State<SplitCompare> {
               ),
             ),
             Positioned(
-              left: (box.maxWidth * divider - 24).clamp(
-                -24.0,
-                box.maxWidth - 24,
-              ),
+              left: box.maxWidth * divider,
               top: 0,
               bottom: 0,
-              width: 48,
+              child: const IgnorePointer(
+                child: SizedBox(
+                  key: ValueKey('compare-line'),
+                  width: 1,
+                  child: ColoredBox(color: Colors.white),
+                ),
+              ),
+            ),
+            Positioned(
+              left: gripLeft,
+              top: 0,
+              bottom: 0,
+              width: gripWidth,
               child: Focus(
                 onKeyEvent: (_, event) {
                   if (event is! KeyDownEvent) return KeyEventResult.ignored;
@@ -322,7 +388,6 @@ class _SplitCompareState extends State<SplitCompare> {
                     child: Stack(
                       alignment: Alignment.center,
                       children: [
-                        Container(width: 1, color: Colors.white),
                         Container(
                           width: 36,
                           height: 48,
@@ -344,7 +409,11 @@ class _SplitCompareState extends State<SplitCompare> {
               ),
             ),
             const Positioned(left: 12, top: 12, child: _CompareLabel('原图')),
-            const Positioned(right: 12, bottom: 12, child: _CompareLabel('效果')),
+            Positioned(
+              right: 12,
+              bottom: 12,
+              child: _CompareLabel(widget.effectLabel),
+            ),
           ],
         ],
       );

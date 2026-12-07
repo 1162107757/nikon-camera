@@ -1,0 +1,14 @@
+{
+  "androidSdk": 31,
+  "androidScenarios": 40,
+  "widgetScenarios": 17,
+  "dartFilesAnalyzed": 12,
+  "analysisIssues": 0,
+  "coreBoundaryChecks": 2080,
+  "atmosphereChecks": 6,
+  "windowsEditor": "incomplete: host exited before cases completed",
+  "physicalCameraTested": false,
+  "physicalSystemBackGestureTested": false,
+  "nativeColorPixelOutputTested": false,
+  "ios234Built": false
+}

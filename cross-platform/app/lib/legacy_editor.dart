@@ -3,10 +3,13 @@ part of 'editor.dart';
 const _editorYellow = Color(0xffffe335);
 const _editorWhite = Color(0xfff4f5f7);
 const _editorMuted = Color(0xffc8cdca);
+const _editorFilterSurface = Color(0xe5232b26);
+const _editorActionSurface = Color(0x9c101412);
 
 extension _LegacyWorkspace on _EditorPageState {
-  Future<void> openRetouch({bool patch = false}) async {
-    if (!toolsEnabled) return;
+  Future<bool> openRetouch({bool patch = false}) async {
+    if (!toolsEnabled) return false;
+    widget.workbench?.onEditing();
     EditingDetailHandoff? initialDetails, returnDetails, returnOriginalDetails;
     bool Function()? entryCurrent;
     var changed = false;
@@ -32,20 +35,21 @@ extension _LegacyWorkspace on _EditorPageState {
     refreshWorkspace(() {
       retouchDetailHandoffPending = true;
       managingTools = true;
+      workbenchPortraitOpen = widget.workbench != null;
     });
     try {
       await settleLocalAdjustments();
       if (activeJob != null) await widget.state.core.cancel(activeJob!);
-      if (!mounted || !sameOwner) return;
+      if (!mounted || !sameOwner) return false;
       if (!editorFrameMatchesRecipe) {
         discardDetails();
         previewGeneration++;
         previewQueue.reset();
         refreshWorkspace(() => managingTools = false);
         await render(readOnly: true);
-        if (!mounted || !sameOwner) return;
+        if (!mounted || !sameOwner) return false;
         refreshWorkspace(() => managingTools = true);
-        if (!editorFrameMatchesRecipe) return;
+        if (!editorFrameMatchesRecipe) return false;
         captureDetails();
       } else if (initialDetails == null) {
         // An already accepted native tile may have completed while local edits
@@ -87,6 +91,9 @@ extension _LegacyWorkspace on _EditorPageState {
           embeddedLayoutBuilder: embeddedWorkspaceLayout,
           initialFrame: embeddedInitialFrame,
           initialDetails: initialDetails,
+          workbench: widget.workbench != null,
+          initialWorkbenchSection:
+              widget.workbench?.controller._portraitSection ?? 0,
         ),
       );
       final toolEpoch = embeddedToolEpoch;
@@ -103,9 +110,9 @@ extension _LegacyWorkspace on _EditorPageState {
         comparisonDetails?.setEnabled(false);
       });
       final result = await workspace;
-      if (result == null || !current()) return;
+      if (result == null || !current()) return false;
       changed = result['localData'] != (recipe.data['localData'] ?? '');
-      if (!changed) return;
+      if (!changed) return true;
       checkpoint();
       pauseEditorDetails();
       revision++;
@@ -120,16 +127,21 @@ extension _LegacyWorkspace on _EditorPageState {
       });
       panelRevision.value++;
       unawaited(saveDraft().catchError((_) {}));
+      return true;
     } catch (failure) {
       if (mounted) report(context, failure);
+      return false;
     } finally {
       if (mounted) {
         refreshWorkspace(() {
           retouchDetailHandoffPending = false;
           managingTools = false;
+          workbenchPortraitOpen = false;
         });
         if (changed) {
-          unawaited(render());
+          final nextFrame = render();
+          if (widget.workbench != null) workbenchPortraitRender = nextFrame;
+          unawaited(nextFrame);
         } else if (entryCurrent?.call() == true && editorFrameMatchesRecipe) {
           final bindings = editorDetailBindings(viewContext: context);
           final knownViewport = MediaQuery.of(context) == entryMedia;
@@ -153,6 +165,7 @@ extension _LegacyWorkspace on _EditorPageState {
 
   bool get toolsEnabled =>
       restored &&
+      !switchingListPhoto &&
       sameOwner &&
       !leaving &&
       !retouchDetailHandoffPending &&
@@ -432,7 +445,7 @@ extension _LegacyWorkspace on _EditorPageState {
         height: 48,
         child: Center(
           child: Material(
-            color: disk ? const Color(0x9c101412) : Colors.transparent,
+            color: disk ? _editorActionSurface : Colors.transparent,
             shape: const CircleBorder(),
             child: InkWell(
               customBorder: const CircleBorder(),
@@ -459,6 +472,7 @@ extension _LegacyWorkspace on _EditorPageState {
 
   Future<void> history(bool forward) async {
     if (!toolsEnabled || (forward ? redo : undo).isEmpty) return;
+    widget.workbench?.onEditing();
     pauseEditorDetails();
     debounce?.cancel();
     revision++;
@@ -593,7 +607,16 @@ extension _LegacyWorkspace on _EditorPageState {
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     EditorMiddleTitle(
-                      sameOwner ? widget.photo.name : '账号已改变',
+                      sameOwner
+                          ? widget.photo.info['editingBase'] ==
+                                        'RAW_LINEAR_16' &&
+                                    widget.photo.info['rawSource'] is String
+                                ? (widget.photo.info['rawSource'] as String)
+                                      .replaceAll('\\', '/')
+                                      .split('/')
+                                      .last
+                                : widget.photo.name
+                          : '账号已改变',
                       style: const TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.w500,
@@ -609,6 +632,12 @@ extension _LegacyWorkspace on _EditorPageState {
                               name: widget.photo.name,
                               rawSourcePath:
                                   widget.photo.info['rawSource'] as String?,
+                              rawReference:
+                                  widget.photo.info['editingBase'] ==
+                                  'RAW_LINEAR_16',
+                              cameraOriginal:
+                                  widget.photo.info['rawColorStatus'] ==
+                                  'CAMERA_ORIGINAL',
                             )
                           : '请返回相册',
                       maxLines: 1,
@@ -655,11 +684,49 @@ extension _LegacyWorkspace on _EditorPageState {
     ),
   );
 
+  bool get canSwitchListPhoto =>
+      widget.onListPhotoChanged != null &&
+      toolsEnabled &&
+      !compare &&
+      !colorToolActive &&
+      embeddedTool == null &&
+      !exportWindowOpen &&
+      quickJob == null &&
+      editingViewport.zoom <= 1.001;
+
+  Future<void> switchListPhoto(int direction) async {
+    if (!canSwitchListPhoto) return;
+    final location = widget.photoList!;
+    bool current() =>
+        mounted &&
+        sameOwner &&
+        !leaving &&
+        (ModalRoute.of(context)?.isCurrent ?? false);
+    refreshWorkspace(() => switchingListPhoto = true);
+    try {
+      final id = await location.list.adjacent(location.id, direction);
+      if (id == null || !current()) return;
+      final photo = await location.list.resolve(id);
+      if (!current()) return;
+      await saveDraft();
+      if (!current()) return;
+      closingDraftQueued = true;
+      widget.onListPhotoChanged!(photo, PhotoListLocation(location.list, id));
+    } catch (failure) {
+      if (mounted && current()) report(context, failure);
+    } finally {
+      if (mounted) refreshWorkspace(() => switchingListPhoto = false);
+    }
+  }
+
   Widget photoViewport({
+    Widget? initialPlaceholder,
     String? heldComparison,
     Json? heldComparisonRecipe,
     BuildContext? viewContext,
     bool showCompareButton = true,
+    bool compareButtonAtBottom = false,
+    bool compareReadOnly = false,
   }) {
     final details = editorDetailBindings(
       viewContext: viewContext ?? context,
@@ -677,58 +744,72 @@ extension _LegacyWorkspace on _EditorPageState {
           fit: StackFit.expand,
           children: [
             if (preview != null)
-              SplitCompare(
-                effect: heldComparison ?? preview!,
-                original: comparison,
-                enabled: heldComparison == null && compare,
-                effectSize: displayedPhotoSize,
-                detailController: details.effect,
-                originalDetailController: details.original,
-                viewportState: editingViewport,
-                viewportPlane: EditingViewportPlane.fromRecipe(
-                  object(displayedOverlay?['recipe'] ?? recipe.data),
-                  sourceSize: Size(
-                    (displayedOverlay?['sourceWidth'] as num? ??
-                            widget.photo.info['width'] as num? ??
-                            1)
-                        .toDouble(),
-                    (displayedOverlay?['sourceHeight'] as num? ??
-                            widget.photo.info['height'] as num? ??
-                            1)
-                        .toDouble(),
+              PhotoSwipeSurface(
+                canSwipe: () => canSwitchListPhoto && heldComparison == null,
+                onPrevious: () => unawaited(switchListPhoto(-1)),
+                onNext: () => unawaited(switchListPhoto(1)),
+                child: SplitCompare(
+                  effect: heldComparison ?? preview!,
+                  initialPlaceholder: initialPlaceholder,
+                  original: comparison,
+                  enabled: heldComparison == null && compare,
+                  effectSize: displayedPhotoSize,
+                  detailController: details.effect,
+                  originalDetailController: details.original,
+                  viewportState: editingViewport,
+                  transformationController: widget.workbench == null
+                      ? null
+                      : workbenchZoom,
+                  fitPreview: tab == 4 && embeddedTool == null,
+                  keepFitOnResize: widget.workbench != null,
+                  viewportPlane: EditingViewportPlane.fromRecipe(
+                    object(displayedOverlay?['recipe'] ?? recipe.data),
+                    sourceSize: Size(
+                      (displayedOverlay?['sourceWidth'] as num? ??
+                              widget.photo.info['width'] as num? ??
+                              1)
+                          .toDouble(),
+                      (displayedOverlay?['sourceHeight'] as num? ??
+                              widget.photo.info['height'] as num? ??
+                              1)
+                          .toDouble(),
+                    ),
+                    contentRect: histogramContentRect,
                   ),
-                  contentRect: histogramContentRect,
+                  warning:
+                      histogram.visible &&
+                          histogram.warningCurrent &&
+                          !histogram.updating &&
+                          displayedRevision == revision
+                      ? histogram.warning
+                      : null,
+                  warningRect: histogramContentRect,
+                  warningCorner:
+                      (object(recipe.data['border'] ?? {})['template']
+                                  as int? ??
+                              0) <
+                          3
+                      ? .025 *
+                            (object(recipe.data['border'] ?? {})['corner']
+                                    as num? ??
+                                100) /
+                            100
+                      : 0,
+                  selection: regionLayer,
+                  selectionSize:
+                      displayedOverlay == null ||
+                          displayedOverlay!['outputWidth'] is! num ||
+                          displayedOverlay!['outputHeight'] is! num
+                      ? null
+                      : Size(
+                          (displayedOverlay!['outputWidth'] as num).toDouble(),
+                          (displayedOverlay!['outputHeight'] as num).toDouble(),
+                        ),
+                  onRetry: render,
                 ),
-                warning:
-                    histogram.visible &&
-                        histogram.warningCurrent &&
-                        !histogram.updating &&
-                        displayedRevision == revision
-                    ? histogram.warning
-                    : null,
-                warningRect: histogramContentRect,
-                warningCorner:
-                    (object(recipe.data['border'] ?? {})['template'] as int? ??
-                            0) <
-                        3
-                    ? .025 *
-                          (object(recipe.data['border'] ?? {})['corner']
-                                  as num? ??
-                              100) /
-                          100
-                    : 0,
-                selection: regionLayer,
-                selectionSize:
-                    displayedOverlay == null ||
-                        displayedOverlay!['outputWidth'] is! num ||
-                        displayedOverlay!['outputHeight'] is! num
-                    ? null
-                    : Size(
-                        (displayedOverlay!['outputWidth'] as num).toDouble(),
-                        (displayedOverlay!['outputHeight'] as num).toDouble(),
-                      ),
-                onRetry: render,
               )
+            else if (initialPlaceholder != null)
+              initialPlaceholder
             else if (sameOwner)
               const Center(
                 child: CircularProgressIndicator(color: _editorYellow),
@@ -751,8 +832,12 @@ extension _LegacyWorkspace on _EditorPageState {
               ),
             if (showCompareButton)
               Positioned(
-                top: 9,
-                right: 9,
+                top: compareButtonAtBottom ? null : 9,
+                bottom: compareButtonAtBottom ? 12 : null,
+                right: math.max(
+                  12,
+                  MediaQuery.systemGestureInsetsOf(context).right + 8,
+                ),
                 child: SizedBox(
                   width: 48,
                   height: 48,
@@ -760,15 +845,13 @@ extension _LegacyWorkspace on _EditorPageState {
                     color: const Color(0x9c101412),
                     shape: const CircleBorder(),
                     child: IconButton(
+                      key: const Key('editor-compare-toggle'),
                       tooltip: compare ? '显示效果' : '对比原图',
                       onPressed:
                           toolsEnabled && widget.photo.info['raw'] != true
-                          ? () {
-                              refreshWorkspace(() => compare = !compare);
-                              revision++;
-                              debounce?.cancel();
-                              unawaited(render());
-                            }
+                          ? () => toggleEditorComparison(
+                              readOnly: compareReadOnly,
+                            )
                           : null,
                       icon: const HueIcon(
                         HueIconKind.splitCompare,
@@ -781,7 +864,10 @@ extension _LegacyWorkspace on _EditorPageState {
               ),
             // Continuous previews already update the visible photograph. A progress
             // strip per frame flashes; reserve it for initial loading and explicit work.
-            if ((rendering && preview == null) || exporting || analyzingCleanup)
+            if ((rendering && preview == null) ||
+                exporting ||
+                analyzingCleanup ||
+                switchingListPhoto)
               Positioned(
                 left: 0,
                 right: 0,
@@ -828,7 +914,15 @@ extension _LegacyWorkspace on _EditorPageState {
     );
   }
 
-  Widget historyBar() => SizedBox(
+  void toggleEditorComparison({bool readOnly = false}) {
+    widget.workbench?.onEditing();
+    refreshWorkspace(() => compare = !compare);
+    revision++;
+    debounce?.cancel();
+    unawaited(render(readOnly: readOnly));
+  }
+
+  Widget historyBar({bool workbench = false}) => SizedBox(
     height: 48,
     child: Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -848,20 +942,41 @@ extension _LegacyWorkspace on _EditorPageState {
           ),
           Expanded(
             child: Center(
-              child: Text(
-                recipe.data['presetId'] == ''
+              child: PresetDisplayName(
+                state: widget.state,
+                title: recipe.data['presetId'] == ''
                     ? '原图'
                     : '${recipe.data['presetName']}',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+                preset: selectedFilter,
+                presetId: recipe.data['presetId'] as String? ?? '',
+                cameraName: recipe.data['presetCameraName'] as String? ?? '',
+                textAlign: TextAlign.center,
+                cameraStyle: const TextStyle(
+                  color: Colors.white70,
+                  fontSize: 11,
+                ),
                 style: const TextStyle(color: _editorWhite, fontSize: 11),
               ),
             ),
           ),
+          if (workbench)
+            editorButton(
+              HueIconKind.splitCompare,
+              compare ? '显示效果' : '对比原图',
+              toolsEnabled && widget.photo.info['raw'] != true
+                  ? toggleEditorComparison
+                  : null,
+              disk: false,
+            ),
           editorButton(
             HueIconKind.refresh,
             '恢复原图',
-            toolsEnabled ? resetPhoto : null,
+            toolsEnabled
+                ? () {
+                    widget.workbench?.onEditing();
+                    unawaited(resetPhoto());
+                  }
+                : null,
           ),
         ],
       ),
@@ -870,6 +985,10 @@ extension _LegacyWorkspace on _EditorPageState {
 
   void selectWorkspaceMode(int next) {
     if (!toolsEnabled) return;
+    if (next == 10) {
+      unawaited(openLegacyTools(lighting: true));
+      return;
+    }
     if (next == 8) {
       unawaited(openRetouch());
       return;
@@ -886,6 +1005,7 @@ extension _LegacyWorkspace on _EditorPageState {
           for (final entry in [
             (0, '滤镜', HueIconKind.filter),
             (1, '调节', HueIconKind.adjust),
+            (10, '光影', HueIconKind.brightness),
             (3, '裁切', HueIconKind.crop),
             (8, '人像', HueIconKind.person),
             (4, '边框', HueIconKind.frame),
@@ -1067,31 +1187,36 @@ extension _LegacyWorkspace on _EditorPageState {
                       trackShape: const RectangularSliderTrackShape(),
                       padding: EdgeInsets.zero,
                     ),
-                    child: Slider(
-                      // Flutter #193706 caches a blocked Slider's semantics
-                      // ancestry; replace its state when ownership disables it.
-                      key: ValueKey(
-                        'editor-parameter-$parameterIndex-enabled-$toolsEnabled',
+                    child: _AdjustmentSlider(
+                      key: ValueKey(parameterIndex),
+                      onReset: () => resetAdjustment(parameterIndex),
+                      slider: Slider(
+                        // Flutter #193706 caches a blocked Slider's semantics
+                        // ancestry; replace its state when ownership disables it.
+                        key: ValueKey(
+                          'editor-parameter-$parameterIndex-enabled-$toolsEnabled',
+                        ),
+                        min: (parameter['min'] as num).toDouble(),
+                        max: (parameter['max'] as num).toDouble(),
+                        value: value.toDouble(),
+                        onChangeStart: toolsEnabled
+                            ? (_) {
+                                widget.workbench?.onEditing();
+                                beginParameterGesture();
+                                checkpoint();
+                              }
+                            : null,
+                        onChangeEnd: (_) => endParameterGesture(),
+                        onChanged: toolsEnabled
+                            ? (next) => changeAdjustment(
+                                () => adjustmentRecipe.setValue(
+                                  parameterIndex,
+                                  next.round(),
+                                ),
+                                snapshot: false,
+                              )
+                            : null,
                       ),
-                      min: (parameter['min'] as num).toDouble(),
-                      max: (parameter['max'] as num).toDouble(),
-                      value: value.toDouble(),
-                      onChangeStart: toolsEnabled
-                          ? (_) {
-                              beginParameterGesture();
-                              checkpoint();
-                            }
-                          : null,
-                      onChangeEnd: (_) => endParameterGesture(),
-                      onChanged: toolsEnabled
-                          ? (next) => changeAdjustment(
-                              () => adjustmentRecipe.setValue(
-                                parameterIndex,
-                                next.round(),
-                              ),
-                              snapshot: false,
-                            )
-                          : null,
                     ),
                   ),
                 ),
@@ -1112,6 +1237,8 @@ extension _LegacyWorkspace on _EditorPageState {
         if (!compact) SizedBox(height: 12 * scale),
         Expanded(
           child: SingleChildScrollView(
+            key: const PageStorageKey('editor-adjustment-tools'),
+            controller: adjustmentToolsScroll,
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.symmetric(horizontal: 10),
             child: Row(
@@ -1144,9 +1271,7 @@ extension _LegacyWorkspace on _EditorPageState {
                               }
                             : null,
                         onLongPress: toolsEnabled && index >= 0
-                            ? () => changeAdjustment(
-                                () => adjustmentRecipe.setValue(index, 0),
-                              )
+                            ? () => resetAdjustment(index)
                             : null,
                         child: Padding(
                           padding: const EdgeInsets.only(top: 6),
@@ -1218,6 +1343,7 @@ extension _LegacyWorkspace on _EditorPageState {
     owner: owner,
     recipe: recipe.data,
     enabled: toolsEnabled,
+    settingsInDock: true,
     canUndo: undo.isNotEmpty,
     canRedo: redo.isNotEmpty,
     onUndo: () => history(false),
@@ -1244,7 +1370,7 @@ extension _LegacyWorkspace on _EditorPageState {
         outlinedButtonTheme: OutlinedButtonThemeData(
           style: OutlinedButton.styleFrom(
             foregroundColor: _editorWhite,
-            backgroundColor: const Color(0x9c101412),
+            backgroundColor: _editorActionSurface,
             side: BorderSide.none,
             minimumSize: const Size(48, 48),
             shape: const StadiumBorder(),
@@ -1320,11 +1446,17 @@ extension _LegacyWorkspace on _EditorPageState {
             children: [
               backdrop(),
               SafeArea(
+                top: widget.workbench == null,
+                bottom: widget.workbench == null,
+                left: widget.workbench == null,
+                right: widget.workbench == null,
                 child: LayoutBuilder(
                   builder: (context, bounds) {
                     final horizontal = bounds.maxWidth > bounds.maxHeight;
                     editorHorizontalLayout = horizontal;
+                    final workbench = widget.workbench;
                     if (embeddedTool != null) {
+                      if (workbench != null) return embeddedTool!;
                       return Column(
                         children: [
                           editorHeader(),
@@ -1332,31 +1464,61 @@ extension _LegacyWorkspace on _EditorPageState {
                         ],
                       );
                     }
-                    Widget dock() => SizedBox(
-                      height: tab == 9
-                          ? (compact ? 160.0 : 184 * scale)
-                                .clamp(120 + 22 * scale, double.infinity)
-                                .toDouble()
-                          : compact
-                          ? 160
-                          : 184 * scale,
-                      child: tab == 9
-                          ? quickDock()
-                          : tab == 1
-                          ? adjustmentDock(scale, compact)
-                          : tab == 0
-                          ? filterDock()
-                          : tab == 4
-                          ? borderDock()
-                          : tab == 3
-                          ? compositionDock(scale, compact)
-                          : SingleChildScrollView(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 20,
-                              ),
-                              child: controls(),
+                    if (workbench != null) {
+                      return workbenchScene(
+                        workbenchPhotoViewport(workbench),
+                        workbench.controller._tab == null
+                            ? null
+                            : workbenchControls(workbench),
+                      );
+                    }
+                    Widget dock() {
+                      if (tab == 0) {
+                        return DecoratedBox(
+                          decoration: const BoxDecoration(
+                            color: _editorFilterSurface,
+                            borderRadius: BorderRadius.vertical(
+                              top: Radius.circular(20),
                             ),
+                          ),
+                          child: filterDock(),
+                        );
+                      }
+                      return SizedBox(
+                        height: tab == 9
+                            ? (compact ? 160.0 : 184 * scale)
+                                  .clamp(120 + 22 * scale, double.infinity)
+                                  .toDouble()
+                            : compact
+                            ? 160
+                            : 184 * scale,
+                        child: tab == 9
+                            ? quickDock()
+                            : tab == 1
+                            ? adjustmentDock(scale, compact)
+                            : tab == 4
+                            ? borderDock()
+                            : tab == 3
+                            ? compositionDock(scale, compact)
+                            : SingleChildScrollView(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 20,
+                                ),
+                                child: controls(),
+                              ),
+                      );
+                    }
+
+                    Widget controlsBelowPhoto() => Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (histogram.visible) histogramPanel(),
+                        historyBar(),
+                        modeStrip(scale),
+                        dock(),
+                      ],
                     );
+
                     return Column(
                       children: [
                         editorHeader(),
@@ -1368,27 +1530,37 @@ extension _LegacyWorkspace on _EditorPageState {
                                     SizedBox(
                                       width: bounds.maxWidth * .46,
                                       child: SingleChildScrollView(
-                                        child: Column(
-                                          children: [
-                                            if (histogram.visible)
-                                              histogramPanel(),
-                                            historyBar(),
-                                            modeStrip(scale),
-                                            dock(),
-                                          ],
-                                        ),
+                                        child: controlsBelowPhoto(),
                                       ),
                                     ),
                                   ],
                                 )
-                              : Column(
-                                  children: [
-                                    Expanded(child: photoViewport()),
-                                    if (histogram.visible) histogramPanel(),
-                                    historyBar(),
-                                    modeStrip(scale),
-                                    dock(),
-                                  ],
+                              : LayoutBuilder(
+                                  builder: (context, portrait) {
+                                    final photoSpace = math.min(
+                                      96.0,
+                                      portrait.maxHeight / 3,
+                                    );
+                                    return Column(
+                                      children: [
+                                        Expanded(child: photoViewport()),
+                                        if (tab == 0)
+                                          ConstrainedBox(
+                                            constraints: BoxConstraints(
+                                              maxHeight:
+                                                  portrait.maxHeight -
+                                                  photoSpace,
+                                            ),
+                                            child: SingleChildScrollView(
+                                              reverse: true,
+                                              child: controlsBelowPhoto(),
+                                            ),
+                                          )
+                                        else
+                                          controlsBelowPhoto(),
+                                      ],
+                                    );
+                                  },
                                 ),
                         ),
                         if (exporting)

@@ -1,0 +1,7 @@
+{
+  "lib/photo_collage.dart": "88aeb5afca733d7a91b357d9f5c35712dc6ffb6d2cc5161ba5cd700faa876a52",
+  "lib/collage_workspace.dart": "590e60a96325e238e110f04c46be3568ad9756918e2cfd83966acc7d4b319dfe",
+  "lib/collage_viewport.dart": "eeb7e79a82d9ad8a15ed5c66b00e7760b33393eb995bdd37f1c46e020b89744f",
+  "lib/collage_composition.dart": "8455c5f4f999a70789ffea127a5abfddb3b027e1b684bbab4186f41d2c7e1503",
+  "pubspec.yaml": "7991671429334775659a5ec5391f37ecc22ff4472982607544da032228213fd1"
+}

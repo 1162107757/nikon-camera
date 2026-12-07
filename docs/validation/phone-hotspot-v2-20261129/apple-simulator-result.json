@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "runId": "68889d32-86f5-43fa-af34-1ab3a811f5ff",
+  "success": true,
+  "results": {
+    "Native codecs and LibRaw retain originals, dimensions and white highlights": "success"
+  },
+  "sourceCommit": "3774219a4cc8335cb524d6c9a5a349375fea6664",
+  "fixtureSha256": "8db9ebc456ba96af1561540c0e5a46aa958a9fbc2212ef4914fca66d42c19dfb"
+}

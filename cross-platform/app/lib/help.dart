@@ -10,9 +10,13 @@ import 'domain.dart';
 import 'theme.dart';
 import 'widgets.dart';
 import 'app_stability.dart';
+import 'support.dart';
 
-const hueviaVersion = '0.31.0-dev';
-const hueviaBuild = 219;
+const hueviaVersion = String.fromEnvironment(
+  'HUEVIA_VERSION',
+  defaultValue: '0.31.0-dev',
+);
+const hueviaBuild = int.fromEnvironment('HUEVIA_BUILD', defaultValue: 219);
 
 Future<Json> diagnosticSnapshot(AppState state) async {
   final core = state.core;
@@ -29,7 +33,8 @@ Future<Json> diagnosticSnapshot(AppState state) async {
     read('camera.diagnostics'),
     AppStability.snapshot(),
   ]);
-  final gallery = values[0], camera = values[1];
+  final gallery = values[0], camera = values[1], appStability = values[2];
+  final android = Platform.isAndroid || appStability['platform'] == 'android';
   // Both producers are bounded. Keep a strict token alphabet as a second
   // boundary: filenames, endpoint addresses and exception text are excluded.
   final trace = (camera['trace'] as String? ?? '')
@@ -47,8 +52,8 @@ Future<Json> diagnosticSnapshot(AppState state) async {
     'schema': 1,
     'createdAt': DateTime.now().toUtc().toIso8601String(),
     'application': {
-      'version': hueviaVersion,
-      'build': hueviaBuild,
+      'version': android ? appStability['currentAppVersion'] : hueviaVersion,
+      'build': android ? appStability['currentAppBuild'] : hueviaBuild,
       'platform': Platform.operatingSystem,
       'systemVersion': Platform.operatingSystemVersion,
     },
@@ -87,7 +92,7 @@ Future<Json> diagnosticSnapshot(AppState state) async {
           : 0,
       'trace': trace,
     },
-    'appStability': values[2],
+    'appStability': appStability,
     'operations': core.recentOperations
         .take(128)
         .map(
@@ -113,7 +118,7 @@ class HelpPage extends StatelessWidget {
       children: [
         _HelpCard(
           '预设与在线库',
-          '在「预设」添加 NCP、NP3，或切换「在线预设」浏览已发布内容。在线预设下载后可离线编辑；在我的预设中长按卡片或打开详情，可置顶多个预设，最近置顶的排在前面。筛选中的风格、格式和下载状态会分别记住。',
+          '在「预设」添加 NCP、NP2、NP3，或切换「在线预设」浏览已发布内容。在线预设下载后可离线编辑；在我的预设中长按卡片或打开详情，可置顶多个预设，最近置顶的排在前面。筛选中的风格、格式和下载状态会分别记住。',
         ),
         _HelpCard(
           '手机照片与权限',
@@ -153,7 +158,7 @@ class HelpPage extends StatelessWidget {
         ),
         _HelpCard(
           '更新与旧版资料',
-          '在设置中检查更新，Android 下载核对后打开系统安装；iOS 下载未签名 IPA 后自行签名安装。旧 Android 先安装同签名维护版导出资料包，iOS 可从文件中的旧版资料导入。迁入前可检查清单，旧账号需重新登录。',
+          '在设置中检查更新，Android 下载核对后打开系统安装；iOS 在浏览器下载 IPA 后自行签名安装。旧 Android 先安装同签名维护版导出资料包，iOS 可从文件中的旧版资料导入。迁入前可检查清单，旧账号需重新登录。',
         ),
         const SizedBox(height: 8),
         FilledButton(
@@ -311,8 +316,16 @@ class _DiagnosticsPageState extends State<DiagnosticsPage> {
   );
 }
 
-class AboutPage extends StatelessWidget {
+class AboutPage extends StatefulWidget {
   const AboutPage({super.key});
+
+  @override
+  State<AboutPage> createState() => _AboutPageState();
+}
+
+class _AboutPageState extends State<AboutPage> {
+  late final support = const SupportService().settings();
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: const HueHeader(title: '关于 Huevia', back: true),
@@ -326,6 +339,24 @@ class AboutPage extends StatelessWidget {
         const SizedBox(height: 8),
         const Text('$hueviaVersion · $hueviaBuild'),
         const SizedBox(height: 24),
+        FutureBuilder<SupportSettings>(
+          future: support,
+          builder: (context, snapshot) {
+            final settings = snapshot.data;
+            if (settings == null || !settings.enabled) {
+              return const SizedBox.shrink();
+            }
+            return ListTile(
+              leading: const Icon(Icons.favorite_border_rounded),
+              title: const Text('支持开发'),
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: () => hueRootPage<void>(
+                context,
+                MaterialPageRoute(builder: (_) => SupportPage(settings: settings)),
+              ),
+            );
+          },
+        ),
         const _HelpCard('摄影与色彩', '预设浏览、本地管理、照片编辑和相机原片接收。手机预设模拟效果与相机实拍可能存在差异。'),
         const _HelpCard(
           '开源组件',

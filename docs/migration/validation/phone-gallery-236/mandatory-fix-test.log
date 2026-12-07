@@ -1,0 +1,7 @@
+00:00 +0: loading D:/dev/ai-project/nikon-camera/cross-platform/app/test/app_launch_services_test.dart
+00:00 +0: mandatory update is scheduled while anonymous usage is still pending
+00:00 +1: optional reminder waits for probability sync and tolerates usage failure
+00:00 +2: same version can remind again next launch after an earlier dismissal
+00:00 +3: one draw per launch; probability boundaries and mandatory updates
+00:00 +4: anonymous ID is a random UUID and has no account or hardware identifier
+00:00 +5: All tests passed!

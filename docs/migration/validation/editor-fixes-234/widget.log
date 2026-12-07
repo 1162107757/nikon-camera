@@ -1,0 +1,19 @@
+00:00 +0: loading D:/dev/ai-project/nikon-camera/.tooling/fixes234/cross-platform/app/test/palette_workspace_test.dart
+00:00 +0: D:/dev/ai-project/nikon-camera/.tooling/fixes234/cross-platform/app/test/palette_workspace_test.dart: Fixed wide pad hides toolbar and retains values at (Size(320.0, 640.0), 1.3)
+00:00 +1: D:/dev/ai-project/nikon-camera/.tooling/fixes234/cross-platform/app/test/palette_workspace_test.dart: Fixed wide pad hides toolbar and retains values at (Size(320.0, 640.0), 1.3)
+00:00 +2: D:/dev/ai-project/nikon-camera/.tooling/fixes234/cross-platform/app/test/palette_workspace_test.dart: Fixed wide pad hides toolbar and retains values at (Size(320.0, 640.0), 1.3)
+00:00 +3: D:/dev/ai-project/nikon-camera/.tooling/fixes234/cross-platform/app/test/camera_slots_ui_test.dart: NP3 omitted parameters stay informative and allow explicit import
+00:01 +4: D:/dev/ai-project/nikon-camera/.tooling/fixes234/cross-platform/app/test/camera_slots_ui_test.dart: NP3 omitted parameters stay informative and allow explicit import
+00:01 +5: D:/dev/ai-project/nikon-camera/.tooling/fixes234/cross-platform/app/test/camera_slots_ui_test.dart: NP3 omitted parameters stay informative and allow explicit import
+00:01 +6: D:/dev/ai-project/nikon-camera/.tooling/fixes234/cross-platform/app/test/palette_workspace_test.dart: Fixed wide pad hides toolbar and retains values at (Size(812.0, 375.0), 2.0)
+00:01 +7: D:/dev/ai-project/nikon-camera/.tooling/fixes234/cross-platform/app/test/camera_slots_ui_test.dart: Embedded import stays reachable in landscape with doubled system text
+00:01 +8: D:/dev/ai-project/nikon-camera/.tooling/fixes234/cross-platform/app/test/palette_workspace_test.dart: Photo control taps and escaping pad gestures do not dismiss the pad
+00:01 +9: D:/dev/ai-project/nikon-camera/.tooling/fixes234/cross-platform/app/test/camera_slots_ui_test.dart: C1-C9 are three columns; selection and canceled deletion never mutate the camera
+00:01 +10: D:/dev/ai-project/nikon-camera/.tooling/fixes234/cross-platform/app/test/palette_workspace_test.dart: Disabled state cannot collapse reset or apply
+00:01 +11: D:/dev/ai-project/nikon-camera/.tooling/fixes234/cross-platform/app/test/camera_slots_ui_test.dart: Import confirms target 209 exactly once and only actual verified readback produces the success page
+00:01 +12: D:/dev/ai-project/nikon-camera/.tooling/fixes234/cross-platform/app/test/camera_slots_ui_test.dart: resultUnknown never displays readback success or retries the mutation
+00:02 +13: D:/dev/ai-project/nikon-camera/.tooling/fixes234/cross-platform/app/test/camera_slots_ui_test.dart: rejected never displays readback success or retries the mutation
+00:02 +14: D:/dev/ai-project/nikon-camera/.tooling/fixes234/cross-platform/app/test/camera_slots_ui_test.dart: Preset readback and uncertain camera parameters have separate outcomes and manual confirmation
+00:02 +15: D:/dev/ai-project/nikon-camera/.tooling/fixes234/cross-platform/app/test/camera_slots_ui_test.dart: A late execute result cannot replace a new account or close a different session
+00:02 +16: D:/dev/ai-project/nikon-camera/.tooling/fixes234/cross-platform/app/test/camera_slots_ui_test.dart: Optional Kelvin and exposure choices are forwarded to the same guarded slot plan
+00:03 +17: All tests passed!

@@ -37,6 +37,11 @@ public final class ProjectBoundaryTest {
         Map<String,Object> add=SharedRuntime.map("projectId",id,"path",source.toString(),"name","DSC_0123.JPG");
         yes(((Number)call(projects,"project.add",add).get("photoCount")).intValue()==1);
         yes(((Number)call(projects,"project.add",add).get("photoCount")).intValue()==1);
+        Map<String,Object> entry=rows(call(projects,"project.list",SharedRuntime.map("workbench",true)),"items").get(0);
+        yes(Files.isSameFile(Paths.get((String)entry.get("coverPath")),source)&&Boolean.FALSE.equals(entry.get("coverRaw")));
+        yes(((Number)entry.get("lastReceivedAt")).longValue()==source.toFile().lastModified());
+        yes(!entry.containsKey("photos")&&!entry.containsKey("tasks"));
+        yes(!rows(call(projects,"project.list",SharedRuntime.map()),"items").get(0).containsKey("coverPath"));
         Path bad=root.resolve("originals/bad.jpg");Files.write(bad,new byte[]{1,2,3,4});rejects(()->call(projects,"project.add",SharedRuntime.map("projectId",id,"path",bad.toString(),"name","bad.jpg")));
         Path outside=temporary.resolve("outside.jpg");Files.write(outside,jpeg);rejects(()->call(projects,"project.add",SharedRuntime.map("projectId",id,"path",outside.toString(),"name","outside.jpg")));
         byte[] preset=NcpCompatibilityFixtures.ncp();Path incoming=root.resolve("incoming.ncp");Files.write(incoming,preset);

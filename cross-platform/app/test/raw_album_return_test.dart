@@ -10,6 +10,8 @@ import 'package:go_router/go_router.dart';
 import 'package:huevia/domain.dart';
 import 'package:huevia/editor.dart';
 import 'package:huevia/photos.dart';
+import 'package:huevia/photo_list_navigation.dart';
+import 'package:huevia/photo_swipe_surface.dart';
 import 'package:huevia/raw_develop.dart';
 import 'package:huevia/theme.dart';
 
@@ -38,6 +40,7 @@ class _RawReturnCore extends fixtures.MenuCore {
   String get rawPath => '$root/originals/roundtrip.dng';
   String get plainPath => '$root/originals/plain.jpg';
   int pickerCalls = 0, galleryImports = 0, developments = 0, copies = 0;
+  bool failDevelopment = false;
   Completer<Json?>? picker;
   Completer<Json>? galleryImport;
   Json get selectedRaw => {'path': rawPath, 'name': 'roundtrip.dng'};
@@ -109,6 +112,7 @@ class _RawReturnCore extends fixtures.MenuCore {
           'raw': (payload['path'] as String).endsWith('.dng'),
         };
       case 'media.rawDevelop':
+        if (failDevelopment) throw const AppFailure('无法显影此 RAW');
         calls.add((operation, payload));
         final output = File('$root/raw-editor/full-${++developments}.jpg');
         output.writeAsBytesSync(jpegBytes);
@@ -116,7 +120,12 @@ class _RawReturnCore extends fixtures.MenuCore {
           'path': output.path,
           'sourceSha': 'a' * 64,
           'settings': payload['settings'],
-          'rawColorStatus': 'native boundary fixture',
+          if (payload['settings']?['appearance'] == 'RAW_CAMERA_REFERENCE')
+            'editingBase': 'RAW_LINEAR_16',
+          'rawColorStatus':
+              payload['settings']?['appearance'] == 'RAW_CAMERA_REFERENCE'
+              ? 'RAW_CAMERA_REFERENCE'
+              : 'native boundary fixture',
         };
     }
     return super.call(operation, payload, jobId);
@@ -193,8 +202,15 @@ void main() {
                 final photo = state.photos.singleWhere(
                   (photo) => photo.id == route.pathParameters['id'],
                 );
+                if (photo.info['raw'] == true) rawRoutes++;
+                if (route.extra case final PhotoListLocation location) {
+                  return PhotoListEditor(
+                    state: state,
+                    photo: photo,
+                    location: location,
+                  );
+                }
                 if (photo.info['raw'] == true) {
-                  rawRoutes++;
                   return RawDevelopPage(
                     key: ValueKey('raw-${photo.id}'),
                     state: state,
@@ -216,7 +232,7 @@ void main() {
           await tester.runAsync(
             () => Future<void>.delayed(const Duration(milliseconds: 20)),
           );
-          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 20));
           router.dispose();
           state.dispose();
           PaintingBinding.instance.imageCache.clear();
@@ -291,6 +307,43 @@ void main() {
             .photo;
         expect(working.path.endsWith('.jpg'), isTrue);
         expect(working.info['rawSource'], core.rawPath);
+        if (phone) {
+          Future<void> swipe(double dx, String destination) async {
+            final surface = find.byType(PhotoSwipeSurface);
+            await _until(
+              tester,
+              () =>
+                  surface.evaluate().isNotEmpty &&
+                  tester.widget<PhotoSwipeSurface>(surface).canSwipe!(),
+              'Current image ready',
+            );
+            await tester.drag(surface, Offset(dx, 0));
+            await _until(
+              tester,
+              () =>
+                  tester
+                      .widget<EditorPage>(find.byType(EditorPage))
+                      .photo
+                      .path ==
+                  destination,
+              'A single horizontal drag opens the adjacent photo',
+            );
+          }
+
+          expect(core.galleryImports, 1);
+          await swipe(-130, plain.path);
+          expect(core.galleryImports, 2);
+          expect(
+            core.calls.any(
+              (call) =>
+                  call.$1 == 'draft.save' && call.$2['path'] == working.path,
+            ),
+            isTrue,
+          );
+          await swipe(130, working.path);
+          expect(core.developments, 1);
+          expect(core.galleryImports, 2);
+        }
 
         for (var repeat = 0; repeat < 2; repeat++) {
           await tester.tap(find.bySemanticsLabel('返回相册'));
@@ -318,8 +371,112 @@ void main() {
           );
           expect(core.developments, 1);
         }
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump(const Duration(milliseconds: 20));
         expect(tester.takeException(), isNull);
       },
     );
   }
+
+  testWidgets(
+    'Swipe away from a failed RAW; back closes a pending next-photo import',
+    (tester) async {
+      final directory = Directory.systemTemp.createTempSync(
+        'huevia-raw-swipe-error-',
+      );
+      final core = _RawReturnCore(
+        directory.path,
+        File('../../app/src/main/assets/preset-showcase/portrait-smile.jpg')
+            .readAsBytesSync(),
+      )..failDevelopment = true;
+      final raw = Photo(core.rawPath, 'broken.dng', {
+        'raw': true,
+        'width': 640,
+        'height': 960,
+      });
+      final jpeg = Photo(core.plainPath, 'plain.jpg', {
+        'width': 640,
+        'height': 960,
+      });
+      final state = AppState(core)
+        ..session = {
+          'user': {'id': 'alice'},
+        }
+        ..photos = [raw, jpeg];
+      final pending = Completer<Photo>();
+      var requested = false;
+      final list = PhotoListNavigation(
+        ids: ['raw', 'jpeg', 'pending'],
+        resolve: (id) async {
+          if (id == 'pending') {
+            requested = true;
+            return pending.future;
+          }
+          return id == 'raw' ? raw : jpeg;
+        },
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: hueviaTheme(Brightness.light),
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: TextButton(
+                onPressed: () => openPhotoListEditor(
+                  context,
+                  state,
+                  raw,
+                  PhotoListLocation(list, 'raw'),
+                ),
+                child: const Text('相册入口'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('相册入口'));
+      final rawArea = find.byKey(const ValueKey('raw-list-photo-surface'));
+      await _until(
+        tester,
+        () => rawArea.evaluate().isNotEmpty,
+        'Failed RAW exposes its image area',
+      );
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.drag(rawArea, const Offset(-150, 0));
+      final image = find.byType(PhotoSwipeSurface);
+      await _until(
+        tester,
+        () =>
+            find.byType(EditorPage).evaluate().isNotEmpty &&
+            image.evaluate().isNotEmpty &&
+            tester.widget<PhotoSwipeSurface>(image).canSwipe!(),
+        'JPEG editor is ready after the failed RAW',
+      );
+      await tester.drag(image, const Offset(-150, 0));
+      await tester.pump();
+      expect(requested, isTrue);
+      await tester.tap(find.bySemanticsLabel('返回相册'));
+      await _until(
+        tester,
+        () => find.byType(EditorPage).evaluate().isEmpty,
+        'Close returns to the calling gallery immediately',
+      );
+      pending.complete(raw);
+      await tester.pumpAndSettle();
+      expect(find.text('相册入口'), findsOneWidget);
+      expect(find.byType(RawDevelopPage), findsNothing);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+      state.dispose();
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 30)),
+      );
+      PaintingBinding.instance.imageCache.clear();
+      PaintingBinding.instance.imageCache.clearLiveImages();
+      try {
+        directory.deleteSync(recursive: true);
+      } on FileSystemException catch (error) {
+        if (!Platform.isWindows || error.osError?.errorCode != 32) rethrow;
+      }
+    },
+  );
 }

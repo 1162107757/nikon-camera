@@ -33,6 +33,20 @@ final class SharedLiveIngest {
     }
     SharedLiveIngest(File root)throws IOException{this.root=root.getCanonicalFile();}
 
+    String committedOriginalHash(Map<String,Object> p,String camera)throws IOException{
+        String owner=text(p,"owner",64),project=text(p,"projectId",64),key=hash(p,"objectKey");
+        Map<String,Object> state=read(file(owner,project,camera),project,camera);
+        if(state==null||!identifier(p,"session").equals(state.get("session"))
+                ||!identifier(p,"watchId").equals(state.get("watchId")))return null;
+        Object row=entries(state).get(key);
+        if(row==null)return null;
+        Map<String,Object> entry=object(row);
+        if(!"done".equals(entry.get("status")))return null;
+        File original=new File(root,"originals/"+text(entry,"sourceFileName",80));
+        return original.equals(original.getCanonicalFile())&&original.isFile()&&original.length()==size(entry)
+                ?hash(entry,"sha256"):null;
+    }
+
     Map<String,Object> request(String operation,String owner,String projectId,Map<String,Object> p,BooleanSupplier cancel,Project project)throws IOException{
         check(cancel);String camera=hash(p,"cameraId"),key=projectId+":"+camera;
         File file=file(owner,projectId,camera);Map<String,Object> state=read(file,projectId,camera);
@@ -48,7 +62,8 @@ final class SharedLiveIngest {
             if(mode.equals("resume")){
                 if(state==null||!Boolean.TRUE.equals(state.get("active")))throw new IOException("此拍摄任务已停止，请重新开始拍摄。");
                 if(!trusted||!Boolean.TRUE.equals(state.get("trustedCamera")))throw new IOException("相机身份无法确认，请重新开始拍摄。");
-                if(!selectedFormat.equals(format(state)))throw new IOException("上次拍摄接收格式不同，请选择原格式后继续。");
+                if(!selectedFormat.equals("mixed")&&!selectedFormat.equals(format(state)))throw new IOException("上次拍摄接收格式不同，请选择原格式后继续。");
+                state.put("format",selectedFormat);
                 // Discovery normalizes removed entries and first-readable cards
                 // while starting. Those changes are not replayed by the next poll.
                 state.put("cursor",cursor(p.get("cursor")));
@@ -84,7 +99,7 @@ final class SharedLiveIngest {
             List<Object> acknowledged=new ArrayList<>();List<?> items=list(p,"items",60);
             Map<String,Object> preset=null;
             for(Object raw:items){
-                check(cancel);Map<String,Object> incoming=item(raw);if(raw(incoming)!=format(state).equals("raw"))throw new IOException("相机新照片格式与当前拍摄任务不符。");String objectKey=(String)incoming.get("objectKey");Map<String,Object> known=entries(state).containsKey(objectKey)?object(entries(state).get(objectKey)):null;
+                check(cancel);Map<String,Object> incoming=item(raw);if(!acceptsFormat(state,incoming))throw new IOException("相机新照片格式与当前拍摄任务不符。");String objectKey=(String)incoming.get("objectKey");Map<String,Object> known=entries(state).containsKey(objectKey)?object(entries(state).get(objectKey)):null;
                 if(known!=null){
                     same(incoming,known);
                     if("done".equals(known.get("status")))acknowledged.add(objectKey);
@@ -116,7 +131,7 @@ final class SharedLiveIngest {
             return snapshot(state,owner,key);
         }
         if(operation.equals("project.live.commit")){
-            if(raw(p)!=raw(entry)||raw(entry)!=format(state).equals("raw")||number(p,"handle")!=number(entry,"handle")||number(p,"storage")!=number(entry,"storage")||!text(p,"name",240).equals(entry.get("name"))||size(p)!=size(entry))throw new IOException("相机收片回执与当前照片不符。");
+            if(raw(p)!=raw(entry)||!acceptsFormat(state,entry)||number(p,"handle")!=number(entry,"handle")||number(p,"storage")!=number(entry,"storage")||!text(p,"name",240).equals(entry.get("name"))||size(p)!=size(entry))throw new IOException("相机收片回执与当前照片不符。");
             String sha=hash(p,"sha256");
             if(entry.containsKey("sha256")&&!sha.equals(entry.get("sha256")))throw new IOException("同一相机照片的原文件校验已变化，未覆盖。");
             project.validate(entry,p);check(cancel);
@@ -164,7 +179,10 @@ final class SharedLiveIngest {
     private static Map<String,Object> cursor(Object raw)throws IOException{
         Map<String,Object> p=object(raw),rows=new LinkedHashMap<>();
         for(Object value:baselineRows(p)){Map<String,Object> row=cursorRow(value);String key=pair(row);if(rows.put(key,row)!=null)throw new IOException("相机基线包含重复照片索引。");}
-        Map<String,Object> result=SharedRuntime.map("format",format(p),"initializedStorages",storages(p.get("initializedStorages")));putBaseline(result,new ArrayList<>(rows.values()));return result;
+        Map<String,Object> result=SharedRuntime.map("format",format(p),"initializedStorages",storages(p.get("initializedStorages")));
+        if(p.containsKey("queueScope"))result.put("queueScope",SharedCameraLiveDiscovery.queueScope(p));
+        putBaseline(result,new ArrayList<>(rows.values()));
+        return result;
     }
     private static List<Object> baselineRows(Map<String,Object> p)throws IOException{
         List<Object> result=new ArrayList<>(list(p,"baseline",MAX_OBJECTS));
@@ -220,7 +238,7 @@ final class SharedLiveIngest {
         for(Map.Entry<String,Object> row:all.entrySet()){
             Map<String,Object> entry=object(row.getValue());item(entry);if(!hash(entry,"objectKey").equals(row.getKey()))throw new IOException("自动收片记录身份不符。");preset(entry);text(entry,"error",240);String status=text(entry,"status",16);
             if(!status.equals("waiting")&&!status.equals("error")&&!status.equals("received")&&!status.equals("done"))throw new IOException("自动收片记录状态无效。");
-            if(!status.equals("done")&&raw(entry)!=format(state).equals("raw"))throw new IOException("自动收片待接收原片格式不符。");
+            if(!status.equals("done")&&!acceptsFormat(state,entry))throw new IOException("自动收片待接收原片格式不符。");
             if(status.equals("received")||status.equals("done")){if(!(hash(entry,"sha256")+(raw(entry)?".nef":".jpg")).equals(text(entry,"sourceFileName",80)))throw new IOException("自动收片原文件记录无效。");}
         }
         return state;
@@ -238,7 +256,10 @@ final class SharedLiveIngest {
         try{try(FileOutputStream output=new FileOutputStream(temporary)){output.write(encoded);output.getFD().sync();}Files.move(temporary.toPath(),file.toPath(),StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);}finally{Files.deleteIfExists(temporary.toPath());}
     }
     private static Map<String,Object> entries(Map<String,Object> state)throws IOException{return object(state.get("entries"));}
-    private static String format(Map<String,Object> value)throws IOException{Object raw=value.get("format");if(raw==null)return "jpeg";if(!(raw instanceof String)||!raw.equals("jpeg")&&!raw.equals("raw"))throw new IOException("自动收片格式无效。");return (String)raw;}
+    private static boolean acceptsFormat(Map<String,Object> state,Map<String,Object> item)throws IOException{
+        String selected=format(state);return selected.equals("mixed")||raw(item)==selected.equals("raw");
+    }
+    private static String format(Map<String,Object> value)throws IOException{Object raw=value.get("format");if(raw==null)return "jpeg";if(!raw.equals("jpeg")&&!raw.equals("raw")&&!raw.equals("mixed"))throw new IOException("自动收片格式无效。");return (String)raw;}
     private static boolean raw(Map<String,Object> value)throws IOException{Object raw=value.get("raw");if(raw!=null&&!(raw instanceof Boolean))throw new IOException("自动收片原片格式标记无效。");return Boolean.TRUE.equals(raw);}
     private static int pendingCount(Map<String,Object> state)throws IOException{int count=0;for(Object value:entries(state).values())if(!"done".equals(object(value).get("status")))count++;return count;}
     private static Map<String,Object> object(Object value)throws IOException{return SharedRuntime.object(value);}

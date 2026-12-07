@@ -1,0 +1,19 @@
+{
+  "apk": "D:\\dev\\ai-project\\nikon-camera\\dist\\migration234\\huevia-0.31.0-dev-234-android-arm64.apk",
+  "bytes": 53591862,
+  "sha256": "02530e2b44a7f11a9e845d31cf95c8485e3bce52910698ee27e809a9724002ae",
+  "abi": "arm64-v8a",
+  "mode": "release",
+  "nativeLibraries": 8,
+  "verified": true,
+  "rawJniCallbacksPreserved": true,
+  "rawJniInfoConstructorPreserved": true,
+  "rawThumbnailCallbacksPreserved": true,
+  "liteRtReflectedFactoryPreserved": true,
+  "r8MappingSha256": "67f670bc235c7560e407d13cd8199a84bf54a3fc5d9a13087191f8c2e2b555bb",
+  "nativeAssetsPreserved": 47,
+  "regeneratedArtProfiles": [
+    "assets/dexopt/baseline.prof",
+    "assets/dexopt/baseline.profm"
+  ]
+}

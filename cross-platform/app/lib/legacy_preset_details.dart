@@ -3,6 +3,10 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import 'domain.dart';
+import 'preset_display_name.dart';
+import 'preset_format_conversion.dart';
+import 'preset_showcase_compare.dart';
+import 'profile.dart';
 import 'theme.dart';
 import 'widgets.dart';
 import 'camera.dart';
@@ -17,19 +21,20 @@ class LegacyPresetDetails extends StatefulWidget {
     required this.onShare,
     required this.onCategory,
     required this.onRemove,
-    required this.onDownload,
+    this.onSaved,
     this.focusCommentId = '',
   });
   final AppState state;
   final Preset preset;
   final String focusCommentId;
-  final VoidCallback onShare, onCategory, onRemove, onDownload;
+  final VoidCallback onShare, onCategory, onRemove;
+  final VoidCallback? onSaved;
   @override
   State<LegacyPresetDetails> createState() => _LegacyPresetDetailsState();
 }
 
 class _LegacyPresetDetailsState extends State<LegacyPresetDetails> {
-  bool original = false, pinning = false, importing = false;
+  bool pinning = false, importing = false, saving = false;
   late bool pinned = widget.preset.pinned;
   Future<void> togglePin() async {
     if (pinning) return;
@@ -78,6 +83,32 @@ class _LegacyPresetDetailsState extends State<LegacyPresetDetails> {
     }
   }
 
+  Future<void> saveOnline() async {
+    if (saving) return;
+    final state = widget.state, preset = widget.preset;
+    setState(() => saving = true);
+    String? owner;
+    bool current() =>
+        identical(state, widget.state) &&
+        identical(preset, widget.preset) &&
+        ModalRoute.isCurrentOf(context) != false &&
+        (owner == null || owner == state.signedInOwner);
+    try {
+      owner = await signInForPresetSave(context, state);
+      if (!mounted || owner == null || !current()) return;
+      await state.downloadOnlinePreset(preset, owner);
+      if (!mounted || !current()) return;
+      await state.refreshLibrary();
+      if (!mounted || !current()) return;
+      report(context, '已保存到我的预设');
+      widget.onSaved?.call();
+    } catch (failure) {
+      if (mounted && current()) report(context, failure);
+    } finally {
+      if (mounted) setState(() => saving = false);
+    }
+  }
+
   late final Future<Json> inspection = widget.preset.online
       ? Future.value({})
       : widget.state.core.call('library.inspect', {'id': widget.preset.id});
@@ -102,66 +133,22 @@ class _LegacyPresetDetailsState extends State<LegacyPresetDetails> {
                       aspectRatio: 1.25,
                       child: ClipRRect(
                         borderRadius: BorderRadius.circular(26),
-                        child: Stack(
-                          fit: StackFit.expand,
-                          children: [
-                            PresetImage(
-                              preset: preset,
-                              original: original,
-                              detail: true,
-                              core: widget.state.core,
-                              owner:
-                                  widget.state.session['user']?['id']
-                                      as String? ??
-                                  '',
-                            ),
-                            Positioned(
-                              top: 8,
-                              right: 8,
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                  vertical: 4,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xaa000000),
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                                child: Text(
-                                  original ? '原图' : '预设效果',
-                                  style: TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 10,
-                                  ),
-                                ),
-                              ),
-                            ),
-                            if (!preset.online)
-                              Positioned(
-                                right: 14,
-                                bottom: 12,
-                                child: FilledButton(
-                                  style: FilledButton.styleFrom(
-                                    backgroundColor: const Color(0xe62c3037),
-                                    foregroundColor: Colors.white,
-                                    minimumSize: const Size(66, 55),
-                                  ),
-                                  onPressed: () =>
-                                      setState(() => original = !original),
-                                  child: Text(
-                                    original ? '效果' : '原图',
-                                    style: const TextStyle(fontSize: 14),
-                                  ),
-                                ),
-                              ),
-                          ],
+                        child: PresetShowcaseCompare(
+                          preset: preset,
+                          core: widget.state.core,
+                          owner:
+                              widget.state.session['user']?['id'] as String? ??
+                              '',
                         ),
                       ),
                     ),
                     Padding(
                       padding: const EdgeInsets.only(top: 20, bottom: 4),
-                      child: Text(
-                        preset.name,
+                      child: PresetDisplayName(
+                        state: widget.state,
+                        preset: preset,
+                        maxLines: null,
+                        copyCameraName: true,
                         style: TextStyle(
                           fontSize: 24,
                           height: 1.17,
@@ -176,6 +163,43 @@ class _LegacyPresetDetailsState extends State<LegacyPresetDetails> {
                         child: Text(
                           preset.description,
                           style: const TextStyle(fontSize: 15, height: 1.4),
+                        ),
+                      ),
+                    if (presetConversionFormats.contains(preset.format))
+                      Padding(
+                        padding: const EdgeInsets.only(top: 6, bottom: 6),
+                        child: Material(
+                          color: palette.primaryContainer,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(16),
+                            side: BorderSide(color: palette.outline),
+                          ),
+                          child: ListTile(
+                            leading: Icon(
+                              Icons.swap_horiz_rounded,
+                              color: palette.onPrimaryContainer,
+                            ),
+                            title: const Text(
+                              '转换格式',
+                              style: TextStyle(fontWeight: FontWeight.w700),
+                            ),
+                            subtitle: Text(
+                              '可转为 ${presetConversionFormats.where((format) => format != preset.format).join(' 或 ')}',
+                            ),
+                            trailing: const Icon(Icons.chevron_right),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(16),
+                            ),
+                            onTap: () => hueRootPage<void>(
+                              context,
+                              MaterialPageRoute<void>(
+                                builder: (_) => PresetFormatConversionPage(
+                                  state: widget.state,
+                                  preset: preset,
+                                ),
+                              ),
+                            ),
+                          ),
                         ),
                       ),
                     Align(
@@ -234,8 +258,14 @@ class _LegacyPresetDetailsState extends State<LegacyPresetDetails> {
                       ),
                     ListTile(
                       leading: const HueIcon(HueIconKind.check),
-                      title: Text(preset.online ? '在线预设 · 尚未下载' : '已保存在手机'),
-                      subtitle: Text(preset.online ? '下载后保留在我的预设' : '原始预设已保留'),
+                      title: Text(preset.online ? '在线预设' : '已保存在手机'),
+                      subtitle: Text(
+                        preset.online
+                            ? widget.state.signedInOwner.isEmpty
+                                  ? '登录后可下载并保存到我的预设'
+                                  : '下载后可在我的预设中使用'
+                            : '原始预设已保留',
+                      ),
                       tileColor: palette.container,
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(14),
@@ -315,13 +345,17 @@ class _LegacyPresetDetailsState extends State<LegacyPresetDetails> {
                               : Colors.white,
                         ),
                         onPressed: preset.online
-                            ? widget.onDownload
+                            ? saving
+                                  ? null
+                                  : saveOnline
                             : importing
                             ? null
                             : importToCamera,
                         child: Text(
                           preset.online
-                              ? '保存到我的预设'
+                              ? saving
+                                    ? '正在保存'
+                                    : '保存到我的预设'
                               : importing
                               ? '正在准备导入'
                               : '导入相机',
@@ -413,7 +447,7 @@ class _PresetTonePainter extends CustomPainter {
     }
 
     text(
-      format == 'NP3' ? '手机色调映射' : '色调曲线',
+      format != 'NCP' ? '手机色调映射' : '色调曲线',
       16,
       14,
       13,

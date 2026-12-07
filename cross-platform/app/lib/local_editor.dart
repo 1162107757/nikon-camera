@@ -144,6 +144,23 @@ extension _LocalWorkspace on _EditorPageState {
     return result;
   }
 
+  String parameterExplanation(Json parameter) {
+    if (selectedRegion == null &&
+        widget.photo.info['editingBase'] == 'RAW_LINEAR_16') {
+      return switch (parameter['index']) {
+        1 => '在 16 位 RAW 工作数据上调整曝光，再生成机内基准效果。可利用 RAW 中仍保留的亮暗细节；传感器拍摄时已经完全过曝的细节无法恢复。',
+        3 => '在 RAW 数据上调整亮部。负值压低高光，可显示机内预览中变成纯白、但 RAW 中仍保留的层次。',
+        4 => '在 RAW 数据上调整暗部。正值提亮阴影，保留 RAW 层次；大幅提亮也会显露传感器噪点。',
+        5 => '在 RAW 数据上调整最亮区域的白点与层次，再按机内基准显示。',
+        6 => '在 RAW 数据上调整最暗区域的黑位与层次，再按机内基准显示。',
+        7 => '在 RAW 相机通道上调整相对白平衡，负值偏冷、正值偏暖；这是相对拍摄白平衡的调整，不是绝对开尔文色温。',
+        8 => '在 RAW 相机通道上修正绿／洋红偏色，再转换为显示色彩。',
+        _ => parameter['help'] as String,
+      };
+    }
+    return parameter['help'] as String;
+  }
+
   Future<void> parameterHelp(Json parameter) async {
     if (!toolsEnabled) return;
     await parameterDialog<void>(
@@ -151,7 +168,7 @@ extension _LocalWorkspace on _EditorPageState {
         title: Text(parameter['label'] as String),
         content: SingleChildScrollView(
           child: Text(
-            '${parameter['help']}\n\n范围：${parameterValue(parameter, parameter['min'] as int)} 至 ${parameterValue(parameter, parameter['max'] as int)}；0 为不额外调节。\n点击滑杆旁的数值可精确输入。',
+            '${parameterExplanation(parameter)}\n\n范围：${parameterValue(parameter, parameter['min'] as int)} 至 ${parameterValue(parameter, parameter['max'] as int)}；0 为不额外调节。\n点击滑杆旁的数值可精确输入。',
           ),
         ),
         actions: [
@@ -297,6 +314,16 @@ extension _LocalWorkspace on _EditorPageState {
     unawaited(refreshRegionLayer());
   }
 
+  void resetAdjustment(int index) {
+    const value = Recipe.defaultAdjustmentValue;
+    if (!toolsEnabled ||
+        adjustingParameter ||
+        adjustmentRecipe.values[index] == value) {
+      return;
+    }
+    changeAdjustment(() => adjustmentRecipe.setValue(index, value));
+  }
+
   void changeAdjustment(VoidCallback mutation, {bool snapshot = true}) {
     if (!toolsEnabled) return;
     final id = selectedRegionId, queue = localQueue;
@@ -326,19 +353,37 @@ extension _LocalWorkspace on _EditorPageState {
     }
     if (quickJob != null) cancelQuick();
     if (leaving || exporting || managingTools || analyzingCleanup) return;
+    final route = ModalRoute.of(context);
+    if (route?.isCurrent != true) return;
     leaving = true;
-    try {
-      if (restored && sameOwner) await saveDraft();
-      if (!mounted) return;
-      refreshWorkspace(() => allowPop = true);
-      // PopScope registers the new disposition during the next frame.
-      await WidgetsBinding.instance.endOfFrame;
-      if (mounted) Navigator.pop(context);
-    } catch (failure) {
-      if (mounted) report(context, failure);
-    } finally {
-      leaving = false;
+    debounce?.cancel();
+    previewQueue.reset();
+    if (activeJob case final job?) {
+      activeJob = null;
+      unawaited(widget.state.core.cancel(job).catchError((_) {}));
     }
+    pauseEditorDetails(retire: true);
+    histogram.invalidate();
+    final draft = queueClosingDraft();
+    if (draft != null) {
+      final messenger = ScaffoldMessenger.maybeOf(context);
+      unawaited(
+        draft.catchError((Object failure) {
+          if (messenger != null && messenger.mounted) {
+            messenger.showSnackBar(
+              SnackBar(
+                content: Text('编辑草稿未能保存：$failure'),
+                behavior: SnackBarBehavior.floating,
+              ),
+            );
+          }
+        }),
+      );
+    }
+    refreshWorkspace(() => allowPop = true);
+    // PopScope registers the new disposition during the next frame.
+    await WidgetsBinding.instance.endOfFrame;
+    if (mounted && route?.isCurrent == true) Navigator.pop(context);
   }
 
   Future<void> resetPhoto() async {
@@ -588,7 +633,7 @@ extension _LocalWorkspace on _EditorPageState {
     }
   }
 
-  Future<void> openLegacyTools() async {
+  Future<void> openLegacyTools({bool lighting = false}) async {
     if (!toolsEnabled) return;
     debounce?.cancel();
     revision++;
@@ -631,6 +676,22 @@ extension _LocalWorkspace on _EditorPageState {
       );
       if (!mounted || !current()) return;
       final result = await openEmbeddedWorkspace<Json>((finish, backReady) {
+        if (lighting) {
+          final page = LightWorkspace(
+            state: widget.state,
+            photo: widget.photo,
+            owner: owner,
+            recipe: frozen,
+            localState: base,
+            frame: frame,
+            isCurrent: current,
+            onFinished: finish,
+            onBackReady: backReady,
+            layoutBuilder: embeddedWorkspaceLayout,
+          );
+          ownedFrame = null;
+          return page;
+        }
         final page = LegacyLocalWorkspace(
           state: widget.state,
           photo: widget.photo,

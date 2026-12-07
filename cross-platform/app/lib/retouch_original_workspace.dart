@@ -130,6 +130,7 @@ extension _OriginalPortraitWorkspace on _RetouchWorkspaceState {
       key: ValueKey(
         '${patch ? 'repair-size' : 'portrait-size'}-$brushSizeGeneration',
       ),
+      useWorkbenchTheme: workbenchPortraitLayout,
       label: patch ? '画笔大小' : '大小',
       labelWidth: patch ? 80 : 44,
       value: radius * 1000,
@@ -165,7 +166,7 @@ extension _OriginalPortraitWorkspace on _RetouchWorkspaceState {
       center: brushPreviewCenter,
       keepVisible: true,
       visible: brushRadiusStart != null && !busy && !comparing,
-      reserveBars: !patch && tab == 2 && !choosingGroup,
+      reserveBars: !patch && originalBodyBarsReserved,
       // Both standalone and inline workspaces pass sharedViewport to the stage.
       clampToBounds: false,
     );
@@ -400,7 +401,7 @@ extension _OriginalPortraitWorkspace on _RetouchWorkspaceState {
     final width = (next['width'] as num?)?.toDouble() ?? 0;
     final height = (next['height'] as num?)?.toDouble() ?? 0;
     if (currentViewport == null || width <= 0 || height <= 0) return null;
-    final reserve = !patchMode && tab == 2 && !choosingGroup;
+    final reserve = !patchMode && originalBodyBarsReserved;
     final size = Size(
       currentViewport.clip.right,
       currentViewport.clip.bottom + (reserve ? 48 : 0),
@@ -504,63 +505,56 @@ extension _OriginalPortraitWorkspace on _RetouchWorkspaceState {
           ),
         ),
         Positioned.fill(child: brushPreview(patch: true)),
-        Positioned(
-          left: 0,
-          right: 0,
-          bottom: 0,
-          height: 48,
-          child: Row(
-            children: [
-              RetouchOriginalUtilityButton(
-                icon: 'undo',
-                semanticLabel: '撤销修补',
-                onPressed: busy || undo.isEmpty
-                    ? null
-                    : () {
-                        cancelPatchStroke();
-                        unawaited(history(false));
-                      },
-              ),
-              RetouchOriginalUtilityButton(
-                icon: 'redo',
-                semanticLabel: '重做修补',
-                onPressed: busy || redo.isEmpty
-                    ? null
-                    : () {
-                        cancelPatchStroke();
-                        unawaited(history(true));
-                      },
-              ),
-              const Spacer(),
-              RetouchOriginalUtilityButton(
-                icon: 'fit',
-                semanticLabel: '适应照片',
-                onPressed: busy
-                    ? null
-                    : () {
-                        cancelPatchStroke();
-                        cancelBrushSizing();
-                        viewport.value = Matrix4.identity();
-                      },
-              ),
-              RetouchOriginalUtilityButton(
-                icon: 'compare',
-                semanticLabel: '按住对比进入修补前的照片',
-                selected: comparing,
-                onCompare: (v) {
-                  if (current && (!v || !busy)) {
-                    cancelBrushSizing();
-                    cancelPatchStroke();
-                    compareWanted = v;
-                    brushEditing.value = !v && brushRadiusStart == null;
-                    refreshPortrait(() => comparing = v);
-                  }
-                },
-              ),
-            ],
+        if (!workbenchPortraitLayout)
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            height: 48,
+            child: Row(
+              children: [
+                RetouchOriginalUtilityButton(
+                  icon: 'undo',
+                  semanticLabel: '撤销修补',
+                  onPressed: busy || undo.isEmpty
+                      ? null
+                      : () {
+                          cancelPatchStroke();
+                          unawaited(history(false));
+                        },
+                ),
+                RetouchOriginalUtilityButton(
+                  icon: 'redo',
+                  semanticLabel: '重做修补',
+                  onPressed: busy || redo.isEmpty
+                      ? null
+                      : () {
+                          cancelPatchStroke();
+                          unawaited(history(true));
+                        },
+                ),
+                const Spacer(),
+                RetouchOriginalUtilityButton(
+                  icon: 'fit',
+                  semanticLabel: '适应照片',
+                  onPressed: busy
+                      ? null
+                      : () {
+                          cancelPatchStroke();
+                          cancelBrushSizing();
+                          viewport.value = Matrix4.identity();
+                        },
+                ),
+                RetouchOriginalUtilityButton(
+                  icon: 'compare',
+                  semanticLabel: '按住对比进入修补前的照片',
+                  selected: comparing,
+                  onCompare: togglePatchComparison,
+                ),
+              ],
+            ),
           ),
-        ),
-        if (error != null || busy)
+        if (!workbenchPortraitLayout && (error != null || busy))
           Positioned(
             left: 0,
             right: 0,
@@ -569,6 +563,15 @@ extension _OriginalPortraitWorkspace on _RetouchWorkspaceState {
           ),
       ],
     );
+  }
+
+  void togglePatchComparison(bool value) {
+    if (!current || value && busy) return;
+    cancelBrushSizing();
+    cancelPatchStroke();
+    compareWanted = value;
+    brushEditing.value = !value && brushRadiusStart == null;
+    refreshPortrait(() => comparing = value);
   }
 
   Widget originalPatchLayout(BuildContext context) => Theme(
@@ -716,7 +719,8 @@ extension _OriginalPortraitWorkspace on _RetouchWorkspaceState {
       onViewportChanged: updateDetailViewport,
       editingEnabled: photoEditingEnabled,
       editingSignal: brushEditing,
-      reserveBars: tab == 2 && !choosingGroup,
+      reserveBars: originalBodyBarsReserved,
+      keepFitOnResize: widget.workbench,
       // Drawing has priority in PhotoStage; a normal zoomed image remains draggable.
       singleFingerPan: true,
       navigationEnabled: !photoSampling,
@@ -1193,6 +1197,7 @@ extension _OriginalPortraitWorkspace on _RetouchWorkspaceState {
         owned,
         (finish, backReady) => SelectionWorkspace(
           state: widget.state,
+          workbenchPortrait: workbenchPortraitLayout,
           photo: widget.photo,
           owner: widget.owner,
           region: region,
@@ -1301,6 +1306,7 @@ extension _OriginalPortraitWorkspace on _RetouchWorkspaceState {
       final selection = await openInlineBlemishes(
         (finish, backReady) => RetouchBlemishReview(
           imagePath: previewPath,
+          workbenchPortrait: workbenchPortraitLayout,
           imageWidth: (preview['width'] as num).toInt(),
           imageHeight: (preview['height'] as num).toInt(),
           isCurrent: review,
@@ -1413,11 +1419,11 @@ extension _OriginalPortraitWorkspace on _RetouchWorkspaceState {
     unawaited(refreshPortraitOverlay());
   }
 
-  Future<void> detectFaces() async {
+  Future<void> detectFaces({BuildContext? anchor}) async {
     if (busy || !current) return;
     if (faces.isNotEmpty) {
       final accepted = await confirmRetouchOriginalAction(
-        context,
+        anchor?.mounted == true ? anchor! : context,
         title: '重新识别人脸？',
         message: '会替换已有的人脸选区和对应调节，保留祛痘。可撤销。',
         positive: '重新识别',
@@ -1847,6 +1853,7 @@ extension _OriginalPortraitWorkspace on _RetouchWorkspaceState {
     };
     return RetouchOriginalSlider(
       key: ValueKey('original-$identity'),
+      useWorkbenchTheme: workbenchPortraitLayout,
       label: label,
       value: value,
       min: min,
@@ -2257,7 +2264,7 @@ extension _OriginalPortraitWorkspace on _RetouchWorkspaceState {
     };
   }
 
-  Future<void> originalBodyAnalysis(bool locate) async {
+  Future<void> originalBodyAnalysis(bool locate, {BuildContext? anchor}) async {
     final epoch = operationEpoch;
     if (busy || !operationCurrent(epoch) || data == null) return;
     final before = data!, fingerprint = data!['localData'];
@@ -2288,7 +2295,7 @@ extension _OriginalPortraitWorkspace on _RetouchWorkspaceState {
           refreshPortrait(() => busy = false);
           if (!mounted || !operationCurrent(epoch)) return;
           final choice = await showRetouchOriginalChoices(
-            context,
+            anchor?.mounted == true ? anchor! : context,
             title: '选择要塑形的人物',
             items: [
               for (final (i, p) in found.indexed)
@@ -2513,7 +2520,7 @@ extension _OriginalPortraitWorkspace on _RetouchWorkspaceState {
     children: [
       Positioned.fill(child: originalPhoto()),
       Positioned.fill(child: brushPreview()),
-      if (bodyStart != null)
+      if (bodyStart != null && !workbenchPortraitLayout)
         Align(
           alignment: Alignment.topCenter,
           child: Container(
@@ -2534,7 +2541,8 @@ extension _OriginalPortraitWorkspace on _RetouchWorkspaceState {
             ),
           ),
         ),
-      if (!choosingGroup &&
+      if (!workbenchPortraitLayout &&
+          !choosingGroup &&
           (tab == 0 ||
               (tab == 1 && skinParameter == 'tone' && tonePerFace == true)))
         Align(
@@ -2562,14 +2570,16 @@ extension _OriginalPortraitWorkspace on _RetouchWorkspaceState {
                 : (anchor) => unawaited(morePortrait(anchor)),
           ),
         ),
-      Positioned(
-        left: 0,
-        right: 0,
-        bottom: 0,
-        height: 48,
-        child: originalUtilities(),
-      ),
-      if (error != null || notice != null || photoSampling || busy)
+      if (!workbenchPortraitLayout)
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: 0,
+          height: 48,
+          child: originalUtilities(),
+        ),
+      if (!workbenchPortraitLayout &&
+          (error != null || notice != null || photoSampling || busy))
         Positioned(
           left: 0,
           right: 0,

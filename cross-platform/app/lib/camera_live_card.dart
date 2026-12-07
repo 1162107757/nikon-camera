@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 
 import 'camera_live.dart';
+import 'camera_live_culling.dart';
 import 'camera_transfer.dart';
 import 'domain.dart';
 import 'theme.dart';
@@ -19,11 +20,12 @@ class CameraLiveCard extends StatelessWidget {
     required this.projectName,
     required this.hasPreset,
     this.enabled = true,
+    this.nikonSendQueue = false,
     this.onConnect,
   });
   final AppState state;
   final String projectId, projectName;
-  final bool hasPreset, enabled;
+  final bool hasPreset, enabled, nikonSendQueue;
   final Future<bool> Function()? onConnect;
   @override
   Widget build(BuildContext context) => Card(
@@ -36,6 +38,7 @@ class CameraLiveCard extends StatelessWidget {
       projectName: projectName,
       hasPreset: hasPreset,
       enabled: enabled,
+      nikonSendQueue: nikonSendQueue,
       onConnect: onConnect,
     ),
   );
@@ -49,12 +52,13 @@ class CameraLivePanel extends StatefulWidget {
     this.projectName = '',
     this.hasPreset = false,
     this.enabled = true,
+    this.nikonSendQueue = false,
     this.onConnect,
     this.embedded = true,
   });
   final AppState state;
   final String projectId, projectName;
-  final bool hasPreset, enabled, embedded;
+  final bool hasPreset, enabled, embedded, nikonSendQueue;
   final Future<bool> Function()? onConnect;
   @override
   State<CameraLivePanel> createState() => _CameraLivePanelState();
@@ -73,13 +77,13 @@ class _CameraLivePanelState extends State<CameraLivePanel> {
   bool get hasPreset => widget.hasPreset;
 
   Future<void> start() async {
-    if (checking || selected.isEmpty) return;
+    if (!widget.enabled || checking || selected.isEmpty) return;
     final state = widget.state;
     final selectedProject = selected,
         selectedLabel = label,
         expectedOwner = owner;
-    final live = state.cameraLive, format = live.selectedFormat;
-    final formatLabel = format == CameraLiveFormat.raw ? 'RAW 原片' : 'JPEG';
+    final live = state.cameraLive;
+    final selectedFormat = live.selectedFormat;
     var accountCurrent = true;
     void accountChanged() {
       if ((state.session['user']?['id'] as String? ?? '') != expectedOwner ||
@@ -90,12 +94,13 @@ class _CameraLivePanelState extends State<CameraLivePanel> {
 
     bool current() =>
         mounted &&
+        widget.enabled &&
         identical(widget.state, state) &&
         accountCurrent &&
         state.session['logoutPending'] != true &&
         owner == expectedOwner &&
         selectedProject == selected &&
-        live.selectedFormat == format;
+        live.selectedFormat == selectedFormat;
     bool hasSession(Json status) =>
         status['connected'] == true &&
         status['session'] is String &&
@@ -106,7 +111,7 @@ class _CameraLivePanelState extends State<CameraLivePanel> {
     state.addListener(accountChanged);
     setState(() => checking = true);
     try {
-      final status = await state.core.call('camera.status');
+      var status = await state.core.call('camera.status');
       if (!current()) return;
       if (!hasSession(status)) {
         final connect = widget.onConnect;
@@ -121,17 +126,17 @@ class _CameraLivePanelState extends State<CameraLivePanel> {
         if (!hasSession(connected)) {
           throw const AppFailure('相机会话尚未就绪，请重新连接后开始拍摄。');
         }
+        status = connected;
       }
+      final format = live.formatFor(status), formatLabel = format.label;
       final previous = await live.available(selectedProject);
       if (!mounted || !current()) return;
       final resume = previous['active'] == true;
-      final previousFormat = previous['format'] == 'raw'
-          ? CameraLiveFormat.raw
-          : CameraLiveFormat.jpeg;
-      if (resume && previousFormat != format) {
-        final previousLabel = previousFormat == CameraLiveFormat.raw
-            ? 'RAW 原片'
-            : 'JPEG';
+      final previousFormat = CameraLiveFormat.fromWire(previous['format']);
+      if (resume &&
+          format != CameraLiveFormat.mixed &&
+          previousFormat != format) {
+        final previousLabel = previousFormat.label;
         await hueDialog<void>(
           context: context,
           builder: (dialog) => AlertDialog(
@@ -149,29 +154,64 @@ class _CameraLivePanelState extends State<CameraLivePanel> {
         );
         return;
       }
+      final cameraSendQueue = status['nikonSendQueue'] == true;
+      final previousCursor = previous['cursor'];
+      var receiveMarked =
+          resume &&
+          previousCursor is Map &&
+          previousCursor['queueScope'] == CameraLiveQueueScope.cameraQueue.name;
       final confirmed = await hueDialog<bool>(
         context: context,
-        builder: (dialog) => AlertDialog(
-          title: Text(resume ? '继续上次拍摄？' : '开始边拍边传？'),
-          content: Text(
-            resume
-                ? '继续接收 $formatLabel，保留已收照片与收片记录，核对相机后补收未完成的新照片。请保持应用在前台。'
-                : '从现在开始接收新拍摄的 $formatLabel，自动加入此项目。${hasPreset ? '同时另存套用默认预设的成品。' : '未启用自动套用，只保存原图。'}相机中已有的照片不会补收。请保持应用在前台。',
+        builder: (dialog) => StatefulBuilder(
+          builder: (_, update) => AlertDialog(
+            title: Text(resume ? '继续上次拍摄？' : '开始边拍边传？'),
+            scrollable: true,
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  resume
+                      ? '继续接收 $formatLabel，保留已收照片与收片记录。'
+                      : '接收 $formatLabel，自动加入此项目。${hasPreset ? '同时另存套用默认预设的成品。' : '保存原图。'}',
+                ),
+                if (cameraSendQueue)
+                  CheckboxListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('接收机身待发送'),
+                    subtitle: Text(
+                      receiveMarked
+                          ? '接收机身已标记的照片，包括之前标记的照片。'
+                          : '只收新拍。遇到旧照片的待发送标记会暂停。',
+                    ),
+                    value: receiveMarked,
+                    onChanged: (value) =>
+                        update(() => receiveMarked = value == true),
+                  ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialog, false),
+                child: const Text('取消'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(dialog, true),
+                child: Text(resume ? '继续拍摄' : '开始拍摄'),
+              ),
+            ],
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialog, false),
-              child: const Text('取消'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(dialog, true),
-              child: Text(resume ? '继续拍摄' : '开始拍摄'),
-            ),
-          ],
         ),
       );
       if (confirmed == true && current()) {
-        await live.start(selectedProject, selectedLabel, resume: resume);
+        await live.start(
+          selectedProject,
+          selectedLabel,
+          resume: resume,
+          queueScope: receiveMarked
+              ? CameraLiveQueueScope.cameraQueue
+              : CameraLiveQueueScope.newPhotos,
+        );
       }
     } catch (failure) {
       if (mounted && current()) report(context, failure);
@@ -267,19 +307,7 @@ class _CameraLivePanelState extends State<CameraLivePanel> {
                                   row['name'] as String? ?? '原图',
                                   row,
                                 );
-                                final latest =
-                                    widget.state.cameraLive.latestPhoto;
-                                unawaited(
-                                  expandPhoto(
-                                    photo,
-                                    previewPath: latest?.path == photo.path
-                                        ? widget
-                                              .state
-                                              .cameraLive
-                                              .latestPreviewPath
-                                        : null,
-                                  ),
-                                );
+                                unawaited(expandPhoto(photo, records: photos));
                               },
                       ),
                     if (tasks.isNotEmpty) ...[
@@ -315,57 +343,94 @@ class _CameraLivePanelState extends State<CameraLivePanel> {
     }
   }
 
-  bool isRaw(Photo photo) =>
-      photo.info['raw'] == true ||
-      RegExp(
-        r'\.(nef|nrw|dng|arw|cr2|cr3|raf|rw2|orf)$',
-        caseSensitive: false,
-      ).hasMatch(photo.name);
+  Future<void> expandPhoto(Photo photo, {List<Json>? records}) {
+    final expectedOwner = owner, projectId = selected, state = widget.state;
+    bool currentOwner() =>
+        (state.session['user']?['id'] as String? ?? '') == expectedOwner &&
+        state.session['logoutPending'] != true;
+    Future<List<Photo>> sequence() async {
+      var rows = records;
+      if (rows == null && projectId.isNotEmpty) {
+        final project = await state.core.call('project.open', {
+          'owner': expectedOwner,
+          'projectId': projectId,
+        });
+        rows = (project['photos'] as List? ?? []).map(object).toList();
+      }
+      if (!currentOwner()) return [];
+      final library = {for (final item in state.photos) item.path: item};
+      final entries = <String, Photo>{};
+      for (final row in rows ?? const <Json>[]) {
+        final path = row['path'];
+        if (path is! String || path.isEmpty || entries.containsKey(path)) {
+          continue;
+        }
+        entries[path] =
+            library[path] ?? Photo(path, row['name'] as String? ?? '原图', row);
+      }
+      entries.putIfAbsent(photo.path, () => photo);
+      return entries.values.toList();
+    }
 
-  Future<void> expandPhoto(Photo photo, {String? previewPath}) {
-    final expectedOwner = owner;
-    final raw = isRaw(photo);
-    final image =
-        previewPath ??
-        (raw ? photo.info['thumbnailPath'] as String? : photo.path);
+    final source = sequence().catchError((Object _) => <Photo>[photo]);
+    var currentPath = photo.path;
     return showDialog<void>(
       context: context,
       useRootNavigator: true,
       builder: (context) => Dialog.fullscreen(
         child: AnimatedBuilder(
-          animation: widget.state,
+          animation: state,
           builder: (context, _) {
-            final valid =
-                owner == expectedOwner &&
-                widget.state.session['logoutPending'] != true;
-            return Scaffold(
-              backgroundColor: Colors.black,
-              appBar: AppBar(
-                backgroundColor: Colors.black,
-                foregroundColor: Colors.white,
-                title: Text(valid ? photo.name : '拍摄照片'),
-              ),
-              body: valid && image != null
-                  ? InteractiveViewer(
-                      minScale: 1,
-                      maxScale: 8,
-                      child: Center(
-                        child: Image.file(
-                          File(image),
-                          fit: BoxFit.contain,
-                          errorBuilder: (_, _, _) => const Text(
-                            '预览暂不可用，原图已保留',
-                            style: TextStyle(color: Colors.white),
+            if (!currentOwner()) {
+              return Scaffold(
+                appBar: AppBar(title: const Text('拍摄照片')),
+                body: const Center(child: Text('账号已改变，请重新打开拍摄项目。')),
+              );
+            }
+            return FutureBuilder<List<Photo>>(
+              future: source,
+              builder: (context, snapshot) => StatefulBuilder(
+                builder: (context, update) {
+                  final photos = snapshot.data ?? [photo];
+                  final index = photos.indexWhere(
+                    (item) => item.path == currentPath,
+                  );
+                  final shown = index < 0 ? photo : photos[index];
+                  void move(int step) {
+                    final next = index + step;
+                    if (currentOwner() && next >= 0 && next < photos.length) {
+                      update(() => currentPath = photos[next].path);
+                    }
+                  }
+
+                  return Scaffold(
+                    backgroundColor: Colors.black,
+                    appBar: AppBar(
+                      backgroundColor: Colors.black,
+                      foregroundColor: Colors.white,
+                      title: Text(shown.name),
+                      actions: [
+                        if (photos.length > 1)
+                          Center(
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 16,
+                              ),
+                              child: Text('${index + 1} / ${photos.length}'),
+                            ),
                           ),
-                        ),
-                      ),
-                    )
-                  : Center(
-                      child: Text(
-                        valid ? 'RAW 原片已保存，预览暂不可用' : '账号已改变，请重新打开拍摄项目。',
-                        style: const TextStyle(color: Colors.white),
-                      ),
+                      ],
                     ),
+                    body: CameraProjectPhotoPreview(
+                      key: ValueKey(shown.path),
+                      state: state,
+                      owner: expectedOwner,
+                      photo: shown,
+                      onSwipe: move,
+                    ),
+                  );
+                },
+              ),
             );
           },
         ),
@@ -451,7 +516,7 @@ class _CameraLivePanelState extends State<CameraLivePanel> {
   Widget preview(CameraLive live, Photo? photo, bool current, double height) {
     final palette = HuePalette.of(context);
     final image = photo == null ? null : live.latestPreviewPath;
-    final raw = photo != null && isRaw(photo);
+    final raw = photo != null && isCameraProjectRawPhoto(photo);
     final idle = !live.active && photo == null;
     final title = live.transportRetired
         ? '相机已断开'
@@ -598,7 +663,7 @@ class _CameraLivePanelState extends State<CameraLivePanel> {
                   top: 8,
                   child: IconButton(
                     tooltip: '放大当前照片',
-                    onPressed: () => expandPhoto(photo, previewPath: image),
+                    onPressed: () => expandPhoto(photo),
                     style: IconButton.styleFrom(
                       backgroundColor: const Color(0xb82b2621),
                       foregroundColor: Colors.white,
@@ -697,50 +762,57 @@ class _CameraLivePanelState extends State<CameraLivePanel> {
                 style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
               ),
               const SizedBox(height: 6),
-              SegmentedButton<CameraLiveFormat>(
-                key: const Key('live-transfer-format'),
-                segments: const [
-                  ButtonSegment(
-                    value: CameraLiveFormat.jpeg,
-                    label: Text('JPEG'),
-                  ),
-                  ButtonSegment(
-                    value: CameraLiveFormat.raw,
-                    label: Text('RAW 原片'),
-                  ),
-                ],
-                selected: {live.selectedFormat},
-                showSelectedIcon: false,
-                onSelectionChanged: locked
-                    ? null
-                    : (selection) {
-                        if (selection.length == 1) {
-                          live.selectFormat(selection.single);
-                        }
-                      },
-                style: ButtonStyle(
-                  minimumSize: const WidgetStatePropertyAll(Size(44, 48)),
-                  backgroundColor: WidgetStateProperty.resolveWith(
-                    (states) => states.contains(WidgetState.selected)
-                        ? palette.primaryContainer.withValues(
-                            alpha: states.contains(WidgetState.disabled)
-                                ? .65
-                                : 1,
-                          )
-                        : Colors.transparent,
-                  ),
-                  foregroundColor: WidgetStateProperty.resolveWith(
-                    (states) => states.contains(WidgetState.selected)
-                        ? palette.onPrimaryContainer
-                        : states.contains(WidgetState.disabled)
-                        ? palette.secondary
-                        : palette.ink,
+              if (widget.nikonSendQueue)
+                const Text('JPEG + RAW（NEF）')
+              else
+                SegmentedButton<CameraLiveFormat>(
+                  key: const Key('live-transfer-format'),
+                  segments: const [
+                    ButtonSegment(
+                      value: CameraLiveFormat.jpeg,
+                      label: Text('JPEG'),
+                    ),
+                    ButtonSegment(
+                      value: CameraLiveFormat.raw,
+                      label: Text('RAW 原片'),
+                    ),
+                  ],
+                  selected: {live.selectedFormat},
+                  showSelectedIcon: false,
+                  onSelectionChanged: locked
+                      ? null
+                      : (selection) {
+                          if (selection.length == 1) {
+                            live.selectFormat(selection.single);
+                          }
+                        },
+                  style: ButtonStyle(
+                    minimumSize: const WidgetStatePropertyAll(Size(44, 48)),
+                    backgroundColor: WidgetStateProperty.resolveWith(
+                      (states) => states.contains(WidgetState.selected)
+                          ? palette.primaryContainer.withValues(
+                              alpha: states.contains(WidgetState.disabled)
+                                  ? .65
+                                  : 1,
+                            )
+                          : Colors.transparent,
+                    ),
+                    foregroundColor: WidgetStateProperty.resolveWith(
+                      (states) => states.contains(WidgetState.selected)
+                          ? palette.onPrimaryContainer
+                          : states.contains(WidgetState.disabled)
+                          ? palette.secondary
+                          : palette.ink,
+                    ),
                   ),
                 ),
-              ),
               const SizedBox(height: 4),
               Text(
-                raw ? '保留 RAW 原片，可稍后显影' : 'JPEG 适合快速预览',
+                widget.nikonSendQueue
+                    ? '按机身实际发送的格式保存。机身发送两种格式时，两份原片都会保留。'
+                    : raw
+                    ? '保留 RAW 原片，可稍后显影'
+                    : 'JPEG 适合快速预览',
                 style: TextStyle(fontSize: 12, color: palette.secondary),
               ),
               const SizedBox(height: 12),
@@ -749,6 +821,34 @@ class _CameraLivePanelState extends State<CameraLivePanel> {
                 const SizedBox(height: 8),
                 action(live),
               ],
+              if (selected.isNotEmpty)
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton.icon(
+                    key: const Key('live-transfer-culling'),
+                    onPressed: widget.state.session['logoutPending'] == true
+                        ? null
+                        : () {
+                            final projectId = selected;
+                            unawaited(
+                              hueRootPage<void>(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => CameraLiveCullingPage(
+                                    state: widget.state,
+                                    projectId: projectId,
+                                  ),
+                                ),
+                              ),
+                            );
+                          },
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size(48, 48),
+                    ),
+                    icon: const Icon(Icons.photo_library_outlined, size: 20),
+                    label: const Text('拍摄选片'),
+                  ),
+                ),
               if (receiving) ...[
                 const SizedBox(height: 8),
                 LinearProgressIndicator(value: progress, minHeight: 3),

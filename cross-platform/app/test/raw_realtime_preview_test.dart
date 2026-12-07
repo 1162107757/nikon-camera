@@ -97,6 +97,10 @@ void main() {
           state: current,
           photo: Photo('${core.root}/source.nef', '测试.NEF', const {
             'raw': true,
+            'lastDevelopment': {
+              'appearance': 'RAW_RENDER',
+              'appearanceVersion': 1,
+            },
           }),
         ),
       ),

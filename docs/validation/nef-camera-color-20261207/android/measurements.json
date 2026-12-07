@@ -1,0 +1,27 @@
+{
+  "sourceSha256": "67da62ba2f8236d522882c79c77c163fe012709924914f3245159dbd7b2d70fb",
+  "referenceSha256": "bd1bc9d543a57129ebcdc24f5d38042e663411305f09215935fbb77c19e23b87",
+  "defaultColorStatus": "相机 JPEG 色彩 · 近似还原",
+  "neutralColourRmse3x3": 0.3233153227734044,
+  "cameraColourRmse3x3": 0.08741061640710947,
+  "neutralPixelRgbRmse": 0.33269600953429407,
+  "cameraPixelRgbRmse": 0.12129196487959153,
+  "neutralLuminance": 0.2738708085358612,
+  "cameraLuminance": 0.5646862884562291,
+  "referenceLuminance": 0.5771863442189122,
+  "fullPreviewColourRmse3x3": 0.02799272508317501,
+  "fullReferenceColourRmse3x3": 0.07642917079312479,
+  "fullPreviewMeanColourDifference": [
+    0.0011561608211359661,
+    0.0006003751265764522,
+    0.0005760379269078524
+  ],
+  "fullPreviewPixelRgbRmse": 0.05618535132396348,
+  "fullPreviewLuminanceDifference": 0.0007167780194250462,
+  "width": 6064,
+  "height": 4040,
+  "sourceUnchanged": true,
+  "draftUnchanged": true,
+  "cachePixelEquality": true,
+  "exposureStillEffective": true
+}

@@ -105,18 +105,52 @@ test('optional hop probes hash one diagnostic XFF position without changing the 
   assert.equal(configured.inspect(source, 4).trustedProxyHops, 1);
   for (const bad of [0, 9, -1, 1.5, '4', null]) assert.throws(() => service.inspect(source, bad), { code: 'INVALID_PROBE_HOPS' });
 });
-test('registration fails before credential hashing/account creation without a valid persistent challenge', async t => {
+test('password registration requires fresh persistent challenges without spending registration quotas', async t => {
   const { request, store } = await fixture(t);
-  const missing = await request('/auth/register', { method: 'POST', body: { username: 'localuser', password: 'local password', installationId: install } });
+  const credentials = { username: 'localuser', password: 'local password', installationId: install };
+  const register = body => request('/auth/register', { method: 'POST', body });
+  store.passwordAuthAllowed = async () => assert.fail('Registration must not consume a password attempt');
+  const issueKnown = async () => {
+    const response = await request(`/auth/challenge?installationId=${install}`);
+    assert.equal(response.status, 200);
+    const proof = await response.json();
+    store.tickets.get(proof.id).answerHash = createHmac('sha256', secret).update(`challenge:${proof.id}:ABCDE`).digest('hex');
+    return { ...credentials, challengeId: proof.id, challengeAnswer: 'abcde' };
+  };
+
+  const missing = await register(credentials);
   assert.equal(missing.status, 428); assert.equal((await missing.json()).error.code, 'CHALLENGE_REQUIRED');
+  const proof = await issueKnown();
+  const expired = await issueKnown();
+  store.tickets.get(expired.challengeId).expiresAt = new Date(0).toISOString();
+  for (const body of [{ ...proof, challengeAnswer: 'wrong' }, proof, expired]) {
+    const invalid = await register(body);
+    assert.equal(invalid.status, 400); assert.equal((await invalid.json()).error.code, 'CHALLENGE_INVALID');
+  }
   assert.equal(store.passwordCredentials.size, 0); assert.equal(store.userRows.size, 0);
-  const response = await request(`/auth/challenge?installationId=${install}`), value = await response.json();
-  assert.equal(response.status, 200); assert.match(value.image, /^data:image\/png;base64,/);
-  const invalid = await request('/auth/register', { method: 'POST', body: { username: 'localuser', password: 'local password', installationId: install, challengeId: value.id, challengeAnswer: 'wrong' } });
-  assert.equal(invalid.status, 400); assert.equal(store.userRows.size, 0);
-  store.abuseAllowed = async () => { throw new ServiceError(503, 'CLOUD_UNAVAILABLE', 'offline'); };
-  assert.equal((await request('/auth/register', { method: 'POST', body: { username: 'localuser', password: 'local password' } })).status, 503);
+  assert.equal((await register(await issueKnown())).status, 201);
+  const duplicate = await register(await issueKnown());
+  assert.equal(duplicate.status, 409); assert.equal((await duplicate.json()).error.code, 'USERNAME_TAKEN');
+  assert.equal((await register({ ...await issueKnown(), username: 'another_user' })).status, 201);
+  assert.equal(store.protection.some(row => row.scope === 'register'), false);
+
+  const validForOutage = await issueKnown();
+  store.consumeChallenge = async () => { throw new ServiceError(503, 'CLOUD_UNAVAILABLE', 'offline'); };
+  assert.equal((await register({ ...validForOutage, username: 'unverified_user' })).status, 503);
+  assert.equal(store.passwordCredentials.size, 2); assert.equal(store.userRows.size, 2);
+  store.issueChallenge = async () => false;
+  const challengeLimited = await request(`/auth/challenge?installationId=${install}`);
+  assert.equal(challengeLimited.status, 429);
+  assert.equal((await challengeLimited.json()).error.code, 'CHALLENGE_THROTTLED');
   assert.equal((await request('/community/feed')).status, 200);
+});
+test('password login still enforces its abuse guard before password work', async t => {
+  const { request, store } = await fixture(t);
+  store.abuseAllowed = async scope => { assert.equal(scope, 'password-login'); return false; };
+  store.passwordAuthAllowed = async () => assert.fail('The abuse guard must stop login before password work');
+  const response = await request('/auth/login', { method: 'POST', body: { username: 'localuser', password: 'local password', installationId: install } });
+  assert.equal(response.status, 429);
+  assert.equal((await response.json()).error.code, 'ABUSE_THROTTLED');
 });
 test('valid account-create challenge completes registration and cannot create a second account on replay', async t => {
   const { request, store } = await fixture(t);

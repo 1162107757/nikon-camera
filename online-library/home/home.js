@@ -85,7 +85,10 @@ export function mountDownload(document, location, fetchImpl = fetch, historyImpl
       const href = downloadUrl(release, location.origin);
       const ios=platform==='ios';
       if(ios!==(release.platform==='ios')||!ios&&((edition==='next')!==(release.packageName==='cc.huevia.next')))throw Error('版本平台不匹配，请重新读取。');
-      byId('download-file').href = href;
+      const lightDownload = !ios && location.origin === 'https://huevia.cc' && release.packageName === 'cc.huevia.next'
+        && release.id === '866a9044-e217-49f8-a14f-19349a904c67' && release.versionCode === 247 && release.byteLength === 54019098
+        && release.sha256 === '85ff0a5832aeea216db71e08be9e11c2d8c17a7e28779fea18062240c982fb25';
+      byId('download-file').href = lightDownload ? new URL('/downloads/huevia-0.31.2-dev-247-android-arm64.apk', location.origin).href : href;
       byId('ios-file-note').hidden = true;
       byId('download-label').textContent=ios?'下载 iOS IPA 文件':'下载 Android 安装包';
       byId('download-hint').textContent=ios?'下载 IPA 文件后，请自行签名安装。':'下载后打开 APK，按手机提示安装。';

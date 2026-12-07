@@ -4,14 +4,22 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 
 import 'domain.dart';
+import 'preset_display_name.dart';
 import 'photo_format.dart';
+import 'photo_list_navigation.dart';
+import 'photo_swipe_surface.dart';
+import 'photo_details.dart';
+import 'camera_workbench_layout.dart';
 import 'curve_control.dart';
 import 'legacy_color_controls.dart';
+import 'palette_workspace.dart';
 import 'editing_viewport.dart';
 import 'recipes.dart';
 import 'copy_adjustments.dart';
@@ -27,6 +35,7 @@ import 'photo_workspace_chrome.dart';
 import 'local_adjustments.dart';
 import 'selection_workspace.dart';
 import 'legacy_local_workspace.dart';
+import 'light_workspace.dart';
 import 'retouch_workspace.dart';
 import 'theme.dart';
 import 'workspace_tools.dart';
@@ -43,11 +52,17 @@ import 'editing_detail_preview.dart';
 
 part 'legacy_editor.dart';
 part 'editor_filter_dock.dart';
+part 'editor_preset_comparison.dart';
+part 'editor_comparison_layout.dart';
+part 'editor_comparison_zoom.dart';
 part 'editor_color_workspace.dart';
 part 'editor_detail_preview.dart';
 part 'local_editor.dart';
 part 'editor_menu_actions.dart';
 part 'editor_tool_host.dart';
+part 'editor_adjustment_slider.dart';
+part 'editor_workbench.dart';
+part 'editor_workbench_adjustments.dart';
 
 class EditorPage extends StatefulWidget {
   const EditorPage({
@@ -55,10 +70,16 @@ class EditorPage extends StatefulWidget {
     required this.state,
     required this.photo,
     this.viewportState,
+    this.photoList,
+    this.onListPhotoChanged,
+    this.workbench,
   });
   final AppState state;
   final Photo photo;
   final EditingViewportState? viewportState;
+  final PhotoListLocation? photoList;
+  final void Function(Photo, PhotoListLocation)? onListPhotoChanged;
+  final EditorWorkbenchChrome? workbench;
   @override
   State<EditorPage> createState() => _EditorPageState();
 }
@@ -86,6 +107,21 @@ class _EditorPreviewFrame {
 }
 
 class _EditorPageState extends State<EditorPage> {
+  late final ValueNotifier<Widget?> workbenchFilmstrip;
+  late final workbenchZoom = TransformationController()
+    ..addListener(scheduleWorkbenchZoomUpdate);
+  late final workbenchZoomed = ValueNotifier(false);
+  bool workbenchZoomUpdatePending = false;
+  late final workbenchDetails = readPhotoDetails(
+    widget.state,
+    widget.photo,
+    owner,
+  );
+  bool workbenchPortraitOpen = false;
+  Future<bool>? workbenchPortraitTask;
+  Future<void>? workbenchPortraitRender;
+  Future<bool> Function()? workbenchPortraitCommit;
+  bool workbenchPortraitCommitting = false;
   late final editingViewport = widget.viewportState ?? EditingViewportState();
   Widget? embeddedTool;
   VoidCallback? embeddedBack, retireEmbeddedTool;
@@ -98,6 +134,7 @@ class _EditorPageState extends State<EditorPage> {
   Json? quickCleanup, quickPortrait;
   String sourceSha = '', quickAppliedFingerprint = '', quickSourceSha = '';
   bool savingFavourite = false, photoDeleted = false;
+  bool switchingListPhoto = false;
   int quickStyle = -1, quickAmount = 55, quickGeneration = 0;
   String? quickJob;
   Timer? quickDebounce;
@@ -120,6 +157,7 @@ class _EditorPageState extends State<EditorPage> {
   StreamSubscription<dynamic>? progressEvents;
   String? preview, comparison, error, activeJob, atmosphere;
   int parameterIndex = 1;
+  final adjustmentToolsScroll = ScrollController();
   bool atmosphereLoading = false;
   int atmosphereGeneration = 0;
   final panelRevision = ValueNotifier<int>(0);
@@ -137,6 +175,7 @@ class _EditorPageState extends State<EditorPage> {
   Recipe? regionAdjustments;
   LocalAdjustmentQueue? localQueue;
   bool leaving = false, allowPop = false;
+  bool closingDraftQueued = false;
   Json? displayedOverlay;
   ui.Image? regionLayer;
   String? regionLayerJob;
@@ -161,6 +200,15 @@ class _EditorPageState extends State<EditorPage> {
     for (final preset in [...filters.online, ...widget.state.presets])
       filters.identity(preset): preset,
   }.values.toList();
+  Preset? get selectedFilter {
+    final id = recipe.data['presetId'];
+    if (id == null || id == '') return null;
+    for (final preset in allFilters) {
+      if (filters.identity(preset) == id) return preset;
+    }
+    return null;
+  }
+
   void filtersChanged() {
     if (!mounted) return;
     setState(() {});
@@ -169,6 +217,7 @@ class _EditorPageState extends State<EditorPage> {
 
   Future<void> selectFilter(Preset? preset) async {
     if (!toolsEnabled || preparingFilter) return;
+    widget.workbench?.onEditing();
     setState(() => preparingFilter = true);
     try {
       final id = preset == null ? '' : await filters.prepare(preset);
@@ -176,6 +225,7 @@ class _EditorPageState extends State<EditorPage> {
       change(() {
         recipe.data['presetId'] = id;
         recipe.data['presetName'] = preset?.name ?? '无滤镜';
+        recipe.data.remove('presetCameraName');
         recipe.data['strength'] = preset == null ? 0 : 100;
       });
     } catch (failure) {
@@ -198,6 +248,9 @@ class _EditorPageState extends State<EditorPage> {
   @override
   void initState() {
     super.initState();
+    workbenchFilmstrip = ValueNotifier(widget.workbench?.filmstrip);
+    widget.workbench?.controller._editor = this;
+    tab = widget.workbench?.controller._tab ?? tab;
     filters = EditorPresets(widget.state, widget.photo)
       ..addListener(filtersChanged);
     histogram = EditorHistogramController(
@@ -210,35 +263,62 @@ class _EditorPageState extends State<EditorPage> {
     widget.state.addListener(editorOwnerChanged);
     progressEvents = HueviaCore.progress.listen((event) {
       final value = object(event);
-      if (mounted && value['jobId'] == activeJob) {
-        setState(() => progress = (value['progress'] as num).toDouble());
+      final next = value['progress'];
+      if (mounted &&
+          activeJob != null &&
+          value['jobId'] == activeJob &&
+          ((rendering && preview == null) || exporting || analyzingCleanup) &&
+          next is num &&
+          next.isFinite &&
+          next != progress) {
+        setState(() => progress = next.toDouble());
       }
     }, onError: (_) {});
     unawaited(restore());
   }
 
+  @override
+  void didUpdateWidget(EditorPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final oldController = oldWidget.workbench?.controller;
+    final controller = widget.workbench?.controller;
+    if (oldController != controller) {
+      if (oldController?._editor == this) oldController?._editor = null;
+      controller?._editor = this;
+    }
+    workbenchFilmstrip.value = widget.workbench?.filmstrip;
+  }
+
   Future<void> restore() async {
     try {
+      await widget.state.core.waitForClosingDraft(widget.photo.path, owner);
+      if (!mounted || leaving || !sameOwner) return;
       final saved = await widget.state.core.call('draft.load', {
         'path': widget.photo.path,
         'owner': owner,
       });
+      if (!mounted || leaving || !sameOwner) return;
       sourceSha = saved['sourceSha'] as String? ?? '';
       if (saved['recipe'] != null) {
         recipe = Recipe(data: object(saved['recipe']));
       } else if (await legacyDraft.exists()) {
         // Validate the old development draft through the original native format.
+        if (!mounted || leaving || !sameOwner) return;
+        final oldRecipe = object(jsonDecode(await legacyDraft.readAsString()));
+        if (!mounted || leaving || !sameOwner) return;
         final migrated = await widget.state.core.call('draft.save', {
           'path': widget.photo.path,
           'owner': owner,
-          'recipe': object(jsonDecode(await legacyDraft.readAsString())),
+          'recipe': oldRecipe,
         });
         recipe = Recipe(data: object(migrated['recipe']));
       }
+      if (!mounted || leaving || !sameOwner) return;
       await reloadLocalState();
-      if (mounted) {
+      if (mounted && !leaving && sameOwner) {
         setState(() => restored = true);
         await render();
+        resumeWorkbenchPortraitAfterSwitch();
       }
     } catch (failure) {
       if (mounted) setState(() => error = '草稿未能打开：$failure');
@@ -247,6 +327,14 @@ class _EditorPageState extends State<EditorPage> {
 
   @override
   void dispose() {
+    final controller = widget.workbench?.controller;
+    if (controller?._editor == this) controller?._editor = null;
+    workbenchFilmstrip.dispose();
+    if (widget.workbench != null) {
+      workbenchZoom.dispose();
+      workbenchZoomed.dispose();
+    }
+    adjustmentToolsScroll.dispose();
     retireEmbeddedTool?.call();
     effectDetails?.dispose();
     comparisonDetails?.dispose();
@@ -263,9 +351,8 @@ class _EditorPageState extends State<EditorPage> {
     histogram.dispose();
     clearRegionLayer();
     debounce?.cancel();
-    if (restored && !exporting && !photoDeleted && !colorToolActive) {
-      unawaited(saveDraft().catchError((_) {}));
-    }
+    unawaited(queueClosingDraft()?.catchError((_) {}));
+    localQueue?.close();
     unawaited(progressEvents?.cancel());
     if (activeJob != null) unawaited(widget.state.core.cancel(activeJob!));
     if (preview != null) unawaited(discardPreview(preview, force: true));
@@ -273,6 +360,34 @@ class _EditorPageState extends State<EditorPage> {
     if (atmosphere != null) unawaited(discardPreview(atmosphere, force: true));
     panelRevision.dispose();
     super.dispose();
+  }
+
+  Future<void>? queueClosingDraft() {
+    if (closingDraftQueued ||
+        !restored ||
+        exporting ||
+        photoDeleted ||
+        colorToolActive ||
+        !sameOwner) {
+      return null;
+    }
+    final state = widget.state, path = widget.photo.path, draftOwner = owner;
+    final frozen = recipe.clone().data;
+    bool ownerCurrent() =>
+        state.session['logoutPending'] != true &&
+        (state.session['user']?['id'] as String? ?? '') == draftOwner;
+    final local = localQueue?.finish(ownerCurrent);
+    localQueue = null;
+    closingDraftQueued = true;
+    return state.core.queueClosingDraft(path, draftOwner, () async {
+      if (local != null) frozen['localData'] = (await local)['localData'];
+      if (!ownerCurrent()) throw const AppFailure('账号已改变，请重新打开照片。');
+      await state.core.call('draft.save', {
+        'path': path,
+        'owner': draftOwner,
+        'recipe': frozen,
+      });
+    });
   }
 
   Future<void> saveDraft() async {
@@ -307,6 +422,7 @@ class _EditorPageState extends State<EditorPage> {
         leaving) {
       return;
     }
+    widget.workbench?.onEditing();
     pauseEditorDetails();
     if (snapshot) checkpoint();
     clearRegionLayer();
@@ -391,11 +507,13 @@ class _EditorPageState extends State<EditorPage> {
     }
     if (!previewRequestCurrent(request)) return null;
     final job = 'preview-${DateTime.now().microsecondsSinceEpoch}';
-    setState(() {
-      rendering = true;
-      activeJob = job;
-      progress = 0;
-    });
+    rendering = true;
+    activeJob = job;
+    progress = 0;
+    if (preview == null) setState(() {});
+    // Interactive frames use the same pixels without writing and syncing a
+    // draft for every slider sample. The final regular frame still saves it.
+    final snapshot = interactive || request.readOnly;
     try {
       final result = await widget.state.core.call(
         request.readOnly ? 'media.reviewPreview' : 'media.preview',
@@ -404,13 +522,13 @@ class _EditorPageState extends State<EditorPage> {
           'recipe': frozen.data,
           'owner': owner,
           'maxEdge': interactive ? 640 : 1280,
-          if (request.readOnly) 'snapshot': true,
-          if (request.readOnly) 'expectedSourceSha': request.sourceSha,
+          if (snapshot) 'snapshot': true,
+          if (snapshot) 'expectedSourceSha': request.sourceSha,
         },
         job,
       );
       if (!previewRequestCurrent(request) || activeJob != job) {
-        unawaited(discardPreview(result['path']));
+        unawaited(discardPreview(result['path'], waitForDecode: false));
         return null;
       }
       String? reference;
@@ -428,29 +546,28 @@ class _EditorPageState extends State<EditorPage> {
               'recipe': neutral,
               'owner': owner,
               'maxEdge': interactive ? 640 : 1280,
-              if (request.readOnly) 'snapshot': true,
-              if (request.readOnly) 'expectedSourceSha': request.sourceSha,
+              'snapshot': true,
+              'expectedSourceSha': request.sourceSha,
             },
             job,
           );
         } catch (_) {
-          unawaited(discardPreview(result['path']));
+          unawaited(discardPreview(result['path'], waitForDecode: false));
           rethrow;
         }
         reference = before['path'] as String;
         if (!previewRequestCurrent(request) || activeJob != job) {
-          unawaited(discardPreview(reference));
-          unawaited(discardPreview(result['path']));
+          unawaited(discardPreview(reference, waitForDecode: false));
+          unawaited(discardPreview(result['path'], waitForDecode: false));
           return null;
         }
       }
       return _EditorPreviewFrame(result, reference);
     } finally {
       if (mounted && activeJob == job) {
-        setState(() {
-          rendering = false;
-          activeJob = null;
-        });
+        rendering = false;
+        activeJob = null;
+        if (preview == null) setState(() {});
       }
     }
   }
@@ -511,12 +628,15 @@ class _EditorPageState extends State<EditorPage> {
 
   Future<void> discardPreviewFrame(_EditorPreviewFrame? frame) async {
     if (frame == null) return;
-    // Decoding a retiring image must not hold up the next native render.
-    unawaited(discardPreview(frame.result['path']));
-    unawaited(discardPreview(frame.reference));
+    unawaited(discardPreview(frame.result['path'], waitForDecode: false));
+    unawaited(discardPreview(frame.reference, waitForDecode: false));
   }
 
-  Future<void> discardPreview(Object? path, {bool force = false}) async {
+  Future<void> discardPreview(
+    Object? path, {
+    bool force = false,
+    bool waitForDecode = true,
+  }) async {
     if (path is! String ||
         !p.isWithin(p.join(widget.state.core.root, 'previews'), path)) {
       return;
@@ -529,7 +649,7 @@ class _EditorPageState extends State<EditorPage> {
       // A fast native frame may retire its predecessor before FileImage has
       // finished reading it. Join that same decoded-image stream before
       // removing its backing file; this never stalls the render queue.
-      if (await file.exists()) {
+      if (waitForDecode && await file.exists()) {
         final read = Completer<void>();
         final stream = FileImage(file).resolve(const ImageConfiguration());
         final listener = ImageStreamListener(
@@ -656,6 +776,7 @@ class _EditorPageState extends State<EditorPage> {
                   core: widget.state.core,
                   owner: owner,
                   path: widget.photo.path,
+                  originalName: widget.photo.name,
                   state: widget.state,
                   isCurrent: current,
                   expectedSourceSha: source['sourceSha'] as String?,
@@ -772,6 +893,7 @@ class _EditorPageState extends State<EditorPage> {
   bool exportWindowOpen = false;
   Future<void> export() async {
     if (!toolsEnabled || exportWindowOpen) return;
+    widget.workbench?.onEditing();
     pauseEditorDetails();
     exportWindowOpen = true;
     debounce?.cancel();
@@ -880,35 +1002,40 @@ class _EditorPageState extends State<EditorPage> {
       case 7:
         return legacyColorControls(7);
       case 0:
+        final selected = recipe.data['presetId'] as String;
+        final options = <DropdownMenuItem<String>>[
+          const DropdownMenuItem(value: '', child: Text('无滤镜')),
+          if (selected.isNotEmpty &&
+              !allFilters.any((preset) => filters.identity(preset) == selected))
+            DropdownMenuItem(
+              value: selected,
+              child: PresetDisplayName(
+                state: widget.state,
+                title: recipe.data['presetName'] as String? ?? '已保存滤镜',
+                titleSuffix: ' · 草稿',
+                presetId: selected,
+                cameraName: recipe.data['presetCameraName'] as String? ?? '',
+              ),
+            ),
+          for (final preset in allFilters)
+            DropdownMenuItem(
+              value: filters.identity(preset),
+              child: PresetDisplayName(state: widget.state, preset: preset),
+            ),
+        ];
         return Column(
           children: [
             DropdownButtonFormField<String>(
-              key: ValueKey('preset-${recipe.data['presetId']}'),
-              initialValue: recipe.data['presetId'] as String,
+              key: ValueKey('preset-$selected'),
+              initialValue: selected,
               isExpanded: true,
+              itemHeight: widget.state.showPresetCameraNames
+                  ? null
+                  : kMinInteractiveDimension,
               decoration: const InputDecoration(labelText: '滤镜预设'),
-              items: [
-                const DropdownMenuItem(value: '', child: Text('无滤镜')),
-                if ((recipe.data['presetId'] as String).isNotEmpty &&
-                    !allFilters.any(
-                      (preset) =>
-                          filters.identity(preset) == recipe.data['presetId'],
-                    ))
-                  DropdownMenuItem(
-                    value: recipe.data['presetId'] as String,
-                    child: Text('${recipe.data['presetName'] ?? '已保存滤镜'} · 草稿'),
-                  ),
-                ...allFilters.map(
-                  (preset) => DropdownMenuItem(
-                    value: filters.identity(preset),
-                    child: Text(
-                      preset.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ),
-              ],
+              items: options,
+              selectedItemBuilder: (_) =>
+                  selectedPresetDropdownItems(options, selected),
               onChanged: !toolsEnabled
                   ? null
                   : (value) {
@@ -976,7 +1103,7 @@ class _EditorPageState extends State<EditorPage> {
                             builder: (dialog) => AlertDialog(
                               title: Text(name),
                               content: SingleChildScrollView(
-                                child: Text(parameter['help'] as String),
+                                child: Text(parameterExplanation(parameter)),
                               ),
                               actions: [
                                 TextButton(
@@ -1130,7 +1257,13 @@ class _EditorPageState extends State<EditorPage> {
   Widget build(BuildContext context) => PopScope(
     canPop: allowPop,
     onPopInvokedWithResult: (didPop, _) {
-      if (!didPop) unawaited(leaveEditor());
+      if (!didPop) {
+        unawaited(
+          workbenchPortraitCommit != null
+              ? leaveWorkbenchPortrait()
+              : leaveEditor(),
+        );
+      }
     },
     child: legacyWorkspace(context),
   );

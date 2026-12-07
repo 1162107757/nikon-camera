@@ -50,6 +50,40 @@ public final class CopyBoundaryTest {
         rejects(()->runtime.request("photo.copy",SharedJson.encode(request),()->allowedCalls.incrementAndGet()>=5,p->{}));
         yes(read(runtime,first).identity().equals(firstAtCancel.identity())&&read(runtime,second).identity().equals(secondAtCancel.identity()));
         yes(Arrays.equals(Files.readAllBytes(source),new byte[]{1,2,3,4})&&Arrays.equals(Files.readAllBytes(first),new byte[]{5,6,7,8})&&Arrays.equals(Files.readAllBytes(second),new byte[]{9,10,11,12}));
+        // A preset-only copy changes the frozen preset/strength, not target edits.
+        Map<String,Object> presetRecipe=new LinkedHashMap<>(sourceRecipe);presetRecipe.put("presetId",preset);presetRecipe.put("strength",72);
+        presetRecipe.put("geometry",SharedRuntime.map("turns",3));presetRecipe.put("border",SharedRuntime.map("template",1));
+        Map<String,Object> presetOnly=new LinkedHashMap<>(request);presetOnly.put("recipe",presetRecipe);presetOnly.put("paths",Collections.singletonList(first.toString()));
+        presetOnly.put("preset",true);presetOnly.put("basic",false);presetOnly.put("curves",false);presetOnly.put("colour",false);
+        PhotoEditStore.Draft beforePreset=read(runtime,first);
+        Map<String,Object> presetResult=call(runtime,"photo.copy",presetOnly);PhotoEditStore.Draft withPreset=read(runtime,first);
+        yes(((Number)presetResult.get("changed")).intValue()==1);
+        yes(Arrays.equals(withPreset.presetBytes(),cc.huevia.ncp.NcpCompatibilityFixtures.ncp())&&withPreset.strength==72);
+        yes(withPreset.adjustments.equals(beforePreset.adjustments));yes(withPreset.geometry.equals(beforePreset.geometry)&&withPreset.border.equals(beforePreset.border)&&withPreset.localEdits.equals(beforePreset.localEdits));
+        Map<String,Object> presetUndo=call(runtime,"photo.copyUndo",SharedRuntime.map("owner","","receipt",presetResult.get("receipt")));
+        yes(((Number)presetUndo.get("restored")).intValue()==1&&read(runtime,first).identity().equals(beforePreset.identity()));
+        call(runtime,"photo.copy",presetOnly);Map<String,Object> unchanged=call(runtime,"photo.copy",presetOnly);
+        yes(((Number)unchanged.get("changed")).intValue()==0&&((Number)unchanged.get("skipped")).intValue()==1);
+        // Opting out keeps each target's preset even if the source has another strength.
+        Map<String,Object> optOut=new LinkedHashMap<>(request);optOut.put("recipe",presetRecipe);optOut.put("preset",false);optOut.put("basic",true);
+        PhotoEditStore.Draft beforeOptOut=read(runtime,second);call(runtime,"photo.copy",optOut);PhotoEditStore.Draft afterOptOut=read(runtime,second);
+        yes(afterOptOut.presetSha.equals(beforeOptOut.presetSha)&&afterOptOut.strength==beforeOptOut.strength);
+        Map<String,Object> wrongPreset=new LinkedHashMap<>(presetOnly);wrongPreset.put("preset","true");
+        rejects(()->call(runtime,"photo.copy",wrongPreset));
+        Map<String,Object> noPreset=new LinkedHashMap<>(presetOnly);Map<String,Object> emptyRecipe=new LinkedHashMap<>(sourceRecipe);emptyRecipe.put("presetId","");noPreset.put("recipe",emptyRecipe);
+        String beforeRejected=read(runtime,first).identity();rejects(()->call(runtime,"photo.copy",noPreset));yes(read(runtime,first).identity().equals(beforeRejected));
+        // Preset+colour uses the same conflict-aware receipt for an entire batch.
+        Map<String,Object> combined=new LinkedHashMap<>(request);combined.put("recipe",presetRecipe);combined.put("preset",true);
+        presetRecipe.put("strength",81);
+        PhotoEditStore.Draft previousFirst=read(runtime,first),previousSecond=read(runtime,second);
+        Map<String,Object> combinedResult=call(runtime,"photo.copy",combined);
+        yes(((Number)combinedResult.get("changed")).intValue()==2);yes(read(runtime,first).strength==81&&read(runtime,second).strength==81);
+        yes(read(runtime,first).adjustments.values()[1]==15&&read(runtime,first).adjustments.hsl.values()[0]==20);
+        yes(read(runtime,first).geometry.equals(previousFirst.geometry)&&read(runtime,first).border.equals(previousFirst.border));
+        PhotoEditStore.Draft newerPreset=runtime.freezeEdit(second.toString(),"",SharedJson.encode(SharedRuntime.map("presetId",preset,"strength",93,"values",values(17,1,22))));
+        Map<String,Object> combinedUndo=call(runtime,"photo.copyUndo",SharedRuntime.map("owner","","receipt",combinedResult.get("receipt")));
+        yes(((Number)combinedUndo.get("restored")).intValue()==1&&((Number)combinedUndo.get("keptNewer")).intValue()==1);
+        yes(read(runtime,first).identity().equals(previousFirst.identity())&&read(runtime,second).identity().equals(newerPreset.identity()));
         return checks;
     }
 }

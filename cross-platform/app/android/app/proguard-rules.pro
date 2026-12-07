@@ -20,3 +20,4 @@
 -keepclassmembers class * {
     @org.tensorflow.lite.annotations.UsedByReflection *;
 }
+-keep class cc.huevia.sharedapp.NativeReferenceRaw { *; }

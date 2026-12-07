@@ -311,11 +311,16 @@ class EditingViewportState {
 
 /// Adapts a tool's existing transform, including layout changes, without a fit flash.
 class EditingViewportBinding {
-  EditingViewportBinding({required this.shared, required this.transform}) {
+  EditingViewportBinding({
+    required this.shared,
+    required this.transform,
+    this.keepFitOnResize = false,
+  }) {
     transform.addListener(_capture);
   }
   final EditingViewportState shared;
   final TransformationController transform;
+  final bool keepFitOnResize;
   Size _viewport = Size.zero;
   Rect _imageRect = Rect.zero;
   EditingViewportPlane _plane = EditingViewportPlane.identity;
@@ -355,8 +360,10 @@ class EditingViewportBinding {
         viewport: viewport,
         imageRect: imageRect,
         plane: actualPlane,
+        minScale: keepFitOnResize ? shared.zoom : 1,
       );
-      if (!shared._hasSample) {
+      // An untouched workbench photo follows the current canvas size.
+      if (!keepFitOnResize && !shared._hasSample) {
         shared.capture(
           transform,
           viewport: viewport,
@@ -372,12 +379,16 @@ class EditingViewportBinding {
 
   void _capture() {
     if (!_active || _applying || !identical(shared._bindingOwner, this)) return;
-    shared.capture(
-      transform,
-      viewport: _viewport,
-      imageRect: _imageRect,
-      plane: _plane,
-    );
+    if (keepFitOnResize && transform.value.getMaxScaleOnAxis() <= 1.000001) {
+      if (shared._hasSample) shared.reset();
+    } else {
+      shared.capture(
+        transform,
+        viewport: _viewport,
+        imageRect: _imageRect,
+        plane: _plane,
+      );
+    }
     _seenRevision = shared.revision;
   }
 

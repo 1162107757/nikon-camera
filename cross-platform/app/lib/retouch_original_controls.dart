@@ -98,10 +98,12 @@ class RetouchOriginalSlider extends StatefulWidget {
     this.labelWidth = 80,
     this.valueWidth = 44,
     this.trailing,
+    this.useWorkbenchTheme = false,
   });
   final String label;
   final double value, min, max, labelWidth, valueWidth;
   final Widget? trailing;
+  final bool useWorkbenchTheme;
   final String? valueLabel, semanticLabel;
   final String Function(double value)? formatValue;
   final ValueChanged<double>? onChanged, onChangeStart, onChangeEnd;
@@ -133,6 +135,16 @@ class _OriginalSliderState extends State<RetouchOriginalSlider> {
 
   @override
   Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final ink = widget.useWorkbenchTheme
+        ? colors.onSurface
+        : retouchOriginalText;
+    final accent = widget.useWorkbenchTheme
+        ? colors.primary
+        : retouchOriginalAccent;
+    final track = widget.useWorkbenchTheme
+        ? colors.outlineVariant
+        : const Color(0x66ffffff);
     final value = (pending ?? widget.value).clamp(widget.min, widget.max);
     final label = widget.formatValue != null
         ? widget.formatValue!(value)
@@ -149,11 +161,9 @@ class _OriginalSliderState extends State<RetouchOriginalSlider> {
             width: widget.labelWidth,
             child: Text(
               widget.label,
-              style: const TextStyle(
-                fontSize: 12,
-                color: retouchOriginalText,
-                height: 1,
-              ),
+              maxLines: widget.useWorkbenchTheme ? 2 : null,
+              overflow: widget.useWorkbenchTheme ? TextOverflow.ellipsis : null,
+              style: TextStyle(fontSize: 12, color: ink, height: 1),
             ),
           ),
           Expanded(
@@ -169,10 +179,12 @@ class _OriginalSliderState extends State<RetouchOriginalSlider> {
                 ),
                 overlayShape: SliderComponentShape.noOverlay,
                 tickMarkShape: SliderTickMarkShape.noTickMark,
-                thumbColor: Colors.white,
-                disabledThumbColor: Colors.white,
-                activeTrackColor: retouchOriginalAccent,
-                inactiveTrackColor: const Color(0x66ffffff),
+                thumbColor: widget.useWorkbenchTheme ? accent : Colors.white,
+                disabledThumbColor: widget.useWorkbenchTheme
+                    ? track
+                    : Colors.white,
+                activeTrackColor: accent,
+                inactiveTrackColor: track,
                 showValueIndicator: ShowValueIndicator.never,
               ),
               child: Listener(
@@ -227,9 +239,14 @@ class _OriginalSliderState extends State<RetouchOriginalSlider> {
                 Text(
                   label,
                   textAlign: TextAlign.end,
-                  style: const TextStyle(
+                  maxLines: widget.useWorkbenchTheme ? 1 : null,
+                  overflow: widget.useWorkbenchTheme
+                      ? TextOverflow.ellipsis
+                      : null,
+                  style: TextStyle(
                     fontSize: 12,
-                    color: retouchOriginalAccent,
+                    color: accent,
+                    fontFamily: widget.useWorkbenchTheme ? 'monospace' : null,
                     height: 1,
                   ),
                 ),
@@ -275,7 +292,8 @@ class _OriginalSliderTrack extends SliderTrackShape {
     );
     context.canvas.drawRRect(
       RRect.fromRectAndRadius(rect, const Radius.circular(1)),
-      Paint()..color = const Color(0x66ffffff),
+      Paint()
+        ..color = sliderTheme.inactiveTrackColor ?? const Color(0x66ffffff),
     );
     // Native ClipDrawable fills from the left, independent of the label direction.
     final progress = Rect.fromLTRB(
@@ -286,7 +304,7 @@ class _OriginalSliderTrack extends SliderTrackShape {
     );
     context.canvas.drawRRect(
       RRect.fromRectAndRadius(progress, const Radius.circular(1)),
-      Paint()..color = retouchOriginalAccent,
+      Paint()..color = sliderTheme.activeTrackColor ?? retouchOriginalAccent,
     );
   }
 }
@@ -441,10 +459,13 @@ class RetouchOriginalUtilityButton extends StatefulWidget {
     this.onPressed,
     this.onCompare,
     this.bodyCompareTransient = false,
+    this.visibleLabel,
+    this.useWorkbenchTheme = false,
   });
   final String icon, semanticLabel;
+  final String? visibleLabel;
   final bool selected;
-  final bool bodyCompareTransient;
+  final bool bodyCompareTransient, useWorkbenchTheme;
   final VoidCallback? onPressed;
   final ValueChanged<bool>? onCompare;
   @override
@@ -529,6 +550,18 @@ class _OriginalUtilityState extends State<RetouchOriginalUtilityButton> {
   @override
   Widget build(BuildContext context) {
     final enabled = widget.onPressed != null || widget.onCompare != null;
+    final label = widget.visibleLabel;
+    final width = label == null ? 48.0 : 88.0;
+    final colors = Theme.of(context).colorScheme;
+    final base = widget.useWorkbenchTheme
+        ? colors.onSurface
+        : retouchOriginalText;
+    final accent = widget.useWorkbenchTheme
+        ? colors.primary
+        : retouchOriginalAccent;
+    final ink = (widget.selected || pressed ? accent : base).withAlpha(
+      enabled ? (pressed ? 190 : 255) : 80,
+    );
     return Semantics(
       label: widget.semanticLabel,
       button: true,
@@ -570,7 +603,7 @@ class _OriginalUtilityState extends State<RetouchOriginalUtilityButton> {
                         !pointerCancelled &&
                         (point.dx < 0 ||
                             point.dy < 0 ||
-                            point.dx >= 48 ||
+                            point.dx >= width ||
                             point.dy >= 48)) {
                       pointerCancelled = true;
                       hold(false);
@@ -601,28 +634,49 @@ class _OriginalUtilityState extends State<RetouchOriginalUtilityButton> {
                   ? (value) => setState(() => pressed = value)
                   : null,
               borderRadius: BorderRadius.circular(24),
-              child: SizedBox.square(
-                dimension: 48,
-                child: Center(
-                  child: Container(
-                    width: 36,
-                    height: 36,
-                    alignment: Alignment.center,
-                    decoration: const BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: Color(0x6e0e1513),
-                    ),
-                    child: RetouchOriginalGlyph(
-                      widget.icon,
-                      size: 24,
-                      color:
-                          (widget.selected || pressed
-                                  ? retouchOriginalAccent
-                                  : retouchOriginalText)
-                              .withAlpha(enabled ? (pressed ? 190 : 255) : 80),
-                    ),
-                  ),
-                ),
+              child: SizedBox(
+                width: width,
+                height: 48,
+                child: label != null
+                    ? Center(
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            RetouchOriginalGlyph(
+                              widget.icon,
+                              size: 17,
+                              color: ink,
+                            ),
+                            const SizedBox(width: 4),
+                            Flexible(
+                              child: Text(
+                                label,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(fontSize: 12, color: ink),
+                              ),
+                            ),
+                          ],
+                        ),
+                      )
+                    : Center(
+                        child: Container(
+                          width: widget.useWorkbenchTheme ? 30 : 36,
+                          height: widget.useWorkbenchTheme ? 30 : 36,
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: widget.useWorkbenchTheme
+                                ? colors.surfaceContainerHighest
+                                : const Color(0x6e0e1513),
+                          ),
+                          child: RetouchOriginalGlyph(
+                            widget.icon,
+                            size: widget.useWorkbenchTheme ? 18 : 24,
+                            color: ink,
+                          ),
+                        ),
+                      ),
               ),
             ),
           ),
@@ -952,6 +1006,7 @@ class RetouchOriginalPhotoStage extends StatefulWidget {
     this.viewportState,
     this.viewportPlane,
     this.viewportActive = true,
+    this.keepFitOnResize = false,
   });
   final double imageWidth, imageHeight;
   final Widget child;
@@ -969,7 +1024,7 @@ class RetouchOriginalPhotoStage extends StatefulWidget {
   final ValueChanged<RetouchPhotoViewport>? onViewportChanged;
   final EditingViewportState? viewportState;
   final EditingViewportPlane? viewportPlane;
-  final bool viewportActive;
+  final bool viewportActive, keepFitOnResize;
   @override
   State<RetouchOriginalPhotoStage> createState() => _OriginalPhotoStageState();
 }
@@ -991,7 +1046,11 @@ class _OriginalPhotoStageState extends State<RetouchOriginalPhotoStage> {
     final shared = widget.viewportState;
     if (shared == null) return;
     final scene = sharedScene = TransformationController();
-    sharedBinding = EditingViewportBinding(shared: shared, transform: scene);
+    sharedBinding = EditingViewportBinding(
+      shared: shared,
+      transform: scene,
+      keepFitOnResize: widget.keepFitOnResize,
+    );
     scene.addListener(pullSharedViewport);
   }
 
@@ -1174,7 +1233,10 @@ class _OriginalPhotoStageState extends State<RetouchOriginalPhotoStage> {
       widget.controller.addListener(pushSharedViewport);
       readController(clampToBounds: sharedBinding == null);
     }
-    if (old.viewportState != widget.viewportState) attachSharedViewport();
+    if (old.viewportState != widget.viewportState ||
+        old.keepFitOnResize != widget.keepFitOnResize) {
+      attachSharedViewport();
+    }
     if (old.imageWidth != widget.imageWidth ||
         old.imageHeight != widget.imageHeight ||
         old.reserveBars != widget.reserveBars ||

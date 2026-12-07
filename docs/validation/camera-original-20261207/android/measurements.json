@@ -1,0 +1,17 @@
+{
+  "sourceSha256": "67da62ba2f8236d522882c79c77c163fe012709924914f3245159dbd7b2d70fb",
+  "cameraJpegSha256": "bd1bc9d543a57129ebcdc24f5d38042e663411305f09215935fbb77c19e23b87",
+  "editingBase": "CAMERA_JPEG",
+  "width": 6048,
+  "height": 4024,
+  "openedJpegByteExact": true,
+  "editorPreviewPixelExact": true,
+  "unchangedExportByteExact": true,
+  "exportPreviewByteExact": true,
+  "editedPreviewPixelExact": true,
+  "editedExportPixelExact": true,
+  "rawUnchanged": true,
+  "rawDraftUnchanged": true,
+  "missingCameraJpegFailsClearly": true,
+  "explicitRawDevelopmentRetained": true
+}

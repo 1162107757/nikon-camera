@@ -1,0 +1,47 @@
+{
+  "schema": 1,
+  "date": "2026-11-29",
+  "sourceCommit": "3774219a4cc8335cb524d6c9a5a349375fea6664",
+  "ciRunId": 46268344682,
+  "ciUrl": "https://github.com/1162107757/nikon-camera/actions/runs/46268344682",
+  "ciConclusion": "success",
+  "appleJobId": 141363324898,
+  "artifactId": 15313538736,
+  "flutterTestsPassed": 882,
+  "androidFlowScenariosPassed": 49,
+  "appleNativeImageScenariosPassed": 1,
+  "relatedSourceFilesCompared": 30,
+  "relatedSourceDifferences": 0,
+  "physicalZ6IIHotspotVerified": false,
+  "published": false,
+  "deliveries": {
+    "android": {
+      "path": "D:\\dev\\ai-project\\nikon-camera\\dist\\Huevia-0.31.23-dev-268-hotspot-v2-r1-android-arm64.apk",
+      "bytes": 54428218,
+      "sha256": "c627ea7b7a5ed1266a3f75e59152dfa370e76bf6341a829d25e4e413fd1dbfaa",
+      "entrypoint": "lib/main.dart",
+      "containsHotspotUi": true,
+      "containsNativeDiscoveryChannel": true,
+      "containsIntegrationFixture": false,
+      "published": false
+    },
+    "ios": {
+      "path": "D:\\dev\\ai-project\\nikon-camera\\dist\\Huevia-0.31.23-dev-268-hotspot-v2-r1-ios-unsigned.ipa",
+      "bytes": 65759374,
+      "sha256": "3f0f7ebe3b7673b2a54eba0b30772c479523669c411b0e49e09431991913076a",
+      "bundleId": "cc.huevia.next",
+      "version": "0.31.23",
+      "build": "268",
+      "bonjour": [
+        "_ptp._tcp"
+      ],
+      "entrypoint": "lib/main.dart release",
+      "deviceArm64": true,
+      "containsHotspotUi": true,
+      "containsNativeDiscovery": true,
+      "containsIntegrationFixture": false,
+      "published": false,
+      "selfSigningRequired": true
+    }
+  }
+}

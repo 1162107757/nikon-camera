@@ -1,0 +1,3 @@
+Android build exit 0; log: D:\dev\ai-project\nikon-camera\.tooling\cross-platform187\android-proxy-build.log
+Verified exact RAW JNI callbacks and result constructor after R8
+Verified arm64-v8a release APK: 53739302 bytes; SHA-256 cc10f96b9e15d0aa79cc6e41e8cbd1e98e2106316bbf1dc8c247b34e80438d50

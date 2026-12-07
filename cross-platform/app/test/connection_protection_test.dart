@@ -263,7 +263,7 @@ void main() {
     expect(state.received, hasLength(2));
     expect(live.phase, CameraLivePhase.watching);
   });
-  test('foreground arrival before canceled download returns still resumes live automatically', () async {
+  test('foreground arrival while an expired background download drains still resumes live automatically', () async {
     final core = live_fixture.LiveCore()..usePreset = false;
     final state = ProtectedLiveState(core), live = state.controller;
     addTearDown(() async {
@@ -287,7 +287,7 @@ void main() {
       'backgroundAllowed': false,
       'expired': true,
     });
-    expect(core.calls, contains('cancel'));
+    expect(core.cancelledJobs, isEmpty);
     live.didChangeAppLifecycleState(AppLifecycleState.resumed);
     core.downloadGate = null;
     gate.completeError(

@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:huevia/album_batch.dart';
-import 'package:huevia/album_operations.dart';
+import 'package:huevia/album_export_action.dart';
 import 'package:huevia/domain.dart';
 import 'package:huevia/photo_grid.dart';
 import 'package:huevia/photos.dart';
@@ -84,22 +84,34 @@ void main() {
         );
         final offset = scrollable.position.pixels;
         expect(offset, greaterThan(0));
-        await tester.tap(find.text('选择'));
+        await tester.tap(find.text(phone ? '批量修图' : '选择'));
         await tester.pumpAndSettle();
         expect(tester.element(find.byType(PhotoMasonry)), same(element));
         expect(scrollable.position.pixels, closeTo(offset, .1));
         expect(find.byType(AlbumSelectionPage), findsNothing);
-        expect(find.text(phone ? '已选 0 张 · 手机相册' : '已选 0 张'), findsOneWidget);
-        expect(find.text(phone ? '批量编辑' : '编辑'), findsOneWidget);
-        expect(find.text('导出'), phone ? findsNothing : findsOneWidget);
-        expect(find.text('删除'), phone ? findsNothing : findsOneWidget);
+        expect(find.text('已选 0 张'), findsOneWidget);
+        expect(
+          find.byType(AlbumExportAction),
+          phone ? findsOneWidget : findsNothing,
+        );
+        expect(find.text('导出'), phone ? findsOneWidget : findsNothing);
+        expect(find.text('套用预设'), phone ? findsOneWidget : findsNothing);
         await tester.tap(find.text('全选'));
         await tester.pump();
-        expect(find.text(phone ? '已选 18 张 · 手机相册' : '已选 18 张'), findsOneWidget);
+        expect(find.text('已选 18 张'), findsOneWidget);
+        if (!phone) {
+          await tester.tap(find.byTooltip('相册工具'));
+          await tester.pumpAndSettle();
+          expect(find.text('套用预设'), findsOneWidget);
+          expect(find.text('导出'), findsOneWidget);
+          expect(find.text('删除'), findsOneWidget);
+          await tester.tap(find.byTooltip('收起相册工具'));
+          await tester.pumpAndSettle();
+        }
         await tester.binding.handlePopRoute();
         await tester.pumpAndSettle();
         expect(find.byType(PhotosPage), findsOneWidget);
-        expect(find.byType(AlbumSelectionDock), findsNothing);
+        expect(find.byType(AlbumExportAction), findsNothing);
         expect(tester.element(find.byType(PhotoMasonry)), same(element));
         expect(scrollable.position.pixels, closeTo(offset, .1));
         expect(notifications, [true, true, false]);
@@ -133,19 +145,25 @@ void main() {
       await tester.pump();
       await tester.tap(find.text('全选'));
       await tester.pump();
+      await tester.tap(find.byTooltip('相册工具'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('删除'));
       await tester.pumpAndSettle();
-      expect(find.byType(AlbumDeletePage), findsOneWidget);
+      expect(find.byType(AlertDialog), findsOneWidget);
+      expect(find.text('删除选中的 1 张照片？'), findsOneWidget);
+      expect(find.text('删除范围'), findsNothing);
+      expect(find.byType(CheckboxListTile), findsNothing);
       expect(core.calls.where((c) => c.contains('delete')), isEmpty);
-      await tester.binding.handlePopRoute();
-      await tester.pumpAndSettle();
-      expect(find.text('已选 1 张'), findsOneWidget);
       state.acceptAuthenticatedSession({
         'verified': true,
         'user': {'id': 'bob'},
       });
       await tester.pumpAndSettle();
-      expect(find.byType(AlbumSelectionDock), findsNothing);
+      expect(find.text('账号已改变，请返回重新选择。'), findsOneWidget);
+      expect(find.text('删除'), findsNothing);
+      await tester.tap(find.text('关闭'));
+      await tester.pumpAndSettle();
+      expect(find.byType(AlbumExportAction), findsNothing);
       expect(find.text('选择'), findsOneWidget);
       expect(core.calls.where((c) => c.contains('delete')), isEmpty);
       await tester.pumpWidget(const SizedBox());

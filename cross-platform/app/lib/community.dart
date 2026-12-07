@@ -808,19 +808,6 @@ class _CommunityCollectionPageState extends State<CommunityCollectionPage>
               onShare: () {},
               onCategory: () {},
               onRemove: () {},
-              onDownload: () async {
-                try {
-                  await widget.state.core.call('online.download', {
-                    'preset': preset.data,
-                    'owner': expected,
-                  });
-                  if (api.owner != expected) return;
-                  await widget.state.refreshLibrary();
-                  if (mounted) report(context, '预设已下载');
-                } catch (failure) {
-                  if (mounted) report(context, failure);
-                }
-              },
             ),
           ),
         );

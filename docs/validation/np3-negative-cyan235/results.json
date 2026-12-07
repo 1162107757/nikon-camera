@@ -1,0 +1,139 @@
+{
+  "schema": "huevia.negative-cyan-diagnostic.v1",
+  "created_utc": "2026-11-16T17:09:10.028051+00:00",
+  "status": "diagnostic_only_not_Nikon_equivalence_or_full_calibration",
+  "reference": {
+    "path": ".tooling/np3-cyan235/exports/negative-original.tif",
+    "bytes": 146224925,
+    "sha256": "e0cb53ef7367926541e7bc5647b713671385427732968f3bd5ad1417fb589f4a"
+  },
+  "zero": {
+    "path": ".tooling/np3-cyan235/exports/zero.tif",
+    "bytes": 146220135,
+    "sha256": "fd6019c2e0d4d2261324988735ab9c175c03b4426b956469fc86f68795ff99ea"
+  },
+  "recipe": {
+    "path": ".tooling/np3-cyan235/workspace/NegativeCyan01a.NP3",
+    "bytes": 392,
+    "sha256": "c8452f89a25be6768d97bb36b6cab5facc2fd339eccb75d42ae24875ad5438aa"
+  },
+  "normalization": "frame0 native RGB16 -> fixed sRGB with lcms16, rounded to RGB8; explicit diagnostic derivatives",
+  "comparison_before": {
+    "size": [
+      6048,
+      4024
+    ],
+    "pixels": 24337152,
+    "mae_rgb": 8.026843842149923,
+    "mae_channels": [
+      10.837182345740372,
+      5.838394771910862,
+      7.404954408798532
+    ],
+    "rmse_rgb": 9.54089730061812,
+    "bias_channels": [
+      1.1669816583304407,
+      0.7336190775321615,
+      -0.04340380501383235
+    ]
+  },
+  "comparison_after": {
+    "size": [
+      6048,
+      4024
+    ],
+    "pixels": 24337152,
+    "mae_rgb": 3.300290217469434,
+    "mae_channels": [
+      4.150096691675345,
+      3.1178394250896737,
+      2.632934535643283
+    ],
+    "rmse_rgb": 4.164608481245765,
+    "bias_channels": [
+      -1.4871602067489245,
+      2.443899023188909,
+      2.366149498511576
+    ]
+  },
+  "grade_before": {
+    "size": [
+      6048,
+      4024
+    ],
+    "pixels": 24337152,
+    "mae_rgb": 2.940332035016532,
+    "mae_channels": [
+      5.52638677689156,
+      2.0101783068125636,
+      1.2844310213454722
+    ],
+    "rmse_rgb": 4.025299585568094,
+    "bias_channels": [
+      -1.6808754368629493,
+      0.09830316217772729,
+      0.695933073845288
+    ]
+  },
+  "grade_after": {
+    "size": [
+      6048,
+      4024
+    ],
+    "pixels": 24337152,
+    "mae_rgb": 2.2270537516742577,
+    "mae_channels": [
+      3.698052672720292,
+      1.7413279910484185,
+      1.241780591254063
+    ],
+    "rmse_rgb": 2.9615608579636907,
+    "bias_channels": [
+      -2.2526570076893138,
+      0.23374789293340487,
+      0.9382888762004692
+    ]
+  },
+  "changes": [
+    "Grading stored order shadows/midtones/highlights; fixed rendering and parameter display",
+    "Shadow shared RGB offset, bounded original-luma mask",
+    "Black shared RGB offset with linear original-luma mask"
+  ],
+  "limits": [
+    "One new CC0 RAW; not the feedback user original photograph",
+    "Existing shadow +45 and black -20 references on a separate RAW are diagnostic holdouts, not renewed GUI captures",
+    "Vitality165 prior export has weaker baseline/spatial provenance; reported only as a separate regression",
+    "No recovered Nikon RAW colour engine, no general pixel-equivalence claim",
+    "Local Android build only; no physical-device or iOS colour validation"
+  ],
+  "mae_reduction_percent": 58.88433508399387,
+  "regressions": {
+    "shadow-p45": {
+      "before_mae": 3.6114214459714375,
+      "after_mae": 1.1032887222520258,
+      "size": [
+        6048,
+        4024
+      ],
+      "kind": "independent prior RAW diagnostic holdout; not a newly captured GUI session"
+    },
+    "black-m20": {
+      "before_mae": 6.898230518783244,
+      "after_mae": 0.3626392274658925,
+      "size": [
+        6048,
+        4024
+      ],
+      "kind": "independent prior RAW diagnostic holdout; not a newly captured GUI session"
+    },
+    "vitality": {
+      "before_mae": 8.517812403388364,
+      "after_mae": 6.495013293761207,
+      "size": [
+        900,
+        599
+      ],
+      "kind": "prior weaker baseline/spatial provenance; regression only"
+    }
+  }
+}

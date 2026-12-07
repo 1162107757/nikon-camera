@@ -1,0 +1,293 @@
+{
+  "cases": [
+    {
+      "case": "case-0",
+      "fill": false,
+      "rasterBounds": [
+        32,
+        9,
+        564,
+        806
+      ],
+      "placementBounds": [
+        32.01599999999996,
+        9.0,
+        563.28,
+        805.896
+      ],
+      "footerPreserved": true,
+      "jpegByteExact": true
+    },
+    {
+      "case": "case-1",
+      "fill": true,
+      "rasterBounds": [
+        9,
+        9,
+        587,
+        806
+      ],
+      "placementBounds": [
+        9.0,
+        9.0,
+        586.2959999999999,
+        805.896
+      ],
+      "footerPreserved": false,
+      "jpegByteExact": true
+    },
+    {
+      "case": "case-2",
+      "fill": false,
+      "rasterBounds": [
+        237,
+        9,
+        605,
+        560
+      ],
+      "placementBounds": [
+        237.516,
+        9.0,
+        604.38,
+        559.2959999999999
+      ],
+      "footerPreserved": true,
+      "jpegByteExact": true
+    },
+    {
+      "case": "case-3",
+      "fill": true,
+      "rasterBounds": [
+        9,
+        9,
+        833,
+        560
+      ],
+      "placementBounds": [
+        9.0,
+        9.0,
+        832.896,
+        559.2959999999999
+      ],
+      "footerPreserved": false,
+      "jpegByteExact": true
+    },
+    {
+      "case": "case-4",
+      "fill": false,
+      "rasterBounds": [
+        21,
+        9,
+        232,
+        324
+      ],
+      "placementBounds": [
+        21.14399999999999,
+        9.0,
+        231.144,
+        324.0
+      ],
+      "footerPreserved": true,
+      "jpegByteExact": true
+    },
+    {
+      "case": "case-5",
+      "fill": true,
+      "rasterBounds": [
+        9,
+        9,
+        244,
+        324
+      ],
+      "placementBounds": [
+        9.0,
+        9.0,
+        243.28799999999998,
+        324.0
+      ],
+      "footerPreserved": false,
+      "jpegByteExact": true
+    },
+    {
+      "case": "case-6",
+      "fill": false,
+      "rasterBounds": [
+        110,
+        9,
+        250,
+        217
+      ],
+      "placementBounds": [
+        110.90400000000001,
+        9.0,
+        249.096,
+        216.28799999999998
+      ],
+      "footerPreserved": true,
+      "jpegByteExact": true
+    },
+    {
+      "case": "case-7",
+      "fill": true,
+      "rasterBounds": [
+        9,
+        9,
+        352,
+        217
+      ],
+      "placementBounds": [
+        9.000000000000028,
+        9.0,
+        351.0,
+        216.28799999999998
+      ],
+      "footerPreserved": false,
+      "jpegByteExact": true
+    },
+    {
+      "case": "case-8",
+      "fill": false,
+      "rasterBounds": [
+        15,
+        9,
+        274,
+        396
+      ],
+      "placementBounds": [
+        15.000000000000028,
+        9.0,
+        273.0,
+        395.99999999999994
+      ],
+      "footerPreserved": true,
+      "jpegByteExact": true
+    },
+    {
+      "case": "case-9",
+      "fill": true,
+      "rasterBounds": [
+        9,
+        9,
+        280,
+        396
+      ],
+      "placementBounds": [
+        9.0,
+        9.0,
+        279.0,
+        395.99999999999994
+      ],
+      "footerPreserved": false,
+      "jpegByteExact": true
+    },
+    {
+      "case": "case-10",
+      "fill": false,
+      "rasterBounds": [
+        135,
+        9,
+        298,
+        252
+      ],
+      "placementBounds": [
+        134.99999999999997,
+        9.0,
+        297.0,
+        252.0
+      ],
+      "footerPreserved": true,
+      "jpegByteExact": true
+    },
+    {
+      "case": "case-11",
+      "fill": true,
+      "rasterBounds": [
+        9,
+        9,
+        424,
+        252
+      ],
+      "placementBounds": [
+        9.0,
+        9.0,
+        422.99999999999994,
+        252.0
+      ],
+      "footerPreserved": false,
+      "jpegByteExact": true
+    },
+    {
+      "case": "case-12",
+      "fill": false,
+      "rasterBounds": [
+        27,
+        9,
+        334,
+        468
+      ],
+      "placementBounds": [
+        27.00000000000003,
+        9.0,
+        333.0,
+        467.9999999999999
+      ],
+      "footerPreserved": true,
+      "jpegByteExact": true
+    },
+    {
+      "case": "case-13",
+      "fill": true,
+      "rasterBounds": [
+        9,
+        9,
+        352,
+        468
+      ],
+      "placementBounds": [
+        9.000000000000028,
+        9.0,
+        351.0,
+        467.99999999999994
+      ],
+      "footerPreserved": false,
+      "jpegByteExact": true
+    },
+    {
+      "case": "case-14",
+      "fill": false,
+      "rasterBounds": [
+        147,
+        9,
+        358,
+        324
+      ],
+      "placementBounds": [
+        146.99999999999997,
+        9.0,
+        357.0,
+        324.0
+      ],
+      "footerPreserved": true,
+      "jpegByteExact": true
+    },
+    {
+      "case": "case-15",
+      "fill": true,
+      "rasterBounds": [
+        9,
+        9,
+        496,
+        324
+      ],
+      "placementBounds": [
+        9.0,
+        9.0,
+        494.99999999999994,
+        324.0
+      ],
+      "footerPreserved": false,
+      "jpegByteExact": true
+    }
+  ],
+  "sourceSha256": "edeb0a96c7509ed564924d1311434c4fae0a18e7a6d92b9340c399510ecdedad"
+}

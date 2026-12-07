@@ -1,0 +1,2 @@
+Observed successful invocation: python cross-platform/tool/usb_session_check.py --java D:/dev/Java/jdk-17.0.19
+PASS 41 production USB session checks; one OpenSession, photo-slot-photo handoff, monotonic transactions, fragmented original streaming, no replay after lost ACK and no takeover of external sessions

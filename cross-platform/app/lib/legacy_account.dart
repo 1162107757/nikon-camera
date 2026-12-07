@@ -150,7 +150,7 @@ extension _LegacyAccount on _AccountPageState {
             TextButton(
               onPressed: busy ? null : () => Navigator.maybePop(context),
               child: Text(
-                '游客使用',
+                widget.returnOnSignIn ? '取消' : '游客使用',
                 style: TextStyle(fontSize: 14, color: palette.secondary),
               ),
             ),
@@ -339,7 +339,9 @@ extension _LegacyAccount on _AccountPageState {
                         const Spacer(),
                         const SizedBox(height: 32),
                         Text(
-                          '不登录，也能管理本机预设与照片',
+                          widget.returnOnSignIn
+                              ? '登录后会继续保存刚才选中的预设'
+                              : '不登录，也能管理本机预设与照片',
                           textAlign: TextAlign.center,
                           style: TextStyle(
                             fontSize: 12,

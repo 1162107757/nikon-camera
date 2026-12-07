@@ -2,13 +2,54 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:huevia/camera.dart';
 import 'package:huevia/camera_downloads.dart';
+import 'package:huevia/camera_live.dart';
+import 'package:huevia/camera_live_workbench.dart';
+import 'package:huevia/camera_workbench_projects.dart';
 import 'package:huevia/domain.dart';
 import 'package:huevia/main.dart';
+import 'package:huevia/project_presets.dart';
 import 'package:huevia/sync_tools_dock.dart';
 import 'package:huevia/theme.dart';
 
+import 'camera_reconnect_226_test.dart' as reconnect;
 import 'camera_test.dart' as fixtures;
+
+class _HotspotRecoveryCore extends reconnect.ReconnectCore226 {
+  final recovery = Completer<void>();
+  final stopAck = Completer<void>();
+  String? recoveredFrom;
+
+  @override
+  Json snapshot({String? session, bool? isConnected}) => {
+    ...super.snapshot(session: session, isConnected: isConnected),
+    'transport': 'wifi',
+    'wifiMode': 'phoneHotspot',
+    if (recoveredFrom != null) 'recoveredFromSession': recoveredFrom,
+  };
+
+  @override
+  Future<Json> call(String op, [Json payload = const {}, String? jobId]) async {
+    if (op == 'camera.recover') {
+      calls.add((op, Map.of(payload), jobId));
+      await recovery.future;
+      return snapshot();
+    }
+    if (op == 'camera.live.stop') {
+      final result = super.call(op, payload, jobId);
+      await stopAck.future;
+      return result;
+    }
+    return super.call(op, payload, jobId);
+  }
+
+  void replaceSession() {
+    recoveredFrom = photoSession;
+    photoSession = 'hotspot-recovered';
+    connected = true;
+  }
+}
 
 class SyncCore extends fixtures.CameraCore {
   SyncCore(super.preview);
@@ -24,6 +65,10 @@ class SyncCore extends fixtures.CameraCore {
   bool showQueue = false;
   final queueGet = Completer<Json>();
   final cancelled = <String>[];
+  final shootingProjects = <Json>[];
+  final listedProjects = <Json>[];
+  final openedProjects = <Json>[];
+  final createdProjects = <Json>[];
 
   Json batch(int first, int count, {bool more = true, int? offset}) => {
     'items': [
@@ -61,6 +106,34 @@ class SyncCore extends fixtures.CameraCore {
       };
     }
     if (op == 'downloads.get') return queueGet.future;
+    if (op == 'project.list') {
+      listedProjects.add(Map.of(payload));
+      return {'items': shootingProjects};
+    }
+    if (op == 'project.open') {
+      openedProjects.add(Map.of(payload));
+      return {
+        ...?shootingProjects
+            .where((p) => p['id'] == payload['projectId'])
+            .firstOrNull,
+        'photos': [],
+        'tasks': [],
+      };
+    }
+    if (op == 'project.create') {
+      createdProjects.add(Map.of(payload));
+      final project = {'id': 'new-shoot', 'name': payload['name']};
+      shootingProjects.add(project);
+      return project;
+    }
+    if (op == 'camera.live.start' || op == 'project.live.start') {
+      calls.add((op, Map.of(payload)));
+      throw StateError('Unexpected start: $op');
+    }
+    if (op == 'camera.live.stop' || op == 'project.live.stop') {
+      calls.add((op, Map.of(payload)));
+      return {'connected': connected};
+    }
     if (op == 'gallery.access') return {'access': 'none'};
     if (op == 'photo.stars') return {'keys': []};
     if (op == 'camera.status') {
@@ -99,6 +172,125 @@ Future<SyncCore> syncCore() async {
 }
 
 void main() {
+  Future<void> beginRecovery(
+    WidgetTester tester,
+    _HotspotRecoveryCore core,
+  ) async {
+    tester.binding.handleAppLifecycleStateChanged(
+      AppLifecycleState.paused,
+    );
+    core.connected = false;
+    tester.binding.handleAppLifecycleStateChanged(
+      AppLifecycleState.resumed,
+    );
+    await reconnect.untilReconnect(
+      tester,
+      () => core.operations('camera.recover').isNotEmpty,
+      'foreground recovery must request a new hotspot session',
+    );
+    core.replaceSession();
+  }
+
+  Future<(AppState, _HotspotRecoveryCore)> openHotspot(
+    WidgetTester tester,
+  ) async {
+    final core = _HotspotRecoveryCore()..connected = true;
+    final state = SyncTestState(core)..signIn('owner');
+    addTearDown(() async {
+      if (!core.recovery.isCompleted) core.recovery.complete();
+      if (!core.stopAck.isCompleted) core.stopAck.complete();
+      await tester.pumpWidget(const SizedBox());
+      if (state.cameraLiveActive) await state.cameraLive.stop();
+      state.dispose();
+      await core.close();
+    });
+    await fixtures.open(tester, state);
+    return (state, core);
+  }
+
+  testWidgets(
+    'Maintenance can read the recovered album before foreground returns without a second first page',
+    (tester) async {
+      final (_, core) = await openHotspot(tester);
+      expect(core.operations('camera.page'), hasLength(1));
+      await beginRecovery(tester, core);
+      final album = core.holdPage();
+      core.maintenance();
+      await reconnect.untilReconnect(
+        tester,
+        () => core.operations('camera.page').length == 2,
+        'maintenance must start the unread first page while recovery returns',
+      );
+      core.recovery.complete();
+      core.maintenance();
+      await tester.pump();
+      album.complete(reconnect.ReconnectCore226.emptyPage);
+      await tester.pumpAndSettle();
+      core.maintenance();
+      await tester.pumpAndSettle();
+      expect(
+        core
+            .operations('camera.page')
+            .map((c) => (c.$2['session'], c.$2['offset'])),
+        [(core.recoveredFrom, 0), (core.photoSession, 0)],
+      );
+    },
+  );
+
+  testWidgets(
+    'Recovered live reception yields the connected album only after the user stops it',
+    (tester) async {
+      final (state, core) = await openHotspot(tester);
+      await state.cameraLive.start('project-one', '拍摄项目');
+      await beginRecovery(tester, core);
+      core.recovery.complete();
+      final action = find.byKey(
+        const Key('sync-open-camera-photos-after-live'),
+      );
+      await reconnect.untilReconnect(
+        tester,
+        () =>
+            state.cameraLive.active &&
+            state.cameraLive.session == core.photoSession &&
+            action.evaluate().isNotEmpty,
+        'recovery must resume the watch and offer an action in camera photos',
+      );
+      expect(find.text('结束接收并读取照片'), findsOneWidget);
+      expect(core.operations('camera.live.start'), hasLength(2));
+      expect(core.operations('camera.page'), hasLength(1));
+      await reconnect.tapReconnectUi(tester, action);
+      await reconnect.untilReconnect(
+        tester,
+        () => core.operations('camera.live.stop').isNotEmpty,
+        'the camera must finish stopping its restored watch before album access',
+      );
+      expect(core.operations('camera.page'), hasLength(1));
+      core.stopAck.complete();
+      // Draining the restored subscriptions also uses the host event loop.
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await reconnect.untilReconnect(
+        tester,
+        () => !state.cameraLive.active,
+        'the restored file receiver must release the session after its stop acknowledgement',
+      );
+      await tester.pumpAndSettle();
+      expect(state.cameraLiveActive, isFalse);
+      expect(action, findsNothing);
+      expect(
+        core
+            .operations('camera.page')
+            .map((c) => (c.$2['session'], c.$2['offset'])),
+        [(core.recoveredFrom, 0), (core.photoSession, 0)],
+      );
+      expect(
+        core.operations('camera.live.stop').single.$2['preserveConnection'],
+        isNot(false),
+      );
+      expect(core.operations('camera.disconnect'), isEmpty);
+      expect(core.connected, isTrue);
+    },
+  );
+
   testWidgets(
     'A late queue-history result never installs another account record into the floating window',
     (tester) async {
@@ -253,6 +445,254 @@ void main() {
       state.dispose();
     },
   );
+
+  testWidgets(
+    'Sync floating tools reuse the receiving project when opening and closing the workbench',
+    (tester) async {
+      final core = await syncCore();
+      core.shootingProjects.add({'id': 'shoot', 'name': '拍摄项目'});
+      final state = SyncTestState(core)..signIn('shoot-owner');
+      await fixtures.open(tester, state);
+      final live = state.cameraLive
+        ..owner = 'shoot-owner'
+        ..projectId = 'shoot'
+        ..projectName = '拍摄项目'
+        ..session = 'z6-fixture'
+        ..phase = CameraLivePhase.watching
+        ..active = true;
+
+      const entryKey = Key('sync-tool-workbench');
+      expect(find.byKey(entryKey), findsNothing);
+      await tester.tap(find.byTooltip('相机工具'));
+      await tester.pumpAndSettle();
+      final entry = find.byKey(entryKey);
+      expect(entry.hitTestable(), findsOneWidget);
+      expect(find.text('联机工作台').hitTestable(), findsOneWidget);
+      await tester.tap(entry);
+      await tester.pumpAndSettle();
+
+      final workbench = find.byType(CameraLiveWorkbenchPage);
+      expect(find.byType(CameraWorkbenchProjectsPage), findsOneWidget);
+      expect(workbench, findsNothing);
+      expect(core.openedProjects, isEmpty);
+      await tester.tap(find.byKey(const ValueKey('workbench-project-shoot')));
+      await tester.pumpAndSettle();
+      expect(workbench, findsOneWidget);
+      expect(
+        tester.widget<CameraLiveWorkbenchPage>(workbench).live,
+        same(live),
+      );
+      expect(core.openedProjects, [
+        {'owner': 'shoot-owner', 'projectId': 'shoot'},
+      ]);
+      expect(core.listedProjects.single['owner'], 'shoot-owner');
+      expect(find.text('正在接收'), findsOneWidget);
+      expect(find.text('前往边拍边传'), findsNothing);
+
+      await tester.tap(find.byTooltip('返回项目列表'));
+      await tester.pumpAndSettle();
+      expect(workbench, findsNothing);
+      expect(find.byType(CameraWorkbenchProjectsPage), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('相机工具'), findsOneWidget);
+      expect(live.active, isTrue);
+      expect(core.calls.where((c) => c.$1.endsWith('live.start')), isEmpty);
+      live.active = false;
+      await tester.pumpWidget(const SizedBox());
+      state.dispose();
+    },
+  );
+
+  testWidgets(
+    'Sync workbench asks for a project even after selecting one in Live',
+    (tester) async {
+      final core = await syncCore();
+      core.shootingProjects.addAll([
+        {'id': 'first', 'name': '第一个项目'},
+        {'id': 'second', 'name': '第二个项目'},
+      ]);
+      final state = SyncTestState(core)..signIn('shoot-owner');
+      await fixtures.open(tester, state);
+      await tester.tap(find.text('边拍边传').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('project-first')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('第二个项目').last);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('project-second')), findsOneWidget);
+      await tester.tap(find.text('相机照片').first);
+      await tester.pumpAndSettle();
+
+      core.connected = false;
+      await tester.tap(find.byTooltip('相机工具'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('sync-tool-workbench')));
+      await tester.pumpAndSettle();
+      expect(find.byType(CameraLiveWorkbenchPage), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('workbench-project-first')));
+      await tester.pumpAndSettle();
+      final page = tester.widget<CameraLiveWorkbenchPage>(
+        find.byType(CameraLiveWorkbenchPage),
+      );
+      expect(page.projectId, 'first');
+      expect(core.openedProjects.last['projectId'], 'first');
+      expect(core.createdProjects, isEmpty);
+      await tester.pumpWidget(const SizedBox());
+      state.dispose();
+    },
+  );
+
+  testWidgets(
+    'Switching workbench projects requires confirmation and preserves the connection',
+    (tester) async {
+      final core = await syncCore();
+      core.shootingProjects.addAll([
+        {'id': 'shoot', 'name': '棚拍人像'},
+        {'id': 'next-shoot', 'name': '秋日街拍'},
+      ]);
+      final state = SyncTestState(core)..signIn('shoot-owner');
+      await fixtures.open(tester, state);
+      final live = state.cameraLive
+        ..owner = 'shoot-owner'
+        ..projectId = 'shoot'
+        ..projectName = '棚拍人像'
+        ..session = 'z6-fixture'
+        ..watchId = 'watch'
+        ..token = 'lease'
+        ..phase = CameraLivePhase.watching
+        ..active = true;
+
+      await tester.tap(find.byTooltip('相机工具'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('sync-tool-workbench')));
+      await tester.pumpAndSettle();
+      final next = find.byKey(const ValueKey('workbench-project-next-shoot'));
+      await tester.tap(next);
+      await tester.pumpAndSettle();
+      expect(find.text('切换拍摄项目？'), findsOneWidget);
+      await tester.tap(find.text('取消'));
+      await tester.pumpAndSettle();
+      expect(live.active, isTrue);
+      expect(core.openedProjects, isEmpty);
+
+      await tester.tap(next);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('切换项目'));
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<CameraLiveWorkbenchPage>(
+              find.byType(CameraLiveWorkbenchPage),
+            )
+            .projectId,
+        'next-shoot',
+      );
+      expect(
+        core.calls
+            .singleWhere((call) => call.$1 == 'project.live.stop')
+            .$2['projectId'],
+        'shoot',
+      );
+      expect(
+        core.calls
+            .singleWhere((call) => call.$1 == 'camera.live.stop')
+            .$2['preserveConnection'],
+        isNot(false),
+      );
+      expect(
+        core.calls.where((call) => call.$1 == 'camera.disconnect'),
+        isEmpty,
+      );
+
+      await tester.pumpWidget(const SizedBox());
+      state.dispose();
+    },
+  );
+
+  testWidgets(
+    'Sync workbench opens an explicitly selected project without a camera',
+    (tester) async {
+      final core = (await syncCore())..connected = false;
+      core.shootingProjects.add({'id': 'recent', 'name': '最近的拍摄项目'});
+      final state = SyncTestState(core)..signIn('shoot-owner');
+      final live = state.cameraLive
+        ..owner = 'previous-owner'
+        ..projectId = 'previous-owner-project';
+      await fixtures.open(tester, state);
+
+      await tester.tap(find.byTooltip('相机工具'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('sync-tool-workbench')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('workbench-project-recent')));
+      await tester.pumpAndSettle();
+
+      final workbench = find.byType(CameraLiveWorkbenchPage);
+      expect(workbench, findsOneWidget);
+      expect(
+        tester.widget<CameraLiveWorkbenchPage>(workbench).live,
+        same(live),
+      );
+      expect(core.listedProjects.single['owner'], 'shoot-owner');
+      expect(core.openedProjects, [
+        {'owner': 'shoot-owner', 'projectId': 'recent'},
+      ]);
+      expect(find.text('最近的拍摄项目'), findsOneWidget);
+      expect(live.active, isFalse);
+
+      await tester.tap(find.byKey(const Key('workbench-receive-action')));
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<CameraPage>(find.byType(CameraPage)).configuration,
+        isTrue,
+      );
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(workbench, findsOneWidget);
+      expect(live.active, isFalse);
+      await tester.pumpWidget(const SizedBox());
+      state.dispose();
+    },
+  );
+
+  testWidgets('Sync workbench creates the first project in place', (
+    tester,
+  ) async {
+    final core = (await syncCore())..connected = false;
+    final state = SyncTestState(core)..signIn('shoot-owner');
+    await fixtures.open(tester, state);
+
+    await tester.tap(find.byTooltip('相机工具'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('sync-tool-workbench')));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(CameraLiveWorkbenchPage), findsNothing);
+    expect(core.createdProjects, isEmpty);
+    await tester.tap(find.byKey(const Key('workbench-create-project')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const Key('workbench-project-name')),
+      '联机棚拍',
+    );
+    await tester.tap(find.byKey(const Key('workbench-project-submit')));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(CameraLiveWorkbenchPage), findsOneWidget);
+    expect(find.byType(ProjectPresetsPage), findsNothing);
+    expect(core.createdProjects, [
+      {'owner': 'shoot-owner', 'name': '联机棚拍'},
+    ]);
+    expect(core.openedProjects, [
+      {'owner': 'shoot-owner', 'projectId': 'new-shoot'},
+    ]);
+    expect(find.text('联机棚拍'), findsOneWidget);
+    expect(state.cameraLive.active, isFalse);
+
+    await tester.pumpWidget(const SizedBox());
+    state.dispose();
+  });
 
   testWidgets(
     'Camera tools appear only on Sync and stay local when tabs switch',

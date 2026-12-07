@@ -30,6 +30,23 @@ test('the root beta homepage downloads current Android without navigating to ano
   assert.equal(f.nodes.get('release-info').hidden,false);assert.equal(f.nodes.get('download-file').href,'https://huevia.cc/preset-library/next/releases/'+release.id+'/file');assert.equal(f.urls.length,0);
 });
 
+test('the official homepage uses the automatic route for build 247 when the mirror matches', async () => {
+  const id = '866a9044-e217-49f8-a14f-19349a904c67';
+  const cos = `https://huevia.cc/preset-library/next/releases/${id}/file`;
+  const mirrored = { ...nextRelease, id, versionCode: 247, byteLength: 54019098, downloadUrl: cos,
+    sha256: '85ff0a5832aeea216db71e08be9e11c2d8c17a7e28779fea18062240c982fb25' };
+  const matching = page({ response: () => ({ release: mirrored }) });
+  await matching.ready;
+  assert.equal(matching.nodes.get('download-file').href, 'https://huevia.cc/downloads/huevia-0.31.2-dev-247-android-arm64.apk');
+  assert.equal(matching.nodes.get('download-label').textContent, '下载 Android 安装包');
+
+  for (const patch of [{ versionCode: 248 }, { byteLength: 54019099 }, { sha256: release.sha256 }]) {
+    const other = page({ response: () => ({ release: { ...mirrored, ...patch } }) });
+    await other.ready;
+    assert.equal(other.nodes.get('download-file').href, cos);
+  }
+});
+
 test('root iOS selection renders the IPA file and self-signing copy in the existing download section',async()=>{
   const f=page({query:'channel=beta&platform=ios',response:()=>({release:iosRelease,reason:'available'})});await f.ready;
   assert.match(f.calls[0].path,/\/ios\/releases\/latest/);assert.match(f.nodes.get('download-file').href,/\/ios\/releases\//);

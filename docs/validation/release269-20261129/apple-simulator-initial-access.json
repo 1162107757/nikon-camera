@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "phase": "ready",
+  "runId": "f09185fa-8ca4-4788-b4a3-6809aa4af270",
+  "sourceCommit": "18a251b84e3abd403ba40075bc58ef10efbc15b4",
+  "initialAccess": {
+    "imageAccess": "none",
+    "access": "none",
+    "canAsk": true,
+    "alternateBasis": "modified",
+    "videoAccess": "none"
+  },
+  "access": {
+    "imageAccess": "full",
+    "access": "full",
+    "canAsk": false,
+    "alternateBasis": "modified",
+    "videoAccess": "none"
+  }
+}

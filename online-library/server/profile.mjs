@@ -1,14 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { ServiceError } from './cloudbase.mjs';
-import { sha256, LoginGate } from './auth.mjs';
+import { sha256, LoginGate, accountUserView } from './auth.mjs';
 import { validatePreview } from './validation.mjs';
 
 const MAX_AVATAR = 1024 * 1024;
 const UUID = '[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}';
 const AVATAR_PATH = new RegExp(`^/avatars/(${UUID})\\.jpg$`);
-const FIELDS = ['id', 'username', 'nickname', 'avatarUrl', 'avatarSource', 'provider', 'status', 'createdAt', 'lastLoginAt', 'loginCount', 'updatedAt'];
 function fail(status, code, message) { throw new ServiceError(status, code, message); }
-function view(user) { return Object.fromEntries(FIELDS.map(field => [field, user[field]])); }
 function revision(value) {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/.test(value)
     || !Number.isFinite(Date.parse(value))) fail(400, 'USER_VERSION_REQUIRED', '请刷新账号信息后重试。');
@@ -90,7 +88,7 @@ export function createProfileRoutes({ store, storage, publicBaseUrl, basePath = 
         await storage.put(storagePath, data, 'image/jpeg');
         const updated = await store.setAvatar(user.id, id, expectedUpdatedAt,
           { ...details, url: `${origin}${prefix}/avatars/${id}.jpg`, storagePath });
-        json(res, { user: view(updated) }); return true;
+        json(res, { user: accountUserView(updated) }); return true;
       } finally { release(); }
     }
     if (path === '/profile/avatar/reset' && req.method === 'POST') {
@@ -99,7 +97,7 @@ export function createProfileRoutes({ store, storage, publicBaseUrl, basePath = 
       if (Object.keys(body).some(key => key !== 'expectedUpdatedAt')) fail(400, 'INVALID_PROFILE', '头像操作参数不正确。');
       const expectedUpdatedAt = revision(body.expectedUpdatedAt);
       await abuseService.protect(req, req.headers['x-installation-id'], 'community-write');
-      json(res, { user: view(await store.resetAvatar(user.id, expectedUpdatedAt)) }); return true;
+      json(res, { user: accountUserView(await store.resetAvatar(user.id, expectedUpdatedAt)) }); return true;
     }
     fail(404, 'NOT_FOUND', '账号操作不存在。');
   } };

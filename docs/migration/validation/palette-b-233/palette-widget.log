@@ -1,0 +1,8 @@
+00:00 +0: loading D:/dev/ai-project/nikon-camera/.tooling/palette233/cross-platform/app/test/palette_workspace_test.dart
+00:00 +0: Fixed wide pad hides toolbar and retains values at (Size(320.0, 640.0), 1.3)
+00:00 +1: Fixed wide pad hides toolbar and retains values at (Size(390.0, 844.0), 1.0)
+00:01 +2: Fixed wide pad hides toolbar and retains values at (Size(1024.0, 768.0), 1.3)
+00:01 +3: Fixed wide pad hides toolbar and retains values at (Size(812.0, 375.0), 2.0)
+00:01 +4: Photo control taps and escaping pad gestures do not dismiss the pad
+00:01 +5: Disabled state cannot collapse reset or apply
+00:01 +6: All tests passed!

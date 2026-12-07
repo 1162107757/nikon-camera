@@ -1,0 +1,14 @@
+{
+  "developmentBuild": true,
+  "fullParityComplete": false,
+  "bundleIdentifier": "cc.huevia.next",
+  "version": "0.31.0",
+  "build": "239",
+  "platform": "iPhoneOS",
+  "architecture": "arm64",
+  "minimumOS": "16.0",
+  "sha256": "6a44168b53c6606f1cdc07addb6ff5fc99c4491ac58cb15fcde16a9967707bc4",
+  "bytes": 65404712,
+  "sourceCommit": "04f09d242f353f175f3a3de99388d8f6a5c5f103",
+  "flutterRevision": "c197ca5199e9ee5661e865596c9c07294dfab51c"
+}

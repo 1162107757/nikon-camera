@@ -2,6 +2,8 @@ import { api, ApiError } from './api.js';
 import { SUGGESTED_CATEGORIES, normalizeCategory, categoryNames, categoryOptions, categoryLabel, categoryMatches } from './categories.js';
 import { mountReleases } from './releases.js';
 import { mountCommunity } from './community.js';
+import { mountSupport } from './support.js';
+import { mountFeedback } from './support-records.js';
 import { adminPreviewUrl as previewUrl } from './assets.js';
 
 const $ = selector => document.querySelector(selector);
@@ -11,7 +13,8 @@ const state = { session: null, items: [], loaded: false, loading: false, error: 
 const users = { items: [], total: 0, loaded: false, loading: false, error: '', query: '', status: 'all', page: 1, pageSize: 20, summary: null, qqLogin: null };
 const pageSize = 20;
 let editorToken = 0, editorBusy = false, editorDirty = false, editorCleanup = null, noticeTimer, confirmResolve = null, resumeEditorAfterLogin = false;
-const pageNames = { presets: '预设管理', users: '用户管理', community: '社区管理', releases: 'App 版本' };
+const pageNames = { presets: '预设管理', users: '用户管理', community: '社区管理', releases: 'App 版本', support: '支持开发', feedback: '问题反馈' };
+const pageModules = { releases: mountReleases, community: mountCommunity, support: mountSupport, feedback: mountFeedback };
 let currentPage = Object.hasOwn(pageNames, location.hash.slice(1)) ? location.hash.slice(1) : 'presets', userRequest = 0, userController = null, userSearchTimer, detailRequest = 0, detailController = null, detailScrollPosition = null, mountedModule = null;
 const shapes = {
   plus: '<path d="M12 5v14M5 12h14"/>', search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/>',
@@ -154,7 +157,7 @@ async function showPage(page) {
   for (const item of document.querySelectorAll('[data-page]')) { if (item.dataset.page === currentPage) item.setAttribute('aria-current', 'page'); else item.removeAttribute('aria-current'); }
   $('#current-page-name').textContent = pageNames[currentPage];
   document.title = `${$('#current-page-name').textContent} · 相机预设`;
-  if (currentPage === 'releases' || currentPage === 'community') { cancelUsers(); closeUserDetail(); mountedModule = (currentPage === 'releases' ? mountReleases : mountCommunity)(main, { api, onError: sessionExpired }); resetWorkspacePosition(); }
+  if (Object.hasOwn(pageModules, currentPage)) { cancelUsers(); closeUserDetail(); mountedModule = pageModules[currentPage](main, { api, onError: sessionExpired }); resetWorkspacePosition(); }
   else if (currentPage === 'users') { renderUsers(); resetWorkspacePosition(); await loadUsers(); }
   else { cancelUsers(); closeUserDetail(); renderLibrary(); resetWorkspacePosition(); if (!state.loaded) await loadPresets(); }
 }

@@ -14,9 +14,12 @@ class IntentCameraCore extends HueviaCore {
   final calls = <(String, Json, String?)>[];
   final cancelled = <String>[];
   bool connected = false;
+  bool refuseHotspotAlbum = false;
   String mode = 'photos';
+  String transport = 'wifi';
   String photoSession = 'album-session';
   int disconnectsApplied = 0;
+  Completer<void>? statusReady;
   Completer<Json>? connection;
   Json? connectionResult;
   Object? connectionError;
@@ -43,6 +46,7 @@ class IntentCameraCore extends HueviaCore {
     calls.add((operation, Map.of(payload), jobId));
     switch (operation) {
       case 'camera.status':
+        if (statusReady case final pending?) await pending.future;
         return {
           'connected': connected,
           'session': connected
@@ -52,7 +56,9 @@ class IntentCameraCore extends HueviaCore {
               : '',
           'model': connected ? 'Nikon Z6II' : '',
           'mode': connected ? mode : 'none',
+          'transport': connected ? transport : 'none',
           'inventoryReady': false,
+          'hotspotAlbumDenied': refuseHotspotAlbum && mode == 'controls',
         };
       case 'camera.connect':
         if (connectionError != null) throw connectionError!;
@@ -105,6 +111,10 @@ class IntentCameraCore extends HueviaCore {
           'stale': false,
         };
       case 'camera.page':
+        if (refuseHotspotAlbum) {
+          mode = 'controls';
+          throw const AppFailure('PTP AccessDenied (0x200F), transaction 63');
+        }
         return {'items': [], 'nextOffset': 0, 'hasMore': false};
       case 'library.export':
         return {'path': '/private/selected-preset.ncp'};
@@ -204,7 +214,6 @@ Future<void> showImport(WidgetTester tester, AppState state) async {
         onShare: () {},
         onCategory: () {},
         onRemove: () {},
-        onDownload: () {},
       ),
     ),
   );
@@ -221,6 +230,161 @@ Future<void> tapConnect(WidgetTester tester) async {
 }
 
 void main() {
+  for (final connected in [false, true]) {
+    testWidgets(
+      'System USB selection ${connected ? 'preserves an existing connection' : 'connects the selected device'}',
+      (tester) async {
+        final core = IntentCameraCore()
+          ..platform = 'android'
+          ..connected = connected
+          ..connectionResult = {
+            ...IntentCameraCore.success,
+            'transport': 'usb',
+          };
+        final state = AppState(core);
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: hueviaTheme(Brightness.light),
+            home: CameraPage(
+              state: state,
+              configuration: true,
+              attachedUsbId: 'selected-attachment',
+              connectOnAttachment: true,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final attempts = core.calls.where(
+          (call) => call.$1 == 'camera.connect',
+        );
+        if (connected) {
+          expect(attempts, isEmpty);
+        } else {
+          final payload = attempts.single.$2;
+          expect(payload['deviceId'], 'selected-attachment');
+          expect(payload['transport'], 'usb');
+          expect(payload['requireDisconnected'], isTrue);
+          expect(find.text('相机已连接。返回上一页继续操作。'), findsOneWidget);
+        }
+        expect(core.cancelled, isEmpty);
+        await tester.pumpWidget(const SizedBox());
+        state.dispose();
+      },
+    );
+  }
+
+  for (final reconnect in [false, true]) {
+    testWidgets(
+      'Android wired ${reconnect ? 'reconnect' : 'disconnect'} drains a manual transfer before retiring its exact session',
+      (tester) async {
+        final core = IntentCameraCore()
+          ..connected = true
+          ..transport = 'usb'
+          ..platform = 'android'
+          ..statusReady = reconnect ? Completer<void>() : null;
+        final state = AppState(core)..cameraVisible.value = true;
+        final transferSettled = Completer<void>();
+        final preservationModes = <bool>[];
+        expect(
+          state.claimCameraTransfer(
+            session: core.photoSession,
+            onStop: ({required preserveConnection}) async {
+              preservationModes.add(preserveConnection);
+              await transferSettled.future;
+              state.releaseCameraTransfer();
+            },
+          ),
+          isTrue,
+        );
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: hueviaTheme(Brightness.light),
+            home: CameraPage(state: state, configuration: reconnect),
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+
+        if (reconnect) {
+          await tapConnect(tester);
+          expect(preservationModes, isEmpty);
+          expect(
+            core.calls.where((call) => call.$1 == 'camera.connect'),
+            isEmpty,
+          );
+          core.statusReady!.complete();
+        } else {
+          await tester.tap(find.byTooltip('断开相机'));
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 350));
+          await tester.tap(find.byKey(const Key('confirm-camera-disconnect')));
+        }
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 310));
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 3));
+        expect(find.text('正在结束传输并关闭 USB 会话…'), findsOneWidget);
+        expect(preservationModes, [true]);
+        expect(core.cancelled, isEmpty);
+        expect(
+          core.calls.where(
+            (call) => ['camera.connect', 'camera.disconnect'].contains(call.$1),
+          ),
+          isEmpty,
+        );
+
+        final expectedSession = core.photoSession;
+        transferSettled.complete();
+        await tester.pump();
+        await tester.pump();
+        expect(core.cancelled, isEmpty);
+        expect(state.cameraManualTransferActive, isFalse);
+        final operation = reconnect ? 'camera.connect' : 'camera.disconnect';
+        final payload = core.calls
+            .singleWhere((call) => call.$1 == operation)
+            .$2;
+        expect(
+          payload[reconnect ? 'replaceSession' : 'session'],
+          expectedSession,
+        );
+        expect(find.text('正在结束传输并关闭 USB 会话…'), findsNothing);
+        await tester.pumpWidget(const SizedBox());
+        state.dispose();
+      },
+    );
+  }
+
+  testWidgets(
+    'Dismissing disconnect confirmation keeps the session and transfer intact',
+    (tester) async {
+      final core = IntentCameraCore()..connected = true;
+      final state = AppState(core)..cameraVisible.value = true;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: hueviaTheme(Brightness.light),
+          home: CameraPage(state: state),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('断开相机'));
+      await tester.pumpAndSettle();
+      expect(find.text('断开相机连接？'), findsOneWidget);
+      expect(core.calls.where((c) => c.$1 == 'camera.disconnect'), isEmpty);
+      await tester.tap(find.text('保持连接'));
+      await tester.pumpAndSettle();
+      expect(core.connected, isTrue);
+      expect(core.calls.where((c) => c.$1 == 'camera.disconnect'), isEmpty);
+      await tester.tap(find.byTooltip('断开相机'));
+      await tester.pumpAndSettle();
+      await tester.tapAt(const Offset(3, 450));
+      await tester.pumpAndSettle();
+      expect(core.connected, isTrue);
+      expect(core.disconnectsApplied, 0);
+      await tester.pumpWidget(const SizedBox());
+      state.dispose();
+    },
+  );
+
   testWidgets(
     'A delayed old stop cannot disconnect a replacement camera session',
     (tester) async {
@@ -234,6 +398,9 @@ void main() {
       );
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('断开相机'));
+      await tester.pumpAndSettle();
+      expect(core.calls.where((c) => c.$1 == 'camera.disconnect'), isEmpty);
+      await tester.tap(find.byKey(const Key('confirm-camera-disconnect')));
       await tester.pump();
       expect(core.calls.where((c) => c.$1 == 'camera.disconnect'), isEmpty);
       core.connectionResult = {
@@ -245,6 +412,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(core.calls.singleWhere((c) => c.$1 == 'camera.disconnect').$2, {
         'session': 'album-session',
+        'includeRecovered': true,
       });
       expect(core.disconnectsApplied, 0);
       expect(core.connected, isTrue);
@@ -268,6 +436,9 @@ void main() {
       );
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('断开相机'));
+      await tester.pumpAndSettle();
+      expect(core.calls.where((c) => c.$1 == 'camera.disconnect'), isEmpty);
+      await tester.tap(find.byKey(const Key('confirm-camera-disconnect')));
       await tester.pump();
       await tester.pumpWidget(const SizedBox());
       state.live.stopped.complete();
@@ -300,6 +471,11 @@ void main() {
           .onPressed!;
       callback();
       callback();
+      await tester.pumpAndSettle();
+      expect(find.text('断开相机连接？'), findsOneWidget);
+      expect(core.calls.where((c) => c.$1 == 'camera.disconnect'), isEmpty);
+      await tester.tap(find.byKey(const Key('confirm-camera-disconnect')));
+      await tester.pump();
       state.live.stopped.complete();
       await tester.pumpAndSettle();
       expect(
@@ -328,8 +504,12 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('断开相机'));
     await tester.pumpAndSettle();
+    expect(core.calls.where((c) => c.$1 == 'camera.disconnect'), isEmpty);
+    await tester.tap(find.byKey(const Key('confirm-camera-disconnect')));
+    await tester.pumpAndSettle();
     expect(core.calls.singleWhere((c) => c.$1 == 'camera.disconnect').$2, {
       'session': 'slot-session',
+      'includeRecovered': true,
     });
     expect(core.disconnectsApplied, 1);
     expect(find.text('未连接'), findsOneWidget);
@@ -349,6 +529,9 @@ void main() {
       );
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('断开相机'));
+      await tester.pumpAndSettle();
+      expect(core.calls.where((c) => c.$1 == 'camera.disconnect'), isEmpty);
+      await tester.tap(find.byKey(const Key('confirm-camera-disconnect')));
       await tester.pumpAndSettle();
       expect(
         core.calls.where((c) => c.$1 == 'camera.disconnect'),
@@ -458,9 +641,11 @@ void main() {
   );
 
   testWidgets(
-    'Already connected preset import skips connection and keeps the selected source',
+    'Preset import reuses a controls-only connection and keeps the selected source',
     (tester) async {
-      final core = IntentCameraCore()..connected = true;
+      final core = IntentCameraCore()
+        ..connected = true
+        ..mode = 'controls';
       final state = AppState(core);
       await showImport(tester, state);
       expect(core.calls.where((c) => c.$1 == 'camera.connect'), isEmpty);
@@ -562,6 +747,72 @@ void main() {
       state.dispose();
     },
   );
+
+  testWidgets(
+    'Controls-only connection keeps remote access without loading the photo catalog',
+    (tester) async {
+      final core = LateToolCore('remote')
+        ..connected = true
+        ..mode = 'controls';
+      core.opened.complete({
+        'session': core.photoSession,
+        'remoteId': 'remote-id',
+        'connected': true,
+        'capture': true,
+      });
+      final state = AppState(core)..cameraVisible.value = true;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: hueviaTheme(Brightness.light),
+          home: CameraPage(state: state),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining('当前连接未开放照片浏览'), findsOneWidget);
+      await tester.tap(find.byTooltip('相机工具'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('遥控拍照'));
+      await tester.pumpAndSettle();
+      expect(find.byType(CameraRemotePage), findsOneWidget);
+      expect(
+        core.calls.singleWhere((call) => call.$1 == 'camera.remote.open').$2,
+        {'session': core.photoSession},
+      );
+      await tester.tap(find.byTooltip('返回同步'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('当前连接未开放照片浏览'), findsOneWidget);
+      expect(core.photoCalls, isEmpty);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpAndSettle();
+      state.dispose();
+    },
+  );
+
+  testWidgets('A phone hotspot album refusal shows alternate read modes', (
+    tester,
+  ) async {
+    final core = IntentCameraCore()
+      ..connected = true
+      ..refuseHotspotAlbum = true;
+    final state = AppState(core)..cameraVisible.value = true;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: hueviaTheme(Brightness.light),
+        home: CameraPage(state: state),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      core.photoCalls.where((call) => call.$1 == 'camera.page'),
+      hasLength(1),
+    );
+    expect(find.textContaining('「相机热点」或「USB 有线」'), findsOneWidget);
+    expect(find.textContaining('PTP AccessDenied'), findsNothing);
+    expect(core.disconnectsApplied, 0);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpAndSettle();
+    state.dispose();
+  });
 
   testWidgets(
     'Hidden sync never reads photos; explicitly entering camera photos does',

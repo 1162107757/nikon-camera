@@ -212,6 +212,22 @@ void main() {
               .toList(),
         }),
       );
+      final exposure = find.byType(Slider).first;
+      final track = tester.getRect(exposure);
+      final point = Offset(track.left + track.width * .8, track.center.dy);
+      final firstTap = await tester.startGesture(point);
+      await tester.pump(const Duration(milliseconds: 170));
+      expect(tester.widget<Slider>(exposure).value, 20);
+      await firstTap.up();
+      await tester.pump(const Duration(milliseconds: 75));
+      await tester.tapAt(point);
+      await tester.pumpAndSettle();
+      expect(tester.widget<Slider>(exposure).value, 0);
+
+      await tester.tap(find.byTooltip('撤销'));
+      await tester.pumpAndSettle();
+      expect(tester.widget<Slider>(exposure).value, 20);
+
       await tester.tap(find.byTooltip('撤销'));
       await tester.pump(const Duration(milliseconds: 250));
       await tester.pumpAndSettle();

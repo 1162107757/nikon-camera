@@ -61,7 +61,11 @@ Future<void> open(
 }
 
 IconButton arrow(WidgetTester tester, String label) =>
-    tester.widget<IconButton>(find.byWidgetPredicate((widget) => widget is IconButton && widget.tooltip == label));
+    tester.widget<IconButton>(
+      find.byWidgetPredicate(
+        (widget) => widget is IconButton && widget.tooltip == label,
+      ),
+    );
 FilledButton downloadButton(WidgetTester tester) =>
     tester.widget<FilledButton>(find.widgetWithText(FilledButton, '接收原文件'));
 
@@ -77,6 +81,70 @@ void main() {
     });
     return (core, previews, transfer);
   }
+
+  testWidgets(
+    'swipes navigate camera order, load the next page and download only the displayed photo',
+    (tester) async {
+      final (core, previews, transfer) = fixture();
+      final received = <Json>[];
+      var pages = 0;
+      await open(
+        tester,
+        previews,
+        transfer,
+        selected: photo(7),
+        photos: [photo(9), photo(7)],
+        download: (row) async => received.add(row),
+        more: () async {
+          pages++;
+          return [photo(7), photo(5)];
+        },
+      );
+      final surface = find.byKey(const Key('camera-photo-swipe'));
+      Future<void> swipe(double dx) async {
+        await tester.drag(surface, Offset(dx, 0));
+        await tester.pumpAndSettle();
+      }
+      await swipe(120);
+      expect(find.text('DSC_9.JPG'), findsOneWidget);
+      await swipe(120);
+      expect(find.text('1 / 2'), findsOneWidget);
+      transfer.block(true);
+      await tester.pumpAndSettle();
+      await swipe(-120);
+      expect(find.text('1 / 2'), findsOneWidget);
+      transfer.block(false);
+      await tester.pumpAndSettle();
+      await swipe(-120);
+      await swipe(-120);
+      expect(find.text('3 / 3'), findsOneWidget);
+      expect(pages, 1);
+      expect(received, isEmpty);
+      await tester.tap(find.text('接收原文件'));
+      await tester.pumpAndSettle();
+      expect(received.single['handle'], 5);
+      expect(core.calls.every((call) => call.$1 == 'camera.thumbnail'), true);
+    },
+  );
+  testWidgets(
+    'The camera info button shows catalog facts without fetching the original',
+    (tester) async {
+      final (core, previews, transfer) = fixture();
+      final row = {
+        ...photo(1),
+        'width': 6048,
+        'height': 4024,
+        'capturedAt': '20261201T092244',
+      };
+      await open(tester, previews, transfer, selected: row, photos: [row]);
+      await tester.tap(find.byTooltip('照片信息'));
+      await tester.pumpAndSettle();
+      expect(find.text('JPEG · 12.35 KB · 6048 × 4024'), findsOneWidget);
+      expect(find.text('2026-12-01 09:22:44'), findsOneWidget);
+      expect(find.text('拍摄参数'), findsNothing);
+      expect(core.calls.map((call) => call.$1), ['camera.thumbnail']);
+    },
+  );
 
   testWidgets(
     'next photo receives the current immutable row and prefetches thumbnails only',

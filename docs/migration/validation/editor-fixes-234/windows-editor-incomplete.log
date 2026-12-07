@@ -1,0 +1,14 @@
+00:00 +0: loading D:/dev/ai-project/nikon-camera/.tooling/fixes234/cross-platform/app/test/editor_interaction_fixes_test.dart
+00:00 +0: Palette comparison toggles on tap without collapsing or saving
+00:01 +0: Palette comparison toggles on tap without collapsing or saving - did not complete [E]
+00:01 +0: Adjustment strip retains its scrolled position after embedded tools - did not complete [E]
+00:01 +0: Compare grip remains recoverable at both endpoints with back insets at 320.0 - did not complete [E]
+00:01 +0: Compare grip remains recoverable at both endpoints with back insets at 812.0 - did not complete [E]
+00:01 +0: Some tests failed.
+
+Failing tests:
+  D:/dev/ai-project/nikon-camera/.tooling/fixes234/cross-platform/app/test/editor_interaction_fixes_test.dart: Adjustment strip retains its scrolled position after embedded tools (did not complete)
+  D:/dev/ai-project/nikon-camera/.tooling/fixes234/cross-platform/app/test/editor_interaction_fixes_test.dart: Compare grip remains recoverable at both endpoints with back insets at 320.0 (did not complete)
+  D:/dev/ai-project/nikon-camera/.tooling/fixes234/cross-platform/app/test/editor_interaction_fixes_test.dart: Compare grip remains recoverable at both endpoints with back insets at 812.0 (did not complete)
+  D:/dev/ai-project/nikon-camera/.tooling/fixes234/cross-platform/app/test/editor_interaction_fixes_test.dart: Palette comparison toggles on tap without collapsing or saving (did not complete)
+No tests were found.

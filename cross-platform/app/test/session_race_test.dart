@@ -74,6 +74,14 @@ void main() {
       await tester.ensureVisible(connect);
       await tester.tap(connect);
       await tester.pumpAndSettle();
+      // Connection methods now precede this status in the scrollable content.
+      // Reach the hint as a user would; keep every session/race assertion below.
+      await tester.scrollUntilVisible(
+        find.text('相机已连接。返回上一页继续操作。'),
+        80,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
       expect(find.text('已核对相机'), findsOneWidget);
       expect(find.text('相机已连接。返回上一页继续操作。'), findsOneWidget);
       expect(core.calls.where((call) => call.$1 == 'camera.page'), isEmpty);

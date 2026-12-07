@@ -1,0 +1,129 @@
+{
+  "id": 44131654886,
+  "head_sha": "04f09d242f353f175f3a3de99388d8f6a5c5f103",
+  "status": "completed",
+  "conclusion": "success",
+  "html_url": "https://github.com/1162107757/nikon-camera/actions/runs/44131654886",
+  "created_at": "2026-11-17T16:57:41Z",
+  "run_started_at": "2026-11-17T16:57:41Z",
+  "updated_at": "2026-11-17T17:40:17Z",
+  "jobs": [
+    {
+      "name": "apple-app",
+      "status": "completed",
+      "conclusion": "success",
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-11-17T16:57:46Z",
+          "completed_at": "2026-11-17T16:57:47Z"
+        },
+        {
+          "name": "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-11-17T16:57:47Z",
+          "completed_at": "2026-11-17T16:58:03Z"
+        },
+        {
+          "name": "Identify the exact Apple compiler",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-11-17T16:58:03Z",
+          "completed_at": "2026-11-17T16:58:03Z"
+        },
+        {
+          "name": "Restore pinned native runtime outputs",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-11-17T16:58:03Z",
+          "completed_at": "2026-11-17T16:58:04Z"
+        },
+        {
+          "name": "Restore pinned official Apple SDK and model downloads",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-11-17T16:58:04Z",
+          "completed_at": "2026-11-17T16:58:04Z"
+        },
+        {
+          "name": "Verify core parity and prepare native runtimes",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-11-17T16:58:04Z",
+          "completed_at": "2026-11-17T17:14:36Z"
+        },
+        {
+          "name": "Preserve verified native runtime outputs",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-11-17T17:14:36Z",
+          "completed_at": "2026-11-17T17:14:43Z"
+        },
+        {
+          "name": "Preserve pinned official Apple SDK and model downloads",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-11-17T17:14:43Z",
+          "completed_at": "2026-11-17T17:14:46Z"
+        },
+        {
+          "name": "Build and test the unsigned device app",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-11-17T17:14:46Z",
+          "completed_at": "2026-11-17T17:40:04Z"
+        },
+        {
+          "name": "Diagnose the native simulator pipeline without accepting an IPA",
+          "status": "completed",
+          "conclusion": "skipped",
+          "started_at": "2026-11-17T17:40:04Z",
+          "completed_at": "2026-11-17T17:40:04Z"
+        },
+        {
+          "name": "Show actionable build errors",
+          "status": "completed",
+          "conclusion": "skipped",
+          "started_at": "2026-11-17T17:40:04Z",
+          "completed_at": "2026-11-17T17:40:04Z"
+        },
+        {
+          "name": "Preserve development IPA and exact build evidence",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-11-17T17:40:04Z",
+          "completed_at": "2026-11-17T17:40:09Z"
+        },
+        {
+          "name": "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-11-17T17:40:09Z",
+          "completed_at": "2026-11-17T17:40:10Z"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-11-17T17:40:10Z",
+          "completed_at": "2026-11-17T17:40:13Z"
+        }
+      ]
+    },
+    {
+      "name": "portrait-geometry",
+      "status": "completed",
+      "conclusion": "skipped",
+      "steps": []
+    },
+    {
+      "name": "portrait-pixels",
+      "status": "completed",
+      "conclusion": "skipped",
+      "steps": []
+    }
+  ]
+}

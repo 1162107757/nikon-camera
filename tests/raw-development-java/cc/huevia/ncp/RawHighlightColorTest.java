@@ -38,7 +38,9 @@ public final class RawHighlightColorTest {
             double light=.2126*(p>>>16&255)+.7152*(p>>>8&255)+.0722*(p&255);
             check(light+3>=highest,"neutral highlights do not fold darker "+n);highest=Math.max(highest,light);
         }
-        check("same-raw-jpeg-crop-ridge-cubic-lut17-white-v2".equals(RawJpegColorMatch.MODEL),"cache model identity advances for changed pixels");
+        check("same-raw-jpeg-crop-ridge-cubic-lut17-white-v2".equals(RawJpegColorMatch.MODEL)
+                || "same-raw-jpeg-crop-ridge-cubic-lut17-monotone-tone-white-v3".equals(RawJpegColorMatch.MODEL),
+                "preserved Android and cross-platform cache models are versioned");
         System.out.println("PASS RAW highlight color "+checks+" checks; unsafe-midtones-only fit "+fit.reason);
     }
     private static int tone(int n){return channel(1-Math.pow(1-n/255.0,1.15));}

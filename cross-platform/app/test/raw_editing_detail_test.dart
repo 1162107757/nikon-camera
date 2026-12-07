@@ -158,6 +158,10 @@ Future<({_DetailRawCore core, RealtimeRawState state})> _open(
         state: current,
         photo: Photo('${core.root}/source.nef', '高清.NEF', {
           'raw': true,
+          'lastDevelopment': {
+            'appearance': 'RAW_RENDER',
+            'appearanceVersion': 1,
+          },
           if (withReference)
             'rawJpegReference': {
               'relativePath': 'originals/reference.jpg',
@@ -319,9 +323,17 @@ void main() {
       slider.onChangeEnd!(10);
       interactive.result.complete(core.image());
       await _io(tester);
+      await _until(
+        tester,
+        () =>
+            !identical(core.calls.last, interactive) &&
+            object(core.calls.last.payload['settings'])['quality'] == 3,
+        'The final preview must actually start before releasing its held result',
+      );
       expect(core.details, hasLength(1));
       final finalPreview = core.calls.last;
       expect(finalPreview.exposure, 10);
+      expect(object(finalPreview.payload['settings'])['quality'], 3);
       final staleFull = core.full();
       initialFull.result.complete(staleFull);
       await _io(tester);

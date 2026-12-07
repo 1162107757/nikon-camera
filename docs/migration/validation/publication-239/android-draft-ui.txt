@@ -1,0 +1,125 @@
+Window: "App 版本 · 相机预设 - Google Chrome", App: chrome.exe.
+	0 window (窗口) App 版本 · 相机预设 - Google Chrome Secondary Actions: Raise
+		1 pane (窗格) (disabled)
+		2 pane (区域) App 版本 · 相机预设 - Google Chrome
+			3 pane (区域)
+				4 pane (区域)
+					5 pane (区域)
+						6 button (按钮) 最小化 ID: view_1
+						317 button (按钮) 最大化 ID: view_2
+						8 button (按钮) 关闭 ID: view_4
+					9 pane (区域)
+						10 pane (区域)
+							11 toolbar (工具栏) ID: view_1000
+								12 button (按钮) 返回 ID: view_1001
+								13 button (按钮) (disabled) 前进 ID: view_1002
+								14 button (按钮) 重新加载 ID: view_1003
+								15 group (组)
+									16 button (按钮) 查看网站信息 ID: view_1011
+									17 text field (编辑) (settable, string) 地址和搜索栏 Description: 问问 Google 或输入网址 Value: admin.huevia.cc/preset-library/admin/#releases ID: view_1012
+									18 pane (区域)
+										19 button (按钮) 为此标签页添加书签
+								20 pane (区域)
+									21 button (按钮) 捕捉网页截图 - FireShot的 想要访问此网站 ID: view_1009
+									22 button (按钮) Browse WSDL... 可以访问此网站 ID: view_1009
+									23 button (按钮) 扩展程序 ID: view_1006
+								24 pane (区域)
+								25 button (按钮) he ID: view_1018
+								26 button (按钮) Chrome ID: view_1007
+							27 toolbar (工具栏) 书签 ID: view_1025
+								28 button (书签按钮) 应用 ID: view_1028
+								29 toolbar (工具栏) 已保存的标签页分组
+									30 button (“已保存的标签页分组”按钮) “🗄️ 数据备份”分组 - 已关闭 ID: view_1028
+									31 button (“已保存的标签页分组”按钮) “📦 Huevia 更新”分组 - 已关闭 ID: view_1028
+									32 button (“已保存的标签页分组”按钮) “🎨 NikonPC 草稿导入”分组 - 已关闭 ID: view_1028
+									33 button (“已保存的标签页分组”按钮) “🛡️ CloudBase 防刷配置”分组 - 已关闭 ID: view_1028
+									34 button (按钮) 标签页分组
+								35 separator (分隔符) 分隔符
+								36 button (书签文件夹按钮) 技术 ID: view_1028
+								37 button (书签文件夹按钮) 工具 ID: view_1028
+								38 button (书签文件夹按钮) 浪潮 ID: view_1028
+								39 button (书签文件夹按钮) 达梦 ID: view_1028
+								40 button (书签文件夹按钮) redis ID: view_1028
+								41 button (书签文件夹按钮) linux ID: view_1028
+								42 button (书签文件夹按钮) element ID: view_1028
+								43 button (书签文件夹按钮) 安卓 ID: view_1028
+								44 button (书签文件夹按钮) 前端 ID: view_1028
+								45 button (书签文件夹按钮) steam ID: view_1028
+								46 button (书签按钮) OMS运营管理系统 ID: view_1028
+								318 button (按钮) 包含隐藏书签的菜单
+								50 button (书签文件夹按钮) 所有书签 ID: view_1026
+								51 separator (分隔符) 分隔符
+							427 pane (区域)
+						52 pane (区域)
+							53 pane (区域)
+								54 pane (区域)
+								55 document (文档) App 版本 · 相机预设 Value: https://admin.huevia.cc/preset-library/admin/#releases ID: RootWebArea
+									640 window (对话框) Huevia 0.31.0-dev Secondary Actions: Raise
+										641 text (标题) Huevia 0.31.0-dev ID: release-title-3d4a45cc-81d2-4ddf-b362-ef4094d8505a
+										642 button (按钮) 关闭
+										643 text (文本) Android 新版 · 测试版 · 草稿
+										644 list (列表)
+											645 list item (字词) 包名
+												646 text (文本) 包名
+											647 text (文本) cc.huevia.next
+											648 list item (字词) 构建版本
+												649 text (文本) 构建版本
+											650 text (文本) 239
+											651 list item (字词) 最低 Android
+												652 text (文本) 最低 Android
+											653 text (文本) API 26
+											654 list item (字词) 签名 SHA-256
+												655 text (文本) 签名 SHA-256
+											656 text (文本) 76398947a8b493df81ebf2e90ad7b62e3eefee5fcf6cf865feaaa9bef8127b75
+											657 list item (字词) 大小
+												658 text (文本) 大小
+											659 text (文本) 51.25 MiB（53,739,302 字节）
+											660 list item (字词) SHA-256
+												661 text (文本) SHA-256
+											662 text (文本) cc10f96b9e15d0aa79cc6e41e8cbd1e98e2106316bbf1dc8c247b34e80438d50
+										663 text (文本) 更新说明
+										664 text field (编辑) (disabled) 更新说明 Value: Huevia 239 更新说明 【拼图与修图】 • 拼图采用暖白陶土新样式，布局示例显示当前所选照片。 • 完善拼图、模板和长图拼接，支持滤镜、画布调节、文字及照片管理。 • 支持整图拖动、双指缩放和适应画布；工具面板可上下拖动或一键收起。 • 单张照片裁切与整图查看分开操作，清空文字后也能正常退出移动模式。 • 修复拼图保存时的原图校验误报，支持保存到手机相册或继续修图。 • 优化调色盘展开、应用、原图对比和调节菜单位置；完善光影调节入口。 • 边框可选择是否显示镜头信息。 【相册与相机】 • 手机相册增加全部、图片、实况、RAW分类和相册选择，移除视频分类。 • 优化USB连接、预设导入及边拍边传相关流程。 • 完善NP3参数解析和色彩表现；导入前列表提示相机不支持的参数，并转换可用部分。 • 断开相机前增加确认；删除预设槽位后停留在九宫格，方便继续操作。 【其他优化】 • 优化启动更新提醒与下载失败重试。 • 改善小屏、大字体、弹窗和工具面板的显示。 相机功能受机型、系统与连接方式影响，请按实际设备支持情况使用。 ID: notes-3d4a45cc-81d2-4ddf-b362-ef4094d8505a
+										665 text (警报)
+										666 button (按钮) 上架版本
+										667 group (详细信息)
+											668 button (开合三角标记) 操作记录
+												669 text (文本) 操作记录
+						428 group (组) 信息栏容器 ID: view_1039
+							429 window (警报) 信息栏 Secondary Actions: Raise
+								430 pane (区域)
+								431 pane (区域)
+								432 pane (区域)
+									433 text (文本) “ChatGPT”已开始调试此浏览器
+									434 button (按钮) 取消
+								435 pane (区域)
+								436 pane (区域)
+									437 button (按钮) 关闭
+							438 pane (区域)
+						293 pane (区域)
+							294 pane (区域)
+								295 button (按钮) 标签页搜索
+							296 pane (区域) ID: view_21
+								297 tab (选项卡)
+									298 tab item (选项卡项目) (selectable) 企业数字化云平台 - 内存用量 - 477 MB ID: view_20
+										299 button (按钮) 关闭
+									300 tab item (选项卡项目) (selectable) GS Cloud运维管理中心 - 内存用量 - 234 MB ID: view_20
+										301 button (按钮) 关闭
+									302 tab item (选项卡项目) (selectable) 127.0.0.1 - 网络错误 ID: view_20
+										303 button (按钮) 关闭
+									304 tab item (选项卡项目) (selectable) 企业数字化云平台 - 内存用量 - 248 MB ID: view_20
+										305 button (按钮) 关闭
+									306 tab item (选项卡项目) (selectable) HelloWorld - 内存用量 - 113 MB ID: view_20
+										307 button (按钮) 关闭
+									308 tab item (选项卡项目) (selectable) App 版本 · 相机预设 - 内存用量 - 50.2 MB ID: view_20
+										309 button (按钮) 关闭
+								310 pane (区域)
+							311 button (按钮) 新标签页
+							312 pane (区域)
+							313 pane (区域)
+								314 button (按钮) 打开 Chrome 中的 Gemini
+								315 pane (区域)
+						316 pane (区域)
+
+Document text: ```
+admin.huevia.cc/preset-library/admin/#releases
+```

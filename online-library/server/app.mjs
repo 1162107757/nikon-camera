@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { resolve, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { randomToken, sha256, readCookie, equalToken, verifyPassword, hashPassword, hashUserPassword, LoginGate } from './auth.mjs';
+import { randomToken, sha256, readCookie, equalToken, verifyPassword, hashPassword, hashUserPassword, LoginGate, accountTimestamp, accountUserView } from './auth.mjs';
 import { ServiceError } from './cloudbase.mjs';
 import { validatePresetFile, presetFilename, validatePreview, validatePresetInput, buildCatalog } from './validation.mjs';
 import { createCommunityRoutes } from './community.mjs';
@@ -10,6 +10,9 @@ import { createChallengeService } from './challenge.mjs';
 import { createReleaseRoutes } from './releases.mjs';
 import { createProfileRoutes } from './profile.mjs';
 import { renderReleaseDownloadError } from './release-download-error.mjs';
+import { createAppUsageRoutes } from './app-usage.mjs';
+import { createSupportRoutes } from './support.mjs';
+import { createSupportInbox } from './support-inbox.mjs';
 
 const ADMIN_DIR = fileURLToPath(new URL('../admin/', import.meta.url));
 const MAX_UPLOAD = 4 * 1024 * 1024;
@@ -60,9 +63,8 @@ export function presetView(row) {
     createdAt: row.created_at, updatedAt: row.updated_at, versionCount: row.revision };
 }
 
-const USER_FIELDS = ['id', 'username', 'nickname', 'avatarUrl', 'avatarSource', 'provider', 'status', 'createdAt', 'lastLoginAt', 'loginCount', 'updatedAt'];
 function userView(row, detail = false) {
-  const value = Object.fromEntries(USER_FIELDS.map(key => [key, row[key]]));
+  const value = accountUserView(row);
   if (detail) value.qqOpenIdMasked = row.qqOpenIdMasked || '';
   return value;
 }
@@ -107,13 +109,16 @@ export function createHandler({ store, storage, releaseStorage = storage, enviro
   const catalogUrl = `${publicBase.origin}${prefix}/catalog.json`;
   const loginGate = new LoginGate();
   const qqLoginGate = new LoginGate({ maximum: 40, concurrent: 4 });
-  // Shared by account creation and login so registration cannot bypass the KDF concurrency cap.
+  // Both routes share KDF capacity. Only password login has an attempt budget.
   const passwordGate = new LoginGate({ maximum: 40, concurrent: 2 });
   const challenge = challengeService || createChallengeService({ store, secret: challengeSecret, trustedProxyHops, trustedProxyAddresses, trustedForwardedProxyAddresses });
   const communityRoutes = createCommunityRoutes({ store, storage, publicBaseUrl, basePath, abuseService: challenge });
   const personalRoutes = createPersonalRoutes({store,storage,publicBaseUrl,abuseService:challenge});
   const releaseRoutes = createReleaseRoutes({ store, storage: releaseStorage, publicBaseUrl, basePath, trustedProxyHops, trustedProxyAddresses, trustedForwardedProxyAddresses });
   const profileRoutes = createProfileRoutes({ store, storage, publicBaseUrl, basePath, abuseService: challenge });
+  const usageRoutes = createAppUsageRoutes({ store, trustedProxyHops, trustedProxyAddresses, trustedForwardedProxyAddresses });
+  const supportRoutes = createSupportRoutes({ store, basePath });
+  const supportInbox = createSupportInbox({ store, abuse: challenge, bearerToken, allowedOrigins });
   const qqStatus = () => qqVerifier?.status() || { configured: false, provider: 'qq', message: 'QQ 登录尚未配置，请先申请 QQ 互联移动应用并配置 AppID。' };
   const sessionView = session => ({ authenticated: Boolean(session), user: session ? { username: session.username } : null,
     csrfToken: session?.csrf_token || '', catalogUrl, environmentId });
@@ -152,6 +157,9 @@ export function createHandler({ store, storage, releaseStorage = storage, enviro
       // CloudBase gateways may preserve the route prefix or strip it.
       if (prefix && (path === prefix || path.startsWith(prefix + '/'))) path = path.slice(prefix.length) || '/';
       const routeContext = { path, url, session: null, json, readBody, readJson };
+      if (await supportInbox.publicRoute(req, res, routeContext)) return;
+      if (await supportRoutes.publicRoute(req, res, routeContext)) return;
+      if (await usageRoutes.publicRoute(req, res, routeContext)) return;
       if (await profileRoutes.publicRoute(req, res, routeContext)) return;
       if (await releaseRoutes.publicRoute(req, res, routeContext)) return;
       if (await communityRoutes.publicRoute(req, res, routeContext)) return;
@@ -169,20 +177,17 @@ export function createHandler({ store, storage, releaseStorage = storage, enviro
         }
         if (path === '/auth/challenge' && req.method === 'GET') return json(res, await challenge.issue(req, url.searchParams.get('installationId')));
         if (['/auth/register', '/auth/login'].includes(path) && req.method === 'POST') {
-          const release = passwordGate.acquire();
+          const registration = path === '/auth/register';
+          const release = passwordGate.acquire({ countAttempt: !registration });
           if (!release) throw new ServiceError(429, 'USER_AUTH_BUSY', '登录或注册请求较多，请稍后再试。');
           try {
-            const body = await readJson(req, 4 * 1024), registration = path === '/auth/register';
-            await challenge.protect(req, body.installationId, registration ? 'register' : 'password-login');
+            const body = await readJson(req, 4 * 1024);
             if (registration) await challenge.consume(req, body, 'register');
+            else await challenge.protect(req, body.installationId, 'password-login');
             // Passwords are deliberately never trimmed or normalized.
             const username = typeof body.username === 'string' ? body.username.toLowerCase() : '';
             const validUsername = typeof body.username === 'string' && /^[A-Za-z][A-Za-z0-9_]{2,31}$/.test(body.username);
             const validPassword = typeof body.password === 'string' && body.password.length >= 8 && body.password.length <= 128;
-            const attemptKey = sha256('app-password:' + username);
-            if (!await store.passwordAuthAllowed(attemptKey, registration)) {
-              throw new ServiceError(429, 'USER_AUTH_THROTTLED', '尝试次数较多，请 15 分钟后再试。');
-            }
             if (registration && !validUsername) {
               throw new ServiceError(400, 'INVALID_USERNAME', '用户名须为 3 至 32 位，以英文字母开头，仅含字母、数字或下划线。');
             }
@@ -193,6 +198,10 @@ export function createHandler({ store, storage, releaseStorage = storage, enviro
               const passwordHash = await hashUserPassword(body.password);
               user = await store.registerPassword(username, passwordHash, sha256(accessToken), expiresAt);
             } else {
+              const attemptKey = sha256('app-password:' + username);
+              if (!await store.passwordAuthAllowed(attemptKey, false)) {
+                throw new ServiceError(429, 'USER_AUTH_THROTTLED', '尝试次数较多，请 15 分钟后再试。');
+              }
               const credential = validUsername && validPassword ? await store.passwordCredential(username) : null;
               // Missing users, malformed credentials and wrong passwords all perform the same scrypt work.
               const matches = await verifyPassword(validPassword ? body.password : '', credential?.password_hash);
@@ -236,7 +245,7 @@ export function createHandler({ store, storage, releaseStorage = storage, enviro
             await store.deleteUserSession(sha256(token));
             return json(res, { ok: true });
           }
-          return json(res, { user: userView(session.user), expiresAt: session.expiresAt });
+          return json(res, { user: userView(session.user), expiresAt: accountTimestamp(session.expiresAt) });
         }
         throw new ServiceError(404, 'NOT_FOUND', '此登录操作不存在。');
       }
@@ -312,6 +321,9 @@ export function createHandler({ store, storage, releaseStorage = storage, enviro
           } finally { release(); }
         }
         const adminContext = { ...routeContext, session };
+        if (await supportInbox.adminRoute(req, res, adminContext)) return;
+        if (await supportRoutes.adminRoute(req, res, adminContext)) return;
+        if (await usageRoutes.adminRoute(req, res, adminContext)) return;
         if (await releaseRoutes.adminRoute(req, res, adminContext)) return;
         if (await communityRoutes.adminRoute(req, res, adminContext)) return;
         const adminFile = path.match(/^\/api\/assets\/((ncp|preview)-[a-f0-9]{64})\/content$/);

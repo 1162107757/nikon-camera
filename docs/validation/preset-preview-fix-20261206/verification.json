@@ -1,0 +1,948 @@
+{
+  "status": "Android test package accepted; iOS validation retry blocked before runner startup by GitHub billing",
+  "source": {
+    "branch": "codex/np3-preview-301-20261206",
+    "sourceCommit": "fa58c2f481c187e5c3f30632fdffb1de1740bb20",
+    "sourceTree": "79dcc3e451979769b3f95b52d7357b7e992bb89b",
+    "baseline": "c71b921d5117a1fec3a71c297bfa4ac6ab9b456b",
+    "versionName": "0.31.55",
+    "version": 301,
+    "scope": "test packages only; no App publication or preset re-publication",
+    "changedPaths": [
+      ".github/workflows/cross-platform-mobile.yml",
+      "cross-platform/app/android/app/src/androidTest/java/cc/huevia/sharedapp/MediaSmokeInstrumentation.java",
+      "cross-platform/app/integration_test/native_pipeline_test.dart",
+      "cross-platform/app/integration_test/preset_preview_fixtures.dart",
+      "cross-platform/app/integration_test/preset_showcase_fixture.dart",
+      "cross-platform/app/integration_test/preset_showcase_native_test.dart",
+      "cross-platform/app/pubspec.yaml",
+      "cross-platform/app/test/raw_editing_detail_test.dart",
+      "cross-platform/app/test_driver/preset_showcase_driver.dart",
+      "cross-platform/core/overrides/cc/huevia/ncp/Np3PreviewProfile.java",
+      "cross-platform/core/test/cc/huevia/shared/CoreParity.java",
+      "cross-platform/core/test/cc/huevia/shared/FlexibleCurveStoredToneChecks.java",
+      "cross-platform/tool/apple_integration.sh",
+      "cross-platform/tool/mobile_apple.sh"
+    ],
+    "productionSourceCommit": "9b1148a3fedd445ecb2c84127d8b5339938ec56a",
+    "previousSourceCommit": "9b1148a3fedd445ecb2c84127d8b5339938ec56a",
+    "retryChangedPaths": [
+      ".github/workflows/cross-platform-mobile.yml",
+      "cross-platform/app/integration_test/preset_showcase_fixture.dart",
+      "cross-platform/app/test/raw_editing_detail_test.dart",
+      "cross-platform/tool/apple_integration.sh"
+    ]
+  },
+  "productionSourceEquivalent": true,
+  "testAndCiOnlySourceDelta": [
+    ".github/workflows/cross-platform-mobile.yml",
+    "cross-platform/app/integration_test/preset_showcase_fixture.dart",
+    "cross-platform/app/test/raw_editing_detail_test.dart",
+    "cross-platform/tool/apple_integration.sh"
+  ],
+  "withdrawal": {
+    "reason": "User reported missing in-app preview; temporarily withdraw the exact newly published batch while fixing App preview",
+    "verifiedAt": "2026-12-06T02:15:49.962Z",
+    "withdrawn": [
+      {
+        "id": "15ef44cb-a310-454f-8fdf-3a685f60c8d5",
+        "name": "GR 正片浓彩街色",
+        "status": "unpublished",
+        "revision": 1,
+        "fileSha256": "1b3c342c2132ec1fc874795b89b35184004efd5d61c25acf34c3c55c8db52ce8"
+      },
+      {
+        "id": "90116259-334f-49a6-b229-5b2ea9d4b2b0",
+        "name": "GR 负片清淡青灰",
+        "status": "unpublished",
+        "revision": 1,
+        "fileSha256": "b8b706cdd7f609c469e15373108003d4ea6248dde5e5701d1a566c99c2230da6"
+      },
+      {
+        "id": "5f9ff76e-e218-430e-ac38-9057a6b1ff0e",
+        "name": "GR 硬朗高反差黑白",
+        "status": "unpublished",
+        "revision": 1,
+        "fileSha256": "aa730d2701c709476585e32c675f594b4df449b249674517e0667e05fce9fc18"
+      },
+      {
+        "id": "a8229c56-864c-4c1c-a38c-d4abf985a76b",
+        "name": "M Color 暖肤深影",
+        "status": "unpublished",
+        "revision": 1,
+        "fileSha256": "37c6b8915a783ee58d8925e58a9f8a9131c12ccde073098140aed2ad16815855"
+      },
+      {
+        "id": "3c36f985-ec8c-48f5-a551-74bf1b63ec6f",
+        "name": "Eterna 柔灰电影",
+        "status": "unpublished",
+        "revision": 1,
+        "fileSha256": "28d635ca262a0dbeb97249b8ec80d05b2a4ab0b16d3698b1abaf61da423b251a"
+      },
+      {
+        "id": "7f846d0d-abcc-40eb-bd1e-5e26c3cda7a6",
+        "name": "Classic Neg 青绿深影",
+        "status": "unpublished",
+        "revision": 1,
+        "fileSha256": "6d4040efdd8d7281c518d4ecd407639f342f558b393542637d6bbc6e4ab13cd1"
+      },
+      {
+        "id": "12a642df-b35b-4b32-8718-514b52e7048d",
+        "name": "Acros 细腻灰阶",
+        "status": "unpublished",
+        "revision": 1,
+        "fileSha256": "5a53db1bae7b5576dcd458fc477c5e973c77c18aab57bbd137e6ba86e127a243"
+      },
+      {
+        "id": "9b672639-9afb-4936-8106-b66972de9f1d",
+        "name": "HNCS 自然肤色",
+        "status": "unpublished",
+        "revision": 1,
+        "fileSha256": "170d057162d06110132d4cc9cc6212dc6dfbbed61d68c60cf3f52c3c506b0f1a"
+      },
+      {
+        "id": "31f2f761-ded4-4572-9651-a5077193bab1",
+        "name": "Velvia 50 高彩蓝绿 · 曲线 V8",
+        "status": "unpublished",
+        "revision": 1,
+        "fileSha256": "81b0ac21a8d739eb99e085d9eafd0ad059c66741b5b75bb68d8a98593fe99709"
+      },
+      {
+        "id": "9c97ccc4-47cb-4b3f-9baa-85b32d2ebaa8",
+        "name": "Tri-X 400 硬朗黑白 · 曲线 V8",
+        "status": "unpublished",
+        "revision": 1,
+        "fileSha256": "d15f96af323d27e7bb0d4d1bb1f8e3f9627b89b80dc63796eb5fbedb873e8af0"
+      },
+      {
+        "id": "cd9f6d83-0ea2-4d10-9731-69c7c427ce15",
+        "name": "Pro 400H 薄荷淡彩 · 曲线 V8",
+        "status": "unpublished",
+        "revision": 1,
+        "fileSha256": "7ca25005c5192e9b98f4ec1369eb88fa5bd77a39a8e31ea0f643a627f974fb4e"
+      },
+      {
+        "id": "a0143ee5-f2b5-4e2c-b973-c52a5066a652",
+        "name": "Portra 400 低反差暖肤 · 曲线 V8",
+        "status": "unpublished",
+        "revision": 1,
+        "fileSha256": "3949d84f1cf5315284faea7fbab674075bc8934c084736abc1b87766794ba210"
+      },
+      {
+        "id": "d6c058f2-aa26-4d3e-a131-1a872e06f49d",
+        "name": "海岸青蓝金光 · 曲线 V8",
+        "status": "unpublished",
+        "revision": 1,
+        "fileSha256": "49ab1a305e8233cd9f37c50020e8e12fc905f67d2b928e586006eddebb33322b"
+      },
+      {
+        "id": "d75fa8cc-6381-40f6-96f1-6bcb508c2a6b",
+        "name": "北欧冷青 · 曲线 V8",
+        "status": "unpublished",
+        "revision": 1,
+        "fileSha256": "36516524d22f5cd9870f72ffb15ce9537f12e648ae53c800ca0bf5ba1e5adaa6"
+      },
+      {
+        "id": "29d98860-ab27-424f-9149-937a69f45e12",
+        "name": "Monochrom 深黑微反差 · 曲线 V8",
+        "status": "unpublished",
+        "revision": 1,
+        "fileSha256": "23e37e2660bdd82e249df7b374a70b0e980739576448055b24553af65ba681a6"
+      },
+      {
+        "id": "485da41b-2275-4a42-b250-bf04478fb14a",
+        "name": "Gold 200 金暖日常 · 曲线 V8",
+        "status": "unpublished",
+        "revision": 1,
+        "fileSha256": "6a933e39e3591142873ac4d9a976317a4b66cfb2706d2e3f545637ce156885e5"
+      },
+      {
+        "id": "5ae65103-8a03-4216-9b6a-1d646a5ea991",
+        "name": "Kodachrome 64 暖红正片 · 曲线 V8",
+        "status": "unpublished",
+        "revision": 1,
+        "fileSha256": "999b284b50d814ffc865a48a344a12c878edb1c9f3de6de42472a3eb8e42f3b1"
+      },
+      {
+        "id": "346d543c-4e18-48cd-b3af-7326266fe04e",
+        "name": "HP5 柔阶黑白 · 曲线 V8",
+        "status": "unpublished",
+        "revision": 1,
+        "fileSha256": "3e1792f2986a15417158363f88633a98f0e571aac0a3a3232cc7a0c58d0de6a5"
+      },
+      {
+        "id": "14a5c726-c415-40ac-8642-f06238b7bddd",
+        "name": "低反差平调 · 曲线 V8",
+        "status": "unpublished",
+        "revision": 1,
+        "fileSha256": "5aa6f7250c19e53bb539c8a528bc00ab9c64f0828ed5da16c3021e5e54dba30a"
+      },
+      {
+        "id": "c0d35724-3105-45df-9425-6f9a943097c5",
+        "name": "Classic Chrome 低饱和纪实 · 曲线 V8",
+        "status": "unpublished",
+        "revision": 1,
+        "fileSha256": "f0df3db29bc7288abd6bfe844591771623d5853d7c78d77477ef9f48c79706c8"
+      },
+      {
+        "id": "d9946994-0518-460c-a0f7-77982345508a",
+        "name": "800T 钨丝蓝夜 · 曲线 V8",
+        "status": "unpublished",
+        "revision": 1,
+        "fileSha256": "0a6c607805256c41e71a19f0d359497012c3e614eff5edf87c711724f9013093"
+      },
+      {
+        "id": "a02a1601-cf86-4e24-89ac-117cc9837b64",
+        "name": "青橙分色电影 · 曲线 V8",
+        "status": "unpublished",
+        "revision": 1,
+        "fileSha256": "3c372aa58b1db011f057aa51b0845cfdab92e1d449ecf0cfb8f3053f3247a9ce"
+      },
+      {
+        "id": "fb21d762-8052-49b8-bc39-3110ea2ba1da",
+        "name": "银灰漂白旁路 · 曲线 V8",
+        "status": "unpublished",
+        "revision": 1,
+        "fileSha256": "0586fb5e8177b5f189f49a8041c2c0d128e29c766257f3495099b74d4914652a"
+      },
+      {
+        "id": "e80da4ab-f8a8-454f-8b18-b033e4f9044d",
+        "name": "Astia 100F 柔暖肤色 · 曲线 V8",
+        "status": "unpublished",
+        "revision": 1,
+        "fileSha256": "7868a95b5c6b8ca345c038b1098378e5e0a8d5f268cde2c452bd3928ac3c3bb7"
+      },
+      {
+        "id": "de7ba11f-e6fb-4356-9ec0-9091c8cc218a",
+        "name": "旧相片暖棕 · 曲线 V8",
+        "status": "unpublished",
+        "revision": 1,
+        "fileSha256": "d78ad3c382a203072aacd988ef120ff144286d0804d871f56d8dc93835947163"
+      },
+      {
+        "id": "7fa57f10-24a9-4919-ab1e-bd8fa83e79e9",
+        "name": "Vista 200 暖红冷蓝 · 曲线 V8",
+        "status": "unpublished",
+        "revision": 1,
+        "fileSha256": "08455f6e163c3a8c97e04bcf589948fc9b41fc92e13f18b46da982b0c15db873"
+      },
+      {
+        "id": "0eb8f257-832b-45df-9dff-96d12ad51902",
+        "name": "咖啡馆暖棕 · YW",
+        "status": "unpublished",
+        "revision": 1,
+        "fileSha256": "c5c9ff0eb445713e2a600cb24781396a0e6d2ab4890f6ac46016913ad512c464"
+      },
+      {
+        "id": "708a845e-8b4e-46be-b805-bfa647156a6d",
+        "name": "复古旅拍 · 暖黄青蓝",
+        "status": "unpublished",
+        "revision": 1,
+        "fileSha256": "9ed00627d4a1d3dc448f7aa6edde0242678d0e53720b675a2bca8f2ebf87a42c"
+      },
+      {
+        "id": "d1962bca-c4c8-4822-b976-26dbdd059b96",
+        "name": "暗场冷青 · CineBias CC",
+        "status": "unpublished",
+        "revision": 1,
+        "fileSha256": "b0fd10e50a7b0813a29bf809a5a8b319da222ef12fb1c176cde9051ebac92a6b"
+      },
+      {
+        "id": "b02b1d45-5539-4f72-83f1-054bea298dd5",
+        "name": "猫眼暖橙冷影 · YW",
+        "status": "unpublished",
+        "revision": 1,
+        "fileSha256": "284380425a28684cc4eb7b200874bf793d4ecf53213a19369901ec841d60e254"
+      },
+      {
+        "id": "a8fe6496-36c4-42ab-a508-737bf0c113e8",
+        "name": "Velvia 50 高彩蓝绿",
+        "status": "unpublished",
+        "revision": 1,
+        "fileSha256": "473a49c4a3c12c505ca1963608921ae0ce9dffde3dd810b01f5cf9036458ef2d"
+      },
+      {
+        "id": "3c98a464-0f22-4a78-8221-12b45470b0aa",
+        "name": "Tri-X 400 硬朗黑白",
+        "status": "unpublished",
+        "revision": 1,
+        "fileSha256": "85d27e9d049aeacb29aeffb29da2d5aa88015d266672b63c057d837667c7b0ce"
+      },
+      {
+        "id": "6da02146-fc75-41b3-a830-6caa0825abd8",
+        "name": "Pro 400H 薄荷淡彩",
+        "status": "unpublished",
+        "revision": 1,
+        "fileSha256": "0a5ec11af53267c99d8b27b8a551b60abb03bcb001bd24deb19b43bbcaaa1d26"
+      },
+      {
+        "id": "bdae4b0f-3741-4a4e-af9f-6ba72452ced9",
+        "name": "Portra 400 低反差暖肤 · ZRelay",
+        "status": "unpublished",
+        "revision": 1,
+        "fileSha256": "191ffce44799747a185c0b7e1bd9bbb17062f0d7f0f5427226f00b6bba217091"
+      },
+      {
+        "id": "a7ca2a84-6894-4b03-b263-8a4443a61da3",
+        "name": "海岸青蓝金光 · Pacific Drift",
+        "status": "unpublished",
+        "revision": 1,
+        "fileSha256": "0372a2a5510747733ef70d65ffd821065fdf0af05e9b007ba85c3a4a739724c3"
+      },
+      {
+        "id": "112b688e-0af2-4d96-9043-74881fef3266",
+        "name": "北欧冷青 · Nordic Mood",
+        "status": "unpublished",
+        "revision": 1,
+        "fileSha256": "89118b0c21ba9f579600ebdfa5fd23095bcbbc9c18a822dbf6d9542dc18d22d8"
+      },
+      {
+        "id": "66f6aca7-d9e4-4824-b659-ae8bcb954bc5",
+        "name": "Monochrom 深黑高反差",
+        "status": "unpublished",
+        "revision": 1,
+        "fileSha256": "28c67fed0eec6c2aa98908c5b7b2beaac27d1af6377424ed7d1530794b8bd1b4"
+      },
+      {
+        "id": "ec168237-265b-49b7-afee-89d6998417c0",
+        "name": "Gold 200 金暖日常",
+        "status": "unpublished",
+        "revision": 1,
+        "fileSha256": "6f89bbf2ab212830a1b4c6a5770717b5b1f4993f34629fc58712d6e67ab94a35"
+      },
+      {
+        "id": "9dccd454-99d6-4c57-a884-da2381738451",
+        "name": "Kodachrome 64 暖红正片",
+        "status": "unpublished",
+        "revision": 1,
+        "fileSha256": "a80d495516f3a6dfe0be43ca24e017e98a3660dd5ffe85d2afc2febed7b92aa4"
+      },
+      {
+        "id": "f7911926-d9a9-44be-a7b5-b5229798e2b7",
+        "name": "HP5 柔阶黑白",
+        "status": "unpublished",
+        "revision": 1,
+        "fileSha256": "55dd50261818ce30520ebd8b6824f8d1bfdca54be52f39109f7da8b46917a1aa"
+      },
+      {
+        "id": "e6ec322b-d039-4087-b93d-d266253ce498",
+        "name": "低反差平调 · Flat Look",
+        "status": "unpublished",
+        "revision": 1,
+        "fileSha256": "0e2b2f9a19e53e82f00f7f54a103d89e13050e1f0f2df338dea7945a37997335"
+      },
+      {
+        "id": "336f198c-2cac-4d7e-9570-74669818b8f6",
+        "name": "Classic Chrome 低饱和纪实",
+        "status": "unpublished",
+        "revision": 1,
+        "fileSha256": "184f8650b557f08eb0284f3e5f43e30653c081ccd11f814fcb74fd08a4ef8597"
+      },
+      {
+        "id": "d5580303-a726-4bc4-a043-7e03a6f460d9",
+        "name": "800T 钨丝夜色 · 蓝光暖影",
+        "status": "unpublished",
+        "revision": 1,
+        "fileSha256": "f8514d20dc0d0074d2bc66e5741f7df50f06913bc7e513639461a50d54cf9856"
+      },
+      {
+        "id": "7dccc065-a69a-4cfd-a1d0-75327bcd943f",
+        "name": "青橙分色电影",
+        "status": "unpublished",
+        "revision": 1,
+        "fileSha256": "c786cef2301682353eeff2757f10e81878715c0776fce289b92fdd15e6a895ee"
+      },
+      {
+        "id": "85622d87-d309-4cbb-bf1f-e79cee18e0f4",
+        "name": "银灰漂白旁路",
+        "status": "unpublished",
+        "revision": 1,
+        "fileSha256": "e99777557ea6f044a3561308fe998f2387be4e0d2cb7b4ee86c8178ece2a22dd"
+      },
+      {
+        "id": "360c6d83-fcf3-46b6-90f9-1068efefa166",
+        "name": "Astia 100F 柔暖肤色",
+        "status": "unpublished",
+        "revision": 1,
+        "fileSha256": "6bdb77758ac8e4be09c00c8bd1196e78b2f713aed815b24ff5cd24d33669717e"
+      },
+      {
+        "id": "6b0d3ef7-b4f4-41d6-80be-7ab3583a6bf3",
+        "name": "旧照片暖棕 · Antique Sepia",
+        "status": "unpublished",
+        "revision": 1,
+        "fileSha256": "e04924f0e1c0a9ec5b95a16554eb3acd982b2b60cb96ba53a9921287065fa305"
+      },
+      {
+        "id": "46cafdf3-a16c-4da9-9a28-c0c0e28340f6",
+        "name": "Vista 200 暖红冷蓝",
+        "status": "unpublished",
+        "revision": 1,
+        "fileSha256": "c857aa298c8e83fe7da54d33a8758489d30ad063c6da425fa8fa0b1af9cc9dfe"
+      },
+      {
+        "id": "48405c5b-9680-4068-8928-23c19a794684",
+        "name": "日晒暖肤 · Sunkissed Warm",
+        "status": "unpublished",
+        "revision": 1,
+        "fileSha256": "f7575f53f0b0d86f98dda815ba8d04a81baebfec34444aed2fc3ce33f3ad1739"
+      },
+      {
+        "id": "598be71f-8955-4263-ae98-6585f177fe0e",
+        "name": "柔暖日光 · Harland",
+        "status": "unpublished",
+        "revision": 1,
+        "fileSha256": "a1ef6f67db5ad80e9908f1aae92aac9b1d9e0bb1c07d4c6be51614725da5169c"
+      },
+      {
+        "id": "3f94b27b-1a4d-42d5-9e41-6a56e520f968",
+        "name": "深影暖棕街拍 · G",
+        "status": "unpublished",
+        "revision": 1,
+        "fileSha256": "f02c01c403f1661668d88106bb9b6bea6e6e680690737a8ba729a080ae3ce1c6"
+      },
+      {
+        "id": "06d02b0e-ebd6-4b78-9b66-969f88cf92d2",
+        "name": "街头原色撞色 · Gilmar",
+        "status": "unpublished",
+        "revision": 1,
+        "fileSha256": "52ed68bc85f639b768f962860d61baded590d3701767709e2f9efcd60f1156d1"
+      },
+      {
+        "id": "8b3c5929-3acf-4042-974a-f34a8771cff9",
+        "name": "街头泼彩 · Gilmar",
+        "status": "unpublished",
+        "revision": 1,
+        "fileSha256": "c01f879a22779ecedc1a70c8eaae3555e8102976f4bda38e1be9f1c9105340fb"
+      },
+      {
+        "id": "3bf1886a-92c4-46dc-956f-f24141358d39",
+        "name": "蜜金暖光 · Harland",
+        "status": "unpublished",
+        "revision": 1,
+        "fileSha256": "9ccc8b31e9ff35e442e14ab725f21df28fc24aaf68f509cfe41b5b569731a635"
+      },
+      {
+        "id": "4a3b1b2e-e922-4217-b6fa-1b5e84496224",
+        "name": "秋日暖金 · Leno",
+        "status": "unpublished",
+        "revision": 1,
+        "fileSha256": "3dd20e9529471c8c1e5e51e8284e2d7ded0b99d72b700b82eab7bfbb3972e017"
+      },
+      {
+        "id": "f5905f4e-1697-4aad-9e18-04aa13855971",
+        "name": "清透青蓝风景 · Yu",
+        "status": "unpublished",
+        "revision": 1,
+        "fileSha256": "b125d4cf8ad4ad26580b9e1f1cdde75dd90c878f33aac9bc575b409bf05e7b72"
+      },
+      {
+        "id": "f3e015f3-2814-446a-b7f3-0d2a14483385",
+        "name": "Portra 400 暖肤柔光 · MSLT V1",
+        "status": "unpublished",
+        "revision": 1,
+        "fileSha256": "1be54af9be2e0403524d16d1c64d02fe1832c0d4fde6ca30e0c83c4d9f32a301"
+      },
+      {
+        "id": "cf34ca18-facb-4d24-a199-79f52ce4f714",
+        "name": "中性电影胶片 · Fabio",
+        "status": "unpublished",
+        "revision": 1,
+        "fileSha256": "a5842375eec8f432b6992dd0d52b42d279b6fecfc27ce1a29772b46cb5cce0a1"
+      }
+    ],
+    "publicBefore": 444,
+    "publicAfter": 386,
+    "statuses": {
+      "unpublished": 65,
+      "published": 386,
+      "draft": 9
+    },
+    "originalUnrelatedPresetsUnchanged": true
+  },
+  "actualAppFeeds": {
+    "verifiedAt": "2026-12-06T03:41:28.749Z",
+    "receipts": [
+      {
+        "endpoint": "https://nikon-d8girdjsr252fd90e-1252602548.ap-shanghai.app.tcloudbase.com/preset-library",
+        "total": 386,
+        "checked": 386,
+        "withdrawnBatchAbsent": 58
+      },
+      {
+        "endpoint": "https://huevia.cc/preset-library",
+        "total": 386,
+        "checked": 386,
+        "withdrawnBatchAbsent": 58
+      }
+    ]
+  },
+  "sharedCore": {
+    "beforeSupported": 14,
+    "afterSupported": 58,
+    "additionalChecks": 130,
+    "regressionFailedBeforeFix": true,
+    "passedAfterFix": true
+  },
+  "androidNative": {
+    "verifiedOriginalFiles": 58,
+    "decodedDetailsScreenshots": 2
+  },
+  "packages": {
+    "android": {
+      "apk": "D:\\dev\\ai-project\\nikon-camera\\.tooling\\preset-preview-301\\source\\cross-platform\\app\\build\\app\\outputs\\apk\\release\\app-release.apk",
+      "bytes": 55099995,
+      "sha256": "b415d21c6bc63a7be810a44132fec8386ed1d08a061cb954565fac0a063ee097",
+      "abi": "arm64-v8a",
+      "mode": "release",
+      "nativeLibraries": 8,
+      "verified": true,
+      "rawJniCallbacksPreserved": true,
+      "rawJniInfoConstructorPreserved": true,
+      "rawThumbnailCallbacksPreserved": true,
+      "liteRtReflectedFactoryPreserved": true,
+      "r8MappingSha256": "d900b8a886a50d851338bfe30994d40a53cd42b6149ae92a12f96136fdbb0022",
+      "packageName": "cc.huevia.next",
+      "versionName": "0.31.55",
+      "versionCode": 301,
+      "minSdk": 26,
+      "signerSha256": "76398947a8b493df81ebf2e90ad7b62e3eefee5fcf6cf865feaaa9bef8127b75",
+      "signatureSchemes": [
+        2
+      ],
+      "abis": [
+        "arm64-v8a"
+      ],
+      "byteLength": 55099995,
+      "sourceCommit": "9b1148a3fedd445ecb2c84127d8b5339938ec56a",
+      "distribution": "local-test-only",
+      "path": "D:\\dev\\ai-project\\nikon-camera\\dist\\Huevia-0.31.55-301-np3-preview-test-android-arm64.apk"
+    },
+    "ios": null
+  },
+  "ios": {
+    "firstRun": 47600832215,
+    "firstDeviceCompilationPassed": true,
+    "firstFullValidationPassed": false,
+    "failedRawTestFixedLocally": true,
+    "focusedRawTestsPassed": 3,
+    "retryRun": 47605146497,
+    "retryJob": 145941951836,
+    "runnerStarted": false,
+    "blocker": [
+      "The job was not started because recent account payments have failed or your spending limit needs to be increased. Please check the 'Billing & plans' section in your settings"
+    ],
+    "nativePreviewVerified": false,
+    "nextAction": "Resolve GitHub account billing/spending limit or use an existing authorized Mac build host"
+  },
+  "publicAppReleasePerformed": false,
+  "presetRepublishPerformed": false,
+  "presets": [
+    {
+      "id": "cf34ca18-facb-4d24-a199-79f52ce4f714",
+      "name": "中性电影胶片 · Fabio",
+      "supported": true,
+      "model": "np3-0310-encoded-hsl-zones-spatial-v6",
+      "changedPixels": 1536
+    },
+    {
+      "id": "f3e015f3-2814-446a-b7f3-0d2a14483385",
+      "name": "Portra 400 暖肤柔光 · MSLT V1",
+      "supported": true,
+      "model": "np3-0310-encoded-hsl-zones-spatial-v6",
+      "changedPixels": 1536
+    },
+    {
+      "id": "f5905f4e-1697-4aad-9e18-04aa13855971",
+      "name": "清透青蓝风景 · Yu",
+      "supported": true,
+      "model": "np3-0310-encoded-hsl-zones-spatial-v6",
+      "changedPixels": 1535
+    },
+    {
+      "id": "4a3b1b2e-e922-4217-b6fa-1b5e84496224",
+      "name": "秋日暖金 · Leno",
+      "supported": true,
+      "model": "np3-0310-encoded-hsl-zones-spatial-v6",
+      "changedPixels": 1536
+    },
+    {
+      "id": "3bf1886a-92c4-46dc-956f-f24141358d39",
+      "name": "蜜金暖光 · Harland",
+      "supported": true,
+      "model": "np3-0310-encoded-hsl-zones-spatial-v6",
+      "changedPixels": 1536
+    },
+    {
+      "id": "8b3c5929-3acf-4042-974a-f34a8771cff9",
+      "name": "街头泼彩 · Gilmar",
+      "supported": true,
+      "model": "np3-0310-encoded-hsl-zones-spatial-v6",
+      "changedPixels": 1533
+    },
+    {
+      "id": "06d02b0e-ebd6-4b78-9b66-969f88cf92d2",
+      "name": "街头原色撞色 · Gilmar",
+      "supported": true,
+      "model": "np3-0310-encoded-hsl-zones-spatial-v6",
+      "changedPixels": 1531
+    },
+    {
+      "id": "3f94b27b-1a4d-42d5-9e41-6a56e520f968",
+      "name": "深影暖棕街拍 · G",
+      "supported": true,
+      "model": "np3-0310-encoded-hsl-zones-spatial-v6",
+      "changedPixels": 1536
+    },
+    {
+      "id": "598be71f-8955-4263-ae98-6585f177fe0e",
+      "name": "柔暖日光 · Harland",
+      "supported": true,
+      "model": "np3-0310-encoded-hsl-zones-spatial-v6",
+      "changedPixels": 1536
+    },
+    {
+      "id": "48405c5b-9680-4068-8928-23c19a794684",
+      "name": "日晒暖肤 · Sunkissed Warm",
+      "supported": true,
+      "model": "np3-0310-encoded-hsl-zones-spatial-v6",
+      "changedPixels": 1536
+    },
+    {
+      "id": "46cafdf3-a16c-4da9-9a28-c0c0e28340f6",
+      "name": "Vista 200 暖红冷蓝",
+      "supported": true,
+      "model": "np3-0310-encoded-hsl-zones-spatial-v6",
+      "changedPixels": 1533
+    },
+    {
+      "id": "6b0d3ef7-b4f4-41d6-80be-7ab3583a6bf3",
+      "name": "旧照片暖棕 · Antique Sepia",
+      "supported": true,
+      "model": "np3-0310-encoded-hsl-zones-spatial-v6",
+      "changedPixels": 1536
+    },
+    {
+      "id": "360c6d83-fcf3-46b6-90f9-1068efefa166",
+      "name": "Astia 100F 柔暖肤色",
+      "supported": true,
+      "model": "np3-0310-encoded-hsl-zones-spatial-v6",
+      "changedPixels": 1536
+    },
+    {
+      "id": "85622d87-d309-4cbb-bf1f-e79cee18e0f4",
+      "name": "银灰漂白旁路",
+      "supported": true,
+      "model": "np3-0310-encoded-hsl-zones-spatial-v6",
+      "changedPixels": 1534
+    },
+    {
+      "id": "7dccc065-a69a-4cfd-a1d0-75327bcd943f",
+      "name": "青橙分色电影",
+      "supported": true,
+      "model": "np3-0310-encoded-hsl-zones-spatial-v6",
+      "changedPixels": 1535
+    },
+    {
+      "id": "d5580303-a726-4bc4-a043-7e03a6f460d9",
+      "name": "800T 钨丝夜色 · 蓝光暖影",
+      "supported": true,
+      "model": "np3-0310-encoded-hsl-zones-spatial-v6",
+      "changedPixels": 1536
+    },
+    {
+      "id": "336f198c-2cac-4d7e-9570-74669818b8f6",
+      "name": "Classic Chrome 低饱和纪实",
+      "supported": true,
+      "model": "np3-0310-encoded-hsl-zones-spatial-v6",
+      "changedPixels": 1535
+    },
+    {
+      "id": "e6ec322b-d039-4087-b93d-d266253ce498",
+      "name": "低反差平调 · Flat Look",
+      "supported": true,
+      "model": "np3-0310-encoded-hsl-zones-spatial-v6",
+      "changedPixels": 1535
+    },
+    {
+      "id": "f7911926-d9a9-44be-a7b5-b5229798e2b7",
+      "name": "HP5 柔阶黑白",
+      "supported": true,
+      "model": "np3-0310-encoded-hsl-zones-spatial-v6",
+      "changedPixels": 1535
+    },
+    {
+      "id": "9dccd454-99d6-4c57-a884-da2381738451",
+      "name": "Kodachrome 64 暖红正片",
+      "supported": true,
+      "model": "np3-0310-encoded-hsl-zones-spatial-v6",
+      "changedPixels": 1536
+    },
+    {
+      "id": "ec168237-265b-49b7-afee-89d6998417c0",
+      "name": "Gold 200 金暖日常",
+      "supported": true,
+      "model": "np3-0310-encoded-hsl-zones-spatial-v6",
+      "changedPixels": 1536
+    },
+    {
+      "id": "66f6aca7-d9e4-4824-b659-ae8bcb954bc5",
+      "name": "Monochrom 深黑高反差",
+      "supported": true,
+      "model": "np3-0310-encoded-hsl-zones-spatial-v6",
+      "changedPixels": 1534
+    },
+    {
+      "id": "112b688e-0af2-4d96-9043-74881fef3266",
+      "name": "北欧冷青 · Nordic Mood",
+      "supported": true,
+      "model": "np3-0310-encoded-hsl-zones-spatial-v6",
+      "changedPixels": 1536
+    },
+    {
+      "id": "a7ca2a84-6894-4b03-b263-8a4443a61da3",
+      "name": "海岸青蓝金光 · Pacific Drift",
+      "supported": true,
+      "model": "np3-0310-encoded-hsl-zones-spatial-v6",
+      "changedPixels": 1536
+    },
+    {
+      "id": "bdae4b0f-3741-4a4e-af9f-6ba72452ced9",
+      "name": "Portra 400 低反差暖肤 · ZRelay",
+      "supported": true,
+      "model": "np3-0310-encoded-hsl-zones-spatial-v6",
+      "changedPixels": 1536
+    },
+    {
+      "id": "6da02146-fc75-41b3-a830-6caa0825abd8",
+      "name": "Pro 400H 薄荷淡彩",
+      "supported": true,
+      "model": "np3-0310-encoded-hsl-zones-spatial-v6",
+      "changedPixels": 1536
+    },
+    {
+      "id": "3c98a464-0f22-4a78-8221-12b45470b0aa",
+      "name": "Tri-X 400 硬朗黑白",
+      "supported": true,
+      "model": "np3-0310-encoded-hsl-zones-spatial-v6",
+      "changedPixels": 1534
+    },
+    {
+      "id": "a8fe6496-36c4-42ab-a508-737bf0c113e8",
+      "name": "Velvia 50 高彩蓝绿",
+      "supported": true,
+      "model": "np3-0310-encoded-hsl-zones-spatial-v6",
+      "changedPixels": 1535
+    },
+    {
+      "id": "b02b1d45-5539-4f72-83f1-054bea298dd5",
+      "name": "猫眼暖橙冷影 · YW",
+      "supported": true,
+      "model": "np3-0310-encoded-hsl-zones-spatial-v6",
+      "changedPixels": 1535
+    },
+    {
+      "id": "d1962bca-c4c8-4822-b976-26dbdd059b96",
+      "name": "暗场冷青 · CineBias CC",
+      "supported": true,
+      "model": "np3-0310-encoded-hsl-zones-spatial-v6",
+      "changedPixels": 1536
+    },
+    {
+      "id": "708a845e-8b4e-46be-b805-bfa647156a6d",
+      "name": "复古旅拍 · 暖黄青蓝",
+      "supported": true,
+      "model": "np3-0310-encoded-hsl-zones-spatial-v6",
+      "changedPixels": 1536
+    },
+    {
+      "id": "0eb8f257-832b-45df-9dff-96d12ad51902",
+      "name": "咖啡馆暖棕 · YW",
+      "supported": true,
+      "model": "np3-0310-encoded-hsl-zones-spatial-v6",
+      "changedPixels": 1534
+    },
+    {
+      "id": "7fa57f10-24a9-4919-ab1e-bd8fa83e79e9",
+      "name": "Vista 200 暖红冷蓝 · 曲线 V8",
+      "supported": true,
+      "model": "np3-0310-encoded-hsl-zones-spatial-v6",
+      "changedPixels": 1535
+    },
+    {
+      "id": "de7ba11f-e6fb-4356-9ec0-9091c8cc218a",
+      "name": "旧相片暖棕 · 曲线 V8",
+      "supported": true,
+      "model": "np3-0310-encoded-hsl-zones-spatial-v6",
+      "changedPixels": 1536
+    },
+    {
+      "id": "e80da4ab-f8a8-454f-8b18-b033e4f9044d",
+      "name": "Astia 100F 柔暖肤色 · 曲线 V8",
+      "supported": true,
+      "model": "np3-0310-encoded-hsl-zones-spatial-v6",
+      "changedPixels": 1536
+    },
+    {
+      "id": "fb21d762-8052-49b8-bc39-3110ea2ba1da",
+      "name": "银灰漂白旁路 · 曲线 V8",
+      "supported": true,
+      "model": "np3-0310-encoded-hsl-zones-spatial-v6",
+      "changedPixels": 1534
+    },
+    {
+      "id": "a02a1601-cf86-4e24-89ac-117cc9837b64",
+      "name": "青橙分色电影 · 曲线 V8",
+      "supported": true,
+      "model": "np3-0310-encoded-hsl-zones-spatial-v6",
+      "changedPixels": 1536
+    },
+    {
+      "id": "d9946994-0518-460c-a0f7-77982345508a",
+      "name": "800T 钨丝蓝夜 · 曲线 V8",
+      "supported": true,
+      "model": "np3-0310-encoded-hsl-zones-spatial-v6",
+      "changedPixels": 1536
+    },
+    {
+      "id": "c0d35724-3105-45df-9425-6f9a943097c5",
+      "name": "Classic Chrome 低饱和纪实 · 曲线 V8",
+      "supported": true,
+      "model": "np3-0310-encoded-hsl-zones-spatial-v6",
+      "changedPixels": 1532
+    },
+    {
+      "id": "14a5c726-c415-40ac-8642-f06238b7bddd",
+      "name": "低反差平调 · 曲线 V8",
+      "supported": true,
+      "model": "np3-0310-encoded-hsl-zones-spatial-v6",
+      "changedPixels": 1534
+    },
+    {
+      "id": "346d543c-4e18-48cd-b3af-7326266fe04e",
+      "name": "HP5 柔阶黑白 · 曲线 V8",
+      "supported": true,
+      "model": "np3-0310-encoded-hsl-zones-spatial-v6",
+      "changedPixels": 1535
+    },
+    {
+      "id": "5ae65103-8a03-4216-9b6a-1d646a5ea991",
+      "name": "Kodachrome 64 暖红正片 · 曲线 V8",
+      "supported": true,
+      "model": "np3-0310-encoded-hsl-zones-spatial-v6",
+      "changedPixels": 1536
+    },
+    {
+      "id": "485da41b-2275-4a42-b250-bf04478fb14a",
+      "name": "Gold 200 金暖日常 · 曲线 V8",
+      "supported": true,
+      "model": "np3-0310-encoded-hsl-zones-spatial-v6",
+      "changedPixels": 1536
+    },
+    {
+      "id": "29d98860-ab27-424f-9149-937a69f45e12",
+      "name": "Monochrom 深黑微反差 · 曲线 V8",
+      "supported": true,
+      "model": "np3-0310-encoded-hsl-zones-spatial-v6",
+      "changedPixels": 1534
+    },
+    {
+      "id": "d75fa8cc-6381-40f6-96f1-6bcb508c2a6b",
+      "name": "北欧冷青 · 曲线 V8",
+      "supported": true,
+      "model": "np3-0310-encoded-hsl-zones-spatial-v6",
+      "changedPixels": 1534
+    },
+    {
+      "id": "d6c058f2-aa26-4d3e-a131-1a872e06f49d",
+      "name": "海岸青蓝金光 · 曲线 V8",
+      "supported": true,
+      "model": "np3-0310-encoded-hsl-zones-spatial-v6",
+      "changedPixels": 1536
+    },
+    {
+      "id": "a0143ee5-f2b5-4e2c-b973-c52a5066a652",
+      "name": "Portra 400 低反差暖肤 · 曲线 V8",
+      "supported": true,
+      "model": "np3-0310-encoded-hsl-zones-spatial-v6",
+      "changedPixels": 1536
+    },
+    {
+      "id": "cd9f6d83-0ea2-4d10-9731-69c7c427ce15",
+      "name": "Pro 400H 薄荷淡彩 · 曲线 V8",
+      "supported": true,
+      "model": "np3-0310-encoded-hsl-zones-spatial-v6",
+      "changedPixels": 1536
+    },
+    {
+      "id": "9c97ccc4-47cb-4b3f-9baa-85b32d2ebaa8",
+      "name": "Tri-X 400 硬朗黑白 · 曲线 V8",
+      "supported": true,
+      "model": "np3-0310-encoded-hsl-zones-spatial-v6",
+      "changedPixels": 1534
+    },
+    {
+      "id": "31f2f761-ded4-4572-9651-a5077193bab1",
+      "name": "Velvia 50 高彩蓝绿 · 曲线 V8",
+      "supported": true,
+      "model": "np3-0310-encoded-hsl-zones-spatial-v6",
+      "changedPixels": 1536
+    },
+    {
+      "id": "9b672639-9afb-4936-8106-b66972de9f1d",
+      "name": "HNCS 自然肤色",
+      "supported": true,
+      "model": "np3-0310-encoded-hsl-zones-spatial-v6",
+      "changedPixels": 1533
+    },
+    {
+      "id": "12a642df-b35b-4b32-8718-514b52e7048d",
+      "name": "Acros 细腻灰阶",
+      "supported": true,
+      "model": "np3-0310-encoded-hsl-zones-spatial-v6",
+      "changedPixels": 1534
+    },
+    {
+      "id": "7f846d0d-abcc-40eb-bd1e-5e26c3cda7a6",
+      "name": "Classic Neg 青绿深影",
+      "supported": true,
+      "model": "np3-0310-encoded-hsl-zones-spatial-v6",
+      "changedPixels": 1536
+    },
+    {
+      "id": "3c36f985-ec8c-48f5-a551-74bf1b63ec6f",
+      "name": "Eterna 柔灰电影",
+      "supported": true,
+      "model": "np3-0310-encoded-hsl-zones-spatial-v6",
+      "changedPixels": 1536
+    },
+    {
+      "id": "a8229c56-864c-4c1c-a38c-d4abf985a76b",
+      "name": "M Color 暖肤深影",
+      "supported": true,
+      "model": "np3-0310-encoded-hsl-zones-spatial-v6",
+      "changedPixels": 1535
+    },
+    {
+      "id": "5f9ff76e-e218-430e-ac38-9057a6b1ff0e",
+      "name": "GR 硬朗高反差黑白",
+      "supported": true,
+      "model": "np3-0310-encoded-hsl-zones-spatial-v6",
+      "changedPixels": 1534
+    },
+    {
+      "id": "90116259-334f-49a6-b229-5b2ea9d4b2b0",
+      "name": "GR 负片清淡青灰",
+      "supported": true,
+      "model": "np3-0310-encoded-hsl-zones-spatial-v6",
+      "changedPixels": 1536
+    },
+    {
+      "id": "15ef44cb-a310-454f-8fdf-3a685f60c8d5",
+      "name": "GR 正片浓彩街色",
+      "supported": true,
+      "model": "np3-0310-encoded-hsl-zones-spatial-v6",
+      "changedPixels": 1536
+    }
+  ]
+}

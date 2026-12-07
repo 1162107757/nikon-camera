@@ -22,6 +22,7 @@ final class NativeExportPreview {
         BitmapRegionDecoder before,after; int width,height,orientation;
         long length,modified;
         boolean snapshot;
+        File rawSource;long rawLength,rawModified;
     }
     NativeExportPreview(Context context,SharedRuntime runtime){
         this.context=context;this.runtime=runtime;
@@ -43,6 +44,7 @@ final class NativeExportPreview {
     private void valid(Session s)throws IOException{
         runtime.guardOwner(s.owner);File source=runtime.privateFile(s.source);
         if(source.length()!=s.length||source.lastModified()!=s.modified)throw new IOException("原图已变化，请重新打开成品预览。");
+        if(s.rawSource!=null&&(!s.rawSource.isFile()||s.rawSource.length()!=s.rawLength||s.rawSource.lastModified()!=s.rawModified))throw new IOException("RAW 原图已变化，请重新打开成品预览。");
     }
     private static BitmapFactory.Options options(int sample){
         BitmapFactory.Options p=new BitmapFactory.Options();p.inSampleSize=sample;p.inScaled=false;
@@ -61,6 +63,7 @@ final class NativeExportPreview {
         if(operation.equals("media.exportPreviewCommit")){
             if(s.snapshot)throw new IOException("此窗口仅预览，请返回导出设置后保存。");
             runtime.validateSource(s.source,s.draft.sourceSha);
+            SharedReferenceRaw.lookup(runtime.root(),s.draft.sourceSha,cancel);
             Map<String,Object> result=SharedRuntime.map("path",s.jpeg.getPath(),"width",s.width,"height",s.height,
                 "bytes",s.jpeg.length(),"preview",false,"model",s.model,"exportSpec",s.spec);
             File exports=new File(runtime.root(),"exports");
@@ -91,8 +94,15 @@ final class NativeExportPreview {
             String size=SharedRuntime.text(p,"size",16);
             PhotoExportSpec spec=size.equals("custom")?PhotoExportSpec.custom(SharedRuntime.integer(p,"longEdge",2048),SharedRuntime.integer(p,"quality",95)):size.equals("share")?PhotoExportSpec.share():PhotoExportSpec.full();
             PresetPreviewProfile profile=s.draft.profile();BitmapFactory.Options info=new BitmapFactory.Options();info.inJustDecodeBounds=true;BitmapFactory.decodeFile(source.getPath(),info);
-            if("image/jpeg".equals(info.outMimeType))PhotoPresetRenderer.forContext(context).renderWithReference(source,s.jpeg,s.reference,profile,spec,cancel,progress::accept);
+            boolean cameraOriginal=spec.mode==PhotoExportSpec.Mode.FULL&&SharedRawAppearance.unchanged(s.draft)&&NativeCameraOriginal.registered(runtime,s.draft.sourceSha,cancel);
+            NativeReferenceRaw referenceRaw=NativeReferenceRaw.resolve(runtime,s.draft.sourceSha,cancel);
+            if(referenceRaw!=null){s.rawSource=referenceRaw.raw;s.rawLength=s.rawSource.length();s.rawModified=s.rawSource.lastModified();}
+            if(cameraOriginal){NativeCameraOriginal.copy(source,s.jpeg,cancel);NativeCameraOriginal.copy(source,s.reference,cancel);}
+            else if(referenceRaw!=null)NativeRaster.renderRaw(context,source,s.jpeg,s.reference,s.draft,spec,false,1280,cancel,progress,referenceRaw);
+            else if("image/jpeg".equals(info.outMimeType))PhotoPresetRenderer.forContext(context).renderWithReference(source,s.jpeg,s.reference,profile,spec,cancel,progress::accept);
             else NativeRaster.render(context,source,s.jpeg,s.reference,profile,spec,false,cancel,progress);
+            check(cancel);
+            String locationSource=NativeExportLocation.copy(runtime,p,source,s.draft.sourceSha,s.jpeg);
             check(cancel);valid(s);runtime.validateSource(s.source,s.draft.sourceSha);
             s.orientation=new ExifInterface(s.jpeg.getPath()).getAttributeInt(ExifInterface.TAG_ORIENTATION,1);
             if(s.orientation<1||s.orientation>8)s.orientation=1;
@@ -100,7 +110,9 @@ final class NativeExportPreview {
             if(s.before==null||s.after==null)throw new IOException("成品区域读取不可用。");
             if(s.before.getWidth()!=s.after.getWidth()||s.before.getHeight()!=s.after.getHeight())throw new IOException("成品与编码前尺寸不符。");
             s.width=s.orientation>=5?s.before.getHeight():s.before.getWidth();s.height=s.orientation>=5?s.before.getWidth():s.before.getHeight();
-            PhotoExportSpec.Resolved resolved=spec.resolve(s.width,s.height);s.spec=resolved.identity();s.model=SharedExportModel.of(profile,resolved);
+            PhotoExportSpec.Resolved resolved=spec.resolve(s.width,s.height);
+            s.spec=cameraOriginal?SharedRawAppearance.exportSpec(s.width,s.height,locationSource):SharedExportModel.specification(resolved.identity(),locationSource);
+            s.model=cameraOriginal?SharedRawAppearance.exportModel(profile,s.spec):SharedExportModel.of(profile,resolved,s.spec);
             double overviewScale=Math.min(1,256.0/Math.max(s.width,s.height));
             int overviewWidth=Math.max(1,(int)Math.round(s.width*overviewScale)),overviewHeight=Math.max(1,(int)Math.round(s.height*overviewScale));
             File overview=new File(s.folder,"overview.png");

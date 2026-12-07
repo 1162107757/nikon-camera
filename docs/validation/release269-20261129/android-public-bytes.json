@@ -1,0 +1,11 @@
+{
+  "platform": "android",
+  "versionCode": 269,
+  "downloadUrl": "https://huevia.cc/preset-library/next/releases/02850652-ec0f-41f3-b662-5f9d91a97321/file",
+  "bytes": 54428218,
+  "sha256": "5bd17374723c3d84a16434d3493f60c6dee28a6c583b2005de5ee3f74f428e93",
+  "elapsedSeconds": 100.16,
+  "verifiedAt": "2026-11-29T15:25:32.469685+00:00",
+  "method": "sequential urllib full-response SHA-256",
+  "passed": true
+}

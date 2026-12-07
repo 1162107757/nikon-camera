@@ -1,0 +1,51 @@
+{
+  "version": 239,
+  "apk": {
+    "packageName": "cc.huevia.next",
+    "versionCode": 239,
+    "versionName": "0.31.0-dev",
+    "byteLength": 53739302,
+    "sha256": "cc10f96b9e15d0aa79cc6e41e8cbd1e98e2106316bbf1dc8c247b34e80438d50",
+    "signerSha256": "76398947a8b493df81ebf2e90ad7b62e3eefee5fcf6cf865feaaa9bef8127b75",
+    "signatureVerified": true,
+    "abis": [
+      "arm64-v8a"
+    ],
+    "requestsReadMediaVideo": false
+  },
+  "validation": {
+    "platform": "Android12 API31 x86_64 emulator",
+    "nativeWidgetScenariosPassed": 11,
+    "flutterTestsPassedBeforeTearDown": 17,
+    "unitScenariosInFlutterCount": 6,
+    "analyze": "6 files, no issues",
+    "rawJniAfterR8": "verified",
+    "actualNativeCoreJpegExportAndMediaStorePublication": true,
+    "originalBytesUnchanged": true,
+    "sharedThumbnailCache": "selected photos only, max192px longest edge",
+    "interactionLogic": "preserved238; native pan/pinch/fit/crop/text-clear-finish/panel/controls/export passed",
+    "selectedRatioResolvedTextContrast": "6.20:1; dynamic widget assertion passed",
+    "rawScreenshots": 15,
+    "heroReproduction": "1254x1254 actual native contact sheet",
+    "responsive": [
+      "390x844",
+      "360x800 text1.3",
+      "320x640",
+      "900x1200"
+    ],
+    "physicalPhoneOrCameraTested": false,
+    "appleRuntimeTested": false
+  },
+  "approvedStyle": "A warm-white terracotta; preserve238 workflow",
+  "review": {
+    "reviewer": "impeccable_finish_reviewer_239",
+    "F1": "resolved",
+    "F2": "resolved",
+    "disposition": "ship",
+    "scope": "F1/F2 and direct regressions; see finish-verdict.md"
+  },
+  "appOnlineReleasePublished": false,
+  "backendChangedThisVersion": false,
+  "renderAndSaveSourceUnchangedFrom238": true,
+  "gradlePropertiesRestored": true
+}

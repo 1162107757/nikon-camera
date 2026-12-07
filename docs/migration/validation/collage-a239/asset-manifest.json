@@ -1,0 +1,53 @@
+{
+  "schemaVersion": 1,
+  "scope": "Collage A warm-white visual restyle; preserve build 238 interaction and rectangular composition geometry",
+  "reviewedReference": "docs/design-review/collage-20261117/restyle-options/A-warm-white.png",
+  "reviewedSources": [
+    "cross-platform/app/lib/collage_workspace.dart",
+    "cross-platform/app/lib/collage_composition.dart"
+  ],
+  "assessment": "No new production raster asset is needed. The approved appearance can be implemented with native Flutter drawing and thumbnails derived from the user's selected photos.",
+  "produce": [],
+  "reuse": [
+    {
+      "id": "selected-photo-content",
+      "source": "Runtime user-selected image paths (widget.paths)",
+      "uses": ["Composition canvas", "Layout preview thumbnails", "Photo picker and filter previews"],
+      "implementation": "Load the actual selected files with bounded thumbnail decoding. Apply the existing rectangular collagePatterns partitions and photo order to layout previews.",
+      "constraint": "Never substitute stock, random, generated, or reference-comp photographs for selected photos. Do not bundle user photographs into production assets."
+    },
+    {
+      "id": "approved-visual-reference",
+      "source": "docs/design-review/collage-20261117/restyle-options/A-warm-white.png",
+      "uses": ["Warm-white chrome, terracotta selection, thumbnail treatment, expanded and collapsed visual-state reference"],
+      "implementation": "Review-only design evidence; do not crop or ship any part of the mockup as editor UI."
+    }
+  ],
+  "semantic": [
+    {
+      "id": "editor-controls",
+      "implementation": "Use Flutter icons or native vector drawing for close, help, export, fit, photos, disclosure, layout, filter, adjustment, and text controls.",
+      "constraint": "Preserve existing actions, labels, enabled states, semantics, and interaction behavior."
+    },
+    {
+      "id": "chrome-and-selection",
+      "implementation": "Use Flutter colors, borders, shapes, typography, and clipping for warm-white panels, ratio pills, terracotta selected states, dividers, and panel handles."
+    },
+    {
+      "id": "composition-and-layout-geometry",
+      "source": "collagePatterns and existing composition geometry in collage_composition.dart",
+      "implementation": "Reuse normalized rectangular cells for output and thumbnails; preserve build 238 layout and transform math.",
+      "constraint": "The mockup's diagonal photographic dividers are illustrative and must not become a new composition mode or changed export geometry."
+    },
+    {
+      "id": "missing-image-state",
+      "implementation": "Use a native semantic image placeholder or broken-image icon when no selected photo is available or a file fails to load.",
+      "constraint": "Do not fill empty or failed states with decorative photography."
+    }
+  ],
+  "limitations": [
+    "The photographic subjects and diagonal dividers in the reference image are not production asset requirements.",
+    "Thumbnail content necessarily varies with the user's selected files; literal photographic matching to the reference is not expected.",
+    "This bounded inventory review does not validate rendering, accessibility, performance, builds, or interaction parity."
+  ]
+}

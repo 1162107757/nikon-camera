@@ -59,6 +59,31 @@ async function fixture(t) {
   return { store, storage, calls, objects, request, origin, user, second, secondToken };
 }
 
+test('avatar revision round-trips UTC microseconds and still accepts the original offset form', async t => {
+  const { request, store, user } = await fixture(t);
+  const offsetRevision = '2026-07-01T00:30:05.123456+08:00';
+  const utcRevision = '2026-06-30T16:30:05.123456Z';
+  const current = store.userRows.get(user.id);
+  current.updatedAt = offsetRevision;
+  const accepted = [];
+  store.resetAvatar = async (userId, expectedUpdatedAt) => {
+    assert.equal(userId, user.id);
+    accepted.push(expectedUpdatedAt);
+    return { ...current, updatedAt: '2026-07-01T00:30:05.123457+08:00' };
+  };
+
+  const account = await request('/auth/me');
+  assert.equal(account.status, 200);
+  const { user: profile } = await account.json();
+  assert.equal(profile.updatedAt, utcRevision);
+  for (const expectedUpdatedAt of [profile.updatedAt, offsetRevision]) {
+    const response = await request('/profile/avatar/reset', { method: 'POST', json: { expectedUpdatedAt } });
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).user.updatedAt, '2026-06-30T16:30:05.123457Z');
+  }
+  assert.deepEqual(accepted, [utcRevision, offsetRevision]);
+});
+
 test('avatar validation rejects other MIME types, truncated/trailing files, non-square and huge dimensions', () => {
   assert.equal(validateAvatar(JPEG, 'image/jpeg').width, 64);
   for (const [data, type] of [[JPEG, 'image/png'], [Buffer.from('<svg/>'), 'image/jpeg'], [JPEG.subarray(0, -1), 'image/jpeg'],

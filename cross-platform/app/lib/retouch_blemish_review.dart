@@ -4,7 +4,9 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import 'camera_workbench_layout.dart';
 import 'editing_viewport.dart';
+import 'retouch_workspace.dart' show WorkbenchPortraitSubpanel;
 
 import 'retouch_original_controls.dart'
     show
@@ -306,6 +308,7 @@ class RetouchBlemishReview extends StatefulWidget {
     required this.candidates,
     required this.isCurrent,
     this.embedded = false,
+    this.workbenchPortrait = false,
     this.onFinished,
     this.onBackReady,
     this.viewportState,
@@ -319,7 +322,7 @@ class RetouchBlemishReview extends StatefulWidget {
   final int imageWidth, imageHeight;
   final List<RetouchBlemishCandidate> candidates;
   final ValueListenable<bool> isCurrent;
-  final bool embedded;
+  final bool embedded, workbenchPortrait;
   final ValueChanged<List<int>?>? onFinished;
   final ValueChanged<VoidCallback?>? onBackReady;
   final EditingViewportState? viewportState;
@@ -553,30 +556,48 @@ class _BlemishReviewState extends State<RetouchBlemishReview> {
         },
       );
 
-  Widget choices() {
-    rowExtent = math.max(72, MediaQuery.textScalerOf(context).scale(44) + 24);
+  Widget choices({BuildContext? toolContext}) {
+    final colors = toolContext == null
+        ? null
+        : Theme.of(toolContext).colorScheme;
+    final scale = MediaQuery.textScalerOf(toolContext ?? context);
+    rowExtent = colors == null
+        ? math.max(72, scale.scale(44) + 24)
+        : math.max(56, scale.scale(36) + 16);
     return ListView.builder(
       key: const ValueKey('blemish-list'),
       controller: listController,
+      padding: colors == null
+          ? null
+          : const EdgeInsets.symmetric(horizontal: 6),
+      clipBehavior: Clip.hardEdge,
       itemExtent: rowExtent,
       itemCount: candidates.length,
       itemBuilder: (context, index) {
         final candidate = candidates[index],
             checked = selected.contains(candidate.index);
         final focused = candidate.index == focusedIndex;
-        return ListTile(
+        final tile = ListTile(
           key: ValueKey('blemish-row-${candidate.index}'),
-          tileColor: focused ? _accent.withValues(alpha: .1) : null,
-          textColor: Colors.white,
+          tileColor: focused
+              ? colors?.secondaryContainer ?? _accent.withValues(alpha: .1)
+              : null,
+          textColor: colors?.onSurface ?? Colors.white,
           selected: focused,
-          selectedColor: Colors.white,
+          selectedColor: colors?.onSecondaryContainer ?? Colors.white,
+          contentPadding: colors == null
+              ? null
+              : const EdgeInsets.symmetric(horizontal: 4),
+          shape: colors == null
+              ? null
+              : RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
           onTap: () => focus(candidate),
           leading: Checkbox(
             key: ValueKey('blemish-checkbox-${candidate.index}'),
             value: checked,
-            activeColor: _accent,
-            checkColor: _background,
-            side: const BorderSide(color: Color(0xffc8cdca)),
+            activeColor: colors?.primary ?? _accent,
+            checkColor: colors?.onPrimary ?? _background,
+            side: BorderSide(color: colors?.outline ?? const Color(0xffc8cdca)),
             semanticLabel: '修复第 ${candidate.index + 1} 处',
             onChanged: (value) => toggle(candidate, value == true),
           ),
@@ -589,7 +610,10 @@ class _BlemishReviewState extends State<RetouchBlemishReview> {
             '${(candidate.x * 100).round()}%, ${(candidate.y * 100).round()}%',
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(color: Color(0xffc8cdca)),
+            style: TextStyle(
+              color: colors?.onSurfaceVariant ?? const Color(0xffc8cdca),
+              fontSize: colors == null ? null : 11,
+            ),
           ),
           trailing: IconButton(
             key: ValueKey('blemish-locate-${candidate.index}'),
@@ -597,10 +621,15 @@ class _BlemishReviewState extends State<RetouchBlemishReview> {
             onPressed: () => focus(candidate),
             icon: Icon(
               Icons.my_location,
-              color: focused ? _accent : Colors.white,
+              color: focused
+                  ? colors?.primary ?? _accent
+                  : colors?.onSurfaceVariant ?? Colors.white,
             ),
           ),
         );
+        return colors == null
+            ? tile
+            : Material(type: MaterialType.transparency, child: tile);
       },
     );
   }
@@ -677,9 +706,106 @@ class _BlemishReviewState extends State<RetouchBlemishReview> {
     ],
   );
 
+  void _selectWorkbenchCandidates(bool select) {
+    if (!widget.isCurrent.value || closing) return;
+    setState(
+      () => selected = select ? {for (final c in candidates) c.index} : {},
+    );
+  }
+
+  Widget _workbenchBlemishControls(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final enabled = widget.isCurrent.value && !closing;
+    return Column(
+      children: [
+        WorkbenchToolHeader(
+          title: '候选瑕疵',
+          actions: [
+            TextButton(
+              key: const ValueKey('blemish-cancel'),
+              onPressed: closing ? null : cancel,
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              key: const ValueKey('blemish-confirm'),
+              onPressed: canConfirm ? confirm : null,
+              style: FilledButton.styleFrom(
+                minimumSize: const Size(48, 36),
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+              ),
+              child: const Text('修复所选'),
+            ),
+          ],
+        ),
+        ColoredBox(
+          color: colors.surface,
+          child: Padding(
+            padding: const EdgeInsetsDirectional.only(start: 10, end: 3),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Semantics(
+                    liveRegion: true,
+                    child: Text(
+                      '已选 ${selected.length} / ${candidates.length} 处',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: colors.onSurfaceVariant,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ),
+                ),
+                WorkbenchToolAction(
+                  key: const ValueKey('blemish-select-all'),
+                  icon: Icons.select_all_rounded,
+                  label: '全选候选',
+                  onPressed: enabled
+                      ? () => _selectWorkbenchCandidates(true)
+                      : null,
+                ),
+                WorkbenchToolAction(
+                  key: const ValueKey('blemish-select-none'),
+                  icon: Icons.deselect_rounded,
+                  label: '清空选择',
+                  onPressed: enabled
+                      ? () => _selectWorkbenchCandidates(false)
+                      : null,
+                ),
+                WorkbenchToolAction(
+                  key: const ValueKey('blemish-fit'),
+                  icon: Icons.fit_screen_outlined,
+                  label: '查看全部候选',
+                  onPressed: enabled
+                      ? () => controller.value = Matrix4.identity()
+                      : null,
+                ),
+              ],
+            ),
+          ),
+        ),
+        Expanded(
+          child: ClipRect(child: choices(toolContext: context)),
+        ),
+      ],
+    );
+  }
+
   Widget embeddedBody(BuildContext context) => LayoutBuilder(
     builder: (context, bounds) {
       final photograph = photo();
+      if (widget.workbenchPortrait && widget.embeddedLayoutBuilder != null) {
+        return widget.embeddedLayoutBuilder!(
+          context,
+          photograph,
+          WorkbenchPortraitSubpanel(
+            key: const Key('workbench-portrait-blemish-review'),
+            preferredHeight: 326,
+            child: Builder(builder: _workbenchBlemishControls),
+          ),
+        );
+      }
       final panel = Column(
         children: [
           SizedBox(

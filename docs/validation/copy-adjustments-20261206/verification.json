@@ -1,0 +1,66 @@
+{
+  "scope": "Thumbnail target selection and optional frozen preset/strength in cross-platform copy adjustments",
+  "sourceSha256": {
+    "cross-platform/app/lib/copy_adjustments.dart": "0224bc717595fee7f980d7a62fb9abe1c562de3578daa16cfd1c4441887d8645",
+    "cross-platform/app/lib/photo_grid.dart": "d5118a5b3a7eeae62447f28dcf6a3ff762795adf82a7cb943518234b28a071a9",
+    "cross-platform/core/java/cc/huevia/shared/SharedRuntime.java": "f4540fabf1f6bd310cb52f24d9e0d4cad559e393d00ba4283f59c1f1b6d37f06",
+    "cross-platform/core/overrides/cc/huevia/album/PhotoAdjustmentCopy.java": "f118941e45b8c00de0b488774b9871534c06fffae27e3efd899f110a02e8c044",
+    "cross-platform/app/test/copy_adjustments_test.dart": "6c167daff2c9bb5ca6a079e71daa5e218815ae62f6b64b8da32be1ad5de0c761",
+    "cross-platform/core/test/cc/huevia/shared/CopyBoundaryTest.java": "c15979d9100b6fc0a34802fec7e391c8105be7bbd325a7a90209dea4428594ea",
+    "cross-platform/app/integration_test/copy_adjustments_native_test.dart": "046b2727417aaba7cfb49a381b34ebf04d12bd76e05e6824cc4923307d33496e",
+    "cross-platform/app/test_driver/copy_adjustments_driver.dart": "d6c4d8773cd53a6a0f9bd763e7f19376bb767d53ac2b0d89e7bded1d0850dd94"
+  },
+  "checks": {
+    "flutterAnalyzePassed": true,
+    "relatedFlutterTestsPassed": 16,
+    "sharedBoundaryChecksPassed": 2907,
+    "nativeAndroidPhonePassed": true,
+    "nativeAndroidTabletPassed": true,
+    "actualTargetsCopiedAndUndonePerDevice": 3
+  },
+  "screenshots": [
+    {
+      "path": "docs/validation/copy-adjustments-20261206/android/copy-adjustments-light.png",
+      "pixels": [
+        1080,
+        2424
+      ],
+      "sha256": "adc066d6f757a7b389f00c76a22c144cc50a675b83fd94971cb3e81f6ca65332"
+    },
+    {
+      "path": "docs/validation/copy-adjustments-20261206/android/copy-adjustments-dark-large.png",
+      "pixels": [
+        1080,
+        2424
+      ],
+      "sha256": "63876bd4d6e2055dc7c65bef54bb9c631f8dec9e7fba8f27e98649233f45c561"
+    },
+    {
+      "path": "docs/validation/copy-adjustments-20261206/android-tablet/copy-adjustments-light.png",
+      "pixels": [
+        1800,
+        2560
+      ],
+      "sha256": "badfc69bfc87237668f200eff8ca4b1550ba831132108508c79d174df2b43867"
+    },
+    {
+      "path": "docs/validation/copy-adjustments-20261206/android-tablet/copy-adjustments-dark-large.png",
+      "pixels": [
+        1800,
+        2560
+      ],
+      "sha256": "cc8630f86a9a5b93b61b19330489e8d66136a0af7b584211357a7f29352a27fa"
+    }
+  ],
+  "testOnlyArtifact": {
+    "path": ".tooling/copy-adjustments-20261206/copy-ui-debug-x64.apk",
+    "sha256": "cc02b388c366dca1225e4bdc07c535df2e35058aca1e6a6eab898b19d709f59b",
+    "abi": "x86_64",
+    "mode": "debug"
+  },
+  "newUserInstallPackageBuilt": false,
+  "previous301PackageIncludesThisChange": false,
+  "publicReleasePerformed": false,
+  "iosNativeValidated": false,
+  "iosBuildBlocker": "Existing GitHub account payments/spending-limit restriction; no new hosted job started for this change"
+}

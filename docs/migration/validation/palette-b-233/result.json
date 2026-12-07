@@ -1,0 +1,16 @@
+{
+  "androidEmulatorSdk": 31,
+  "androidWidgetScenarios": 24,
+  "exactSizeCheckpointScenarios": 1,
+  "paletteWidgetScenarios": 6,
+  "legacyGestureScenarios": 7,
+  "ownedDartFilesAnalyzed": 7,
+  "ownedDartAnalysisIssues": 0,
+  "windowsEditorSuite": "incomplete: native host access violation -1073741819; Android editor transaction cases passed",
+  "fullApplicationSuiteClaimed": false,
+  "portraitModelAssetsComplete": true,
+  "rawJniAndR8Verified": true,
+  "nativeAssetEntriesPreserved": 49,
+  "productSourceInputCount": 268,
+  "finishReviewDisposition": "ship for F1-F4 and direct regressions"
+}

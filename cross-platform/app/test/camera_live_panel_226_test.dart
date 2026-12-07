@@ -181,7 +181,7 @@ void main() {
       expect(
         find.descendant(
           of: find.byType(Dialog),
-          matching: find.textContaining('新拍摄的 RAW 原片'),
+          matching: find.textContaining('接收 RAW 原片'),
         ),
         findsOneWidget,
       );
@@ -516,6 +516,14 @@ void main() {
         ),
         findsOneWidget,
       );
+      final image = find.byKey(const Key('project-photo-swipe'));
+      await tester.drag(image, const Offset(-112, 0));
+      await tester.pumpAndSettle();
+      expect(find.text('24 / 24'), findsOneWidget);
+      await tester.drag(image, const Offset(112, 0));
+      await tester.pumpAndSettle();
+      expect(find.text('23 / 24'), findsOneWidget);
+      expect(find.descendant(of: find.byType(Dialog), matching: find.text('RECORD_22.PNG')), findsOneWidget);
       expect(router.routeInformationProvider.value.uri.path, '/camera');
       expect(state.controller.active, isTrue);
       await tester.binding.handlePopRoute();

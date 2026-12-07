@@ -19,9 +19,12 @@ import 'editing_viewport.dart';
 import 'selection_workspace.dart';
 import 'photo_workspace_chrome.dart';
 import 'theme.dart';
+import 'camera_workbench_layout.dart';
 
 part 'retouch_original_workspace.dart';
 part 'retouch_embedded_workspace.dart';
+part 'retouch_workbench.dart';
+part 'retouch_workbench_tools.dart';
 
 /// Tentative edits remain owned by this route until Apply returns localData.
 class RetouchWorkspace extends StatefulWidget {
@@ -42,6 +45,8 @@ class RetouchWorkspace extends StatefulWidget {
     this.onFinished,
     this.onBackReady,
     this.embeddedLayoutBuilder,
+    this.workbench = false,
+    this.initialWorkbenchSection = 0,
   });
   final AppState state;
   final Photo photo;
@@ -57,6 +62,8 @@ class RetouchWorkspace extends StatefulWidget {
   final ValueChanged<Json?>? onFinished;
   final ValueChanged<VoidCallback?>? onBackReady;
   final EditingWorkspaceLayoutBuilder? embeddedLayoutBuilder;
+  final bool workbench;
+  final int initialWorkbenchSection;
   @override
   State<RetouchWorkspace> createState() => _RetouchWorkspaceState();
 }
@@ -117,6 +124,8 @@ class _RetouchWorkspaceState extends State<RetouchWorkspace> {
   bool photoSampling = false;
   int? sampleSeed;
   bool choosingGroup = true, showOverlay = true, comparing = false;
+  bool workbenchAdvanced = false;
+  bool workbenchTransition = false;
   bool compareWanted = false, bodyExpanded = false;
   Matrix4? bodyViewportBefore;
   bool? bodyOverlayBefore;
@@ -356,6 +365,15 @@ class _RetouchWorkspaceState extends State<RetouchWorkspace> {
       cancelBusyBody();
       return;
     }
+    if (workbenchPortraitRail && bodyStart == null) {
+      cancelWorkspace();
+      return;
+    }
+    if (workbenchPortraitLayout && workbenchAdvanced && regionStart == null) {
+      if (photoSampling) refreshPortrait(() => photoSampling = false);
+      if (workbenchPortraitIdle) unawaited(returnToWorkbenchPortrait());
+      return;
+    }
     if (toolIntent != 'overview' && bodyStart == null) {
       if (busy || scalarStart != null || lightStart != null) {
         setState(() {
@@ -418,7 +436,13 @@ class _RetouchWorkspaceState extends State<RetouchWorkspace> {
     widget.onBackReady?.call(requestExit);
     if (!widget.patch) {
       radius = .022;
-      tab = 1; // Original PhotoPortraitDialog starts in mode 3 (skin tone).
+      if (widget.workbench) {
+        tab = 0;
+        choosingGroup = false;
+        toolIntent = 'face';
+      } else {
+        tab = 1; // Original PhotoPortraitDialog starts in mode 3 (skin tone).
+      }
     }
     widget.state.addListener(accountChanged);
     unawaited(load());
@@ -596,6 +620,7 @@ class _RetouchWorkspaceState extends State<RetouchWorkspace> {
 
   Future<void> load() async {
     final epoch = operationEpoch;
+    final openingWorkbench = widget.workbench && data == null && !widget.patch;
     if (operationCurrent(epoch)) {
       setState(() {
         busy = true;
@@ -628,6 +653,14 @@ class _RetouchWorkspaceState extends State<RetouchWorkspace> {
       if (operationCurrent(epoch)) setState(() => error = '$failure');
     } finally {
       if (operationCurrent(epoch)) setState(() => busy = false);
+    }
+    if (openingWorkbench &&
+        widget.initialWorkbenchSection >= 1 &&
+        widget.initialWorkbenchSection <= 2 &&
+        operationCurrent(epoch) &&
+        data != null) {
+      await selectWorkbenchPortraitTab(widget.initialWorkbenchSection);
+      return;
     }
     if (!widget.patch &&
         !choosingGroup &&
@@ -992,7 +1025,7 @@ class _RetouchWorkspaceState extends State<RetouchWorkspace> {
     });
   }
 
-  Future<void> customTone(int rgb) async {
+  Future<void> customTone(int rgb, {BuildContext? anchor}) async {
     if (!canEditTone) return;
     final epoch = operationEpoch;
     stopped = false;
@@ -1008,7 +1041,7 @@ class _RetouchWorkspaceState extends State<RetouchWorkspace> {
       final amount = (editedTone['toneAmount'] as num?)?.toDouble() ?? 0;
       beginOriginalScalar(key);
       final result = await showRetouchCustomTone(
-        context,
+        anchor?.mounted == true ? anchor! : context,
         rgb: rgb,
         cards: toneCards,
         onSave: (name, color) =>
@@ -1106,9 +1139,16 @@ class _RetouchWorkspaceState extends State<RetouchWorkspace> {
     }
   }
 
-  Future<void> deleteToneCard(RetouchToneCard card) async {
+  Future<void> deleteToneCard(
+    RetouchToneCard card, {
+    BuildContext? anchor,
+  }) async {
     if (busy || !current) return;
-    if (!await confirmRetouchDeleteToneCard(context, card: card) || !current) {
+    if (!await confirmRetouchDeleteToneCard(
+          anchor?.mounted == true ? anchor! : context,
+          card: card,
+        ) ||
+        !current) {
       return;
     }
     try {

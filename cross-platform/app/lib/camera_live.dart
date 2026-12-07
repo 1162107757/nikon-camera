@@ -26,7 +26,22 @@ enum CameraLivePhase {
   failed,
 }
 
-enum CameraLiveFormat { jpeg, raw }
+enum CameraLiveFormat {
+  jpeg('JPEG'),
+  raw('RAW 原片'),
+  mixed('JPEG + RAW');
+
+  const CameraLiveFormat(this.label);
+  final String label;
+
+  static CameraLiveFormat fromWire(Object? value) => switch (value) {
+    'raw' => raw,
+    'mixed' => mixed,
+    _ => jpeg,
+  };
+}
+
+enum CameraLiveQueueScope { newPhotos, cameraQueue }
 
 /// One foreground producer per application, independent of the visible tab.
 /// Durable cursor/receipts belong to the shared core; this object never treats
@@ -48,8 +63,11 @@ class CameraLive extends ChangeNotifier with WidgetsBindingObserver {
   CameraLivePhase phase = CameraLivePhase.idle;
   bool active = false, _alive = true, _foreground = true, _working = false;
   bool _protectionPaused = false;
+  bool _finishingReception = false;
   bool _transportRetired = false;
   String _retiredSession = '';
+  String _recoverableSession = '';
+  CameraLiveQueueScope _sessionQueueScope = CameraLiveQueueScope.newPhotos;
   CameraLiveFormat _selectedFormat = CameraLiveFormat.jpeg;
   CameraLiveFormat _sessionFormat = CameraLiveFormat.jpeg;
   int _lastTransportLossGeneration = -1;
@@ -67,10 +85,14 @@ class CameraLive extends ChangeNotifier with WidgetsBindingObserver {
   StreamSubscription<dynamic>? _events;
   ProjectPresetsModel? _processor;
   Future<void>? _processingFuture;
-  Completer<void>? _callCompletion, _stopCompletion;
+  Completer<void>? _callCompletion, _stopCompletion, _foregroundWait;
+  Completer<bool>? _fileCompletion;
 
   bool get working => _working;
   CameraLiveFormat get selectedFormat => _selectedFormat;
+  CameraLiveFormat formatFor(Json status) => status['nikonSendQueue'] == true
+      ? CameraLiveFormat.mixed
+      : selectedFormat;
   bool get transportRetired => _transportRetired;
   String? get pendingCameraJob =>
       _jobOperation?.startsWith('camera.') == true ? _job : null;
@@ -97,8 +119,7 @@ class CameraLive extends ChangeNotifier with WidgetsBindingObserver {
   String get title => switch (phase) {
     CameraLivePhase.idle => '边拍边传',
     CameraLivePhase.starting => '正在准备边拍边传',
-    CameraLivePhase.watching =>
-      '等待相机新${_sessionFormat == CameraLiveFormat.raw ? ' RAW（NEF）' : ' JPEG'}照片',
+    CameraLivePhase.watching => '等待相机发送${_sessionFormat.label}照片',
     CameraLivePhase.receiving => '正在接收新照片',
     CameraLivePhase.importing => '正在保存新照片',
     CameraLivePhase.processing => '正在套用项目预设',
@@ -121,7 +142,11 @@ class CameraLive extends ChangeNotifier with WidgetsBindingObserver {
       state.session['logoutPending'] != true;
   void _check(int generation) {
     if (!_current(generation)) throw const AppFailure('拍摄任务已停止或账号已改变。');
-    if (!_canRun) throw const AppFailure('后台接收已暂停，返回应用后可继续。');
+  }
+
+  void _wakeForegroundWait() {
+    _foregroundWait?.complete();
+    _foregroundWait = null;
   }
 
   Json get _lease => {
@@ -135,6 +160,12 @@ class CameraLive extends ChangeNotifier with WidgetsBindingObserver {
   };
   Future<Json> _call(String operation, Json payload, int generation) async {
     _check(generation);
+    // A background transition can arrive halfway through attaching a watch.
+    // Finish the outstanding call, then wait before sending new camera I/O.
+    while (operation.startsWith('camera.') && !_canRun) {
+      await (_foregroundWait ??= Completer<void>()).future;
+      _check(generation);
+    }
     final job = 'camera-live-$generation-${_sequence++}';
     final completion = Completer<void>();
     _job = job;
@@ -210,7 +241,7 @@ class CameraLive extends ChangeNotifier with WidgetsBindingObserver {
     if (status['supportsLive'] != true) {
       throw const AppFailure('当前相机尚未提供已验证的边拍边传能力。');
     }
-    _validateStatus(status, format: selectedFormat);
+    _validateStatus(status, format: formatFor(status));
     final value = await state.core.call('project.live.state', {
       'owner': expectedOwner,
       'projectId': selected,
@@ -226,8 +257,30 @@ class CameraLive extends ChangeNotifier with WidgetsBindingObserver {
     String selected,
     String label, {
     bool resume = false,
+    CameraLiveQueueScope queueScope = CameraLiveQueueScope.newPhotos,
+  }) => _start(selected, label, resume: resume, queueScope: queueScope);
+
+  Future<void> startForWorkbench(String selected, String label) => _start(
+    selected,
+    label,
+    resume: false,
+    queueScope: CameraLiveQueueScope.newPhotos,
+    resumeExisting: true,
+  );
+
+  Future<void> _start(
+    String selected,
+    String label, {
+    required bool resume,
+    required CameraLiveQueueScope queueScope,
+    bool resumeExisting = false,
+    ({String camera, String session, String previousWatch})? recovery,
   }) async {
-    if (!_alive || active || _working || phase == CameraLivePhase.stopping) {
+    if (!_alive ||
+        active ||
+        _working ||
+        _finishingReception ||
+        phase == CameraLivePhase.stopping) {
       return;
     }
     if (state.cameraDownloadsActive) {
@@ -238,6 +291,7 @@ class CameraLive extends ChangeNotifier with WidgetsBindingObserver {
     }
     owner = currentOwner;
     _sessionFormat = _selectedFormat;
+    _sessionQueueScope = queueScope;
     final previousProcessing = _processingFuture;
     _stopRevision = state.connectionProtection.stopRevision;
     projectId = selected;
@@ -248,9 +302,11 @@ class CameraLive extends ChangeNotifier with WidgetsBindingObserver {
     _latestPreviewPath = null;
     _transportRetired = false;
     _retiredSession = '';
+    _recoverableSession = '';
     _protectionPaused = false;
     received = total = completed = failed = queued = 0;
     latestPhoto = null;
+    _fileCompletion = null;
     active = true;
     _working = true;
     phase = CameraLivePhase.starting;
@@ -266,28 +322,73 @@ class CameraLive extends ChangeNotifier with WidgetsBindingObserver {
       _check(generation);
       await state.connectionProtection.setActive('live', true);
       final status = await _call('camera.status', {}, generation);
-      _validateStatus(status);
+      _sessionFormat = formatFor(status);
+      // An existing workbench run may have a different saved reception format.
+      _validateStatus(
+        status,
+        format: resumeExisting ? CameraLiveFormat.jpeg : null,
+      );
+      if (recovery != null &&
+          (status['session'] != recovery.session ||
+              status['cameraId'] != recovery.camera ||
+              status['trustedCamera'] != true)) {
+        throw const AppFailure('当前相机或连接已改变，请重新选择拍摄项目。');
+      }
       cameraId = status['cameraId'] as String;
       final persisted = await _call('project.live.state', {
         'owner': owner,
         'projectId': projectId,
         'cameraId': cameraId,
       }, generation);
+      final previousFormat = CameraLiveFormat.fromWire(persisted['format']);
+      if (resumeExisting) {
+        resume = persisted['active'] == true;
+        if (resume) {
+          final cursor = persisted['cursor'];
+          if (cursor is! Map) {
+            throw const AppFailure('上次拍摄记录缺少接收进度，无法继续收片。');
+          }
+          if (status['nikonSendQueue'] == true &&
+              cursor['queueScope'] == CameraLiveQueueScope.cameraQueue.name) {
+            queueScope = CameraLiveQueueScope.cameraQueue;
+            _sessionQueueScope = queueScope;
+          }
+          if (_sessionFormat != CameraLiveFormat.mixed &&
+              previousFormat != CameraLiveFormat.mixed) {
+            _sessionFormat = previousFormat;
+          }
+        }
+        _validateStatus(status);
+      }
       if (persisted['active'] == true && !resume) {
         throw const AppFailure('此项目有未结束的收片记录，请选择继续上次拍摄，或先结束旧记录。');
       }
       if (resume && persisted['active'] != true) {
         throw const AppFailure('没有可继续的拍摄记录，请重新开始。');
       }
-      if (resume && (persisted['format'] ?? 'jpeg') != _sessionFormat.name) {
-        throw AppFailure(
-          '上次拍摄接收${persisted['format'] == 'raw' ? ' RAW（NEF）' : ' JPEG'}，请选择相同格式后继续，或先结束旧任务。',
-        );
+      if (recovery != null &&
+          (persisted['watchId'] != recovery.previousWatch ||
+              persisted['cameraId'] != recovery.camera ||
+              persisted['trustedCamera'] != true ||
+              persisted['cursor'] is! Map)) {
+        throw const AppFailure('上次拍摄记录已改变，请重新确认后继续。');
       }
-      await _attach(status, persisted, generation, resume: resume);
+      if (resume &&
+          _sessionFormat != CameraLiveFormat.mixed &&
+          previousFormat != _sessionFormat) {
+        throw AppFailure('上次拍摄接收 ${previousFormat.label}，请选择相同格式后继续，或先结束旧任务。');
+      }
+      await _attach(
+        status,
+        persisted,
+        generation,
+        resume: resume,
+        queueScope: queueScope,
+      );
       _processor = ProjectPresetsModel(state)..selected = projectId;
       _processor!.addListener(_processingChanged);
       phase = _canRun ? CameraLivePhase.watching : CameraLivePhase.paused;
+      _protectionPaused = !_canRun;
     } catch (failure) {
       if (_generation != generation) return;
       if (_current(generation)) {
@@ -318,10 +419,13 @@ class CameraLive extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   void _validateStatus(Json status, {CameraLiveFormat? format}) {
-    if (status['connected'] != true) throw const AppFailure('请先连接相机，再开启边拍边传。');
-    if (status['supportsLive'] != true ||
-        status['cameraId'] is! String ||
-        status['session'] is! String) {
+    final session = status['session'];
+    if (status['connected'] != true ||
+        session is! String ||
+        session.trim().isEmpty) {
+      throw const AppFailure('请先连接相机，再开启边拍边传。');
+    }
+    if (status['supportsLive'] != true || status['cameraId'] is! String) {
       throw const AppFailure('当前相机尚未提供已验证的边拍边传能力。');
     }
     final formats = status['liveFormats'];
@@ -336,6 +440,7 @@ class CameraLive extends ChangeNotifier with WidgetsBindingObserver {
     Json persisted,
     int generation, {
     required bool resume,
+    required CameraLiveQueueScope queueScope,
   }) async {
     final nextSession = status['session'] as String;
     session = nextSession;
@@ -343,6 +448,7 @@ class CameraLive extends ChangeNotifier with WidgetsBindingObserver {
       'session': nextSession,
       'cameraId': cameraId,
       'format': _sessionFormat.name,
+      if (status['nikonSendQueue'] == true) 'queueScope': queueScope.name,
       if (resume) 'cursor': persisted['cursor'],
     }, generation);
     session = nextSession;
@@ -382,6 +488,7 @@ class CameraLive extends ChangeNotifier with WidgetsBindingObserver {
         active &&
         _alive &&
         _canRun &&
+        !_finishingReception &&
         phase != CameraLivePhase.blocked &&
         !_working) {
       _timer = Timer(interval, () => unawaited(pollOnce()));
@@ -392,6 +499,7 @@ class CameraLive extends ChangeNotifier with WidgetsBindingObserver {
     if (!active ||
         !_alive ||
         _working ||
+        _finishingReception ||
         !_canRun ||
         phase == CameraLivePhase.blocked) {
       return;
@@ -401,7 +509,7 @@ class CameraLive extends ChangeNotifier with WidgetsBindingObserver {
     try {
       final status = await _call('camera.status', {}, generation);
       if (status['connected'] != true) {
-        connectionLost(expectedSession: session);
+        _observedDisconnect();
         return;
       }
       if (status['cameraId'] != cameraId) {
@@ -418,6 +526,7 @@ class CameraLive extends ChangeNotifier with WidgetsBindingObserver {
         );
         return;
       }
+      if (!_canRun || _finishingReception) return;
       final found = await _call('camera.live.poll', {
         'session': session,
         'watchId': watchId,
@@ -446,9 +555,9 @@ class CameraLive extends ChangeNotifier with WidgetsBindingObserver {
         return;
       }
       for (final key in snapshot['acknowledged'] as List? ?? []) {
+        if (!_canRun || _finishingReception) break;
         await _call('camera.live.ack', {
-          'session': session,
-          'watchId': watchId,
+          ..._lease,
           'objectKey': key,
         }, generation);
       }
@@ -466,10 +575,20 @@ class CameraLive extends ChangeNotifier with WidgetsBindingObserver {
           .toList();
       for (final item in candidates) {
         _check(generation);
-        if (!_canRun) break;
-        await _receive(item, generation);
+        if (!_canRun || _finishingReception) break;
+        final file = _fileCompletion = Completer<bool>();
+        var saved = false;
+        try {
+          await _receive(item, generation);
+          saved = true;
+        } finally {
+          if (identical(_fileCompletion, file)) _fileCompletion = null;
+          file.complete(saved);
+        }
       }
-      if (_canRun && _current(generation)) await _process(generation);
+      if (_canRun && !_finishingReception && _current(generation)) {
+        await _process(generation);
+      }
       if (_current(generation)) {
         phase = _canRun ? CameraLivePhase.watching : CameraLivePhase.paused;
       }
@@ -482,7 +601,9 @@ class CameraLive extends ChangeNotifier with WidgetsBindingObserver {
             failure.operation.startsWith('camera.')) {
           try {
             final status = await _call('camera.status', {}, generation);
-            if (status['connected'] != true || status['session'] != session) {
+            if (status['connected'] != true) {
+              _observedDisconnect();
+            } else if (status['session'] != session) {
               connectionLost(expectedSession: session);
             }
           } catch (_) {
@@ -499,6 +620,11 @@ class CameraLive extends ChangeNotifier with WidgetsBindingObserver {
       }
       if (_generation == generation) {
         _working = false;
+        if (_current(generation) &&
+            !_canRun &&
+            phase != CameraLivePhase.blocked) {
+          phase = CameraLivePhase.paused;
+        }
         _changed();
         if (recover && automatic) {
           unawaited(pollOnce());
@@ -517,8 +643,9 @@ class CameraLive extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> _receive(Json item, int generation) async {
-    final raw = _sessionFormat == CameraLiveFormat.raw;
-    if ((item['raw'] == true) != raw) {
+    final raw = item['raw'] == true;
+    if (_sessionFormat != CameraLiveFormat.mixed &&
+        raw != (_sessionFormat == CameraLiveFormat.raw)) {
       throw const AppFailure('相机新照片格式与本次拍摄任务不符，未接收。');
     }
     name = item['name'] as String;
@@ -566,11 +693,14 @@ class CameraLive extends ChangeNotifier with WidgetsBindingObserver {
     latestPhoto = imported;
     _latestPreviewPath = raw ? null : path;
     _changed();
-    await _call('camera.live.ack', {
-      'session': session,
-      'watchId': watchId,
-      'objectKey': item['objectKey'],
-    }, generation);
+    // Once the receipt is committed, observe() will re-offer its ACK on
+    // resume. Never abort an in-flight download or throw away its receipt.
+    if (_canRun) {
+      await _call('camera.live.ack', {
+        ..._lease,
+        'objectKey': item['objectKey'],
+      }, generation);
+    }
     if (raw) {
       try {
         final preview = await _call('media.rawThumbnail', {
@@ -591,6 +721,13 @@ class CameraLive extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
+  void _observedDisconnect() {
+    final previousSession = session;
+    if (connectionLost(expectedSession: previousSession) && _foreground) {
+      unawaited(state.cameraRecovery.transportLost(previousSession));
+    }
+  }
+
   bool connectionLost({
     String? expectedSession,
     String reason = '相机已断开，请重新连接后继续上次拍摄。',
@@ -602,8 +739,12 @@ class CameraLive extends ChangeNotifier with WidgetsBindingObserver {
     _lastTransportLossGeneration = _generation;
     _transportRetired = true;
     _retiredSession = session;
+    _recoverableSession = token.isNotEmpty && phase != CameraLivePhase.stopping
+        ? session
+        : '';
     active = false;
     ++_generation;
+    _wakeForegroundWait();
     _working = false;
     _protectionPaused = false;
     _timer?.cancel();
@@ -670,13 +811,55 @@ class CameraLive extends ChangeNotifier with WidgetsBindingObserver {
     return true;
   }
 
+  /// Only the automatic transport recovery path may adopt an interrupted run.
+  /// Explicit new connections keep the normal project/format confirmation.
+  Future<bool> resumeAfterReconnect(
+    Json status, {
+    required String previousSession,
+  }) async {
+    final nextSession = status['session'];
+    if (!_alive ||
+        !_canRun ||
+        previousSession.isEmpty ||
+        session != previousSession ||
+        nextSession is! String ||
+        !RegExp(r'^[A-Za-z0-9_-]{1,64}$').hasMatch(nextSession) ||
+        nextSession == previousSession ||
+        owner != currentOwner ||
+        state.session['logoutPending'] == true ||
+        state.connectionProtection.stopRevision != _stopRevision ||
+        status['connected'] != true ||
+        status['supportsLive'] != true ||
+        status['trustedCamera'] != true ||
+        status['cameraId'] != cameraId ||
+        state.cameraDownloadsActive ||
+        state.cameraManualTransferActive ||
+        phase == CameraLivePhase.stopping) {
+      return false;
+    }
+    if (active) connectionLost(expectedSession: previousSession);
+    if (_recoverableSession != previousSession) return false;
+    await _start(
+      projectId,
+      projectName,
+      resume: true,
+      queueScope: _sessionQueueScope,
+      recovery: (
+        camera: cameraId,
+        session: nextSession,
+        previousWatch: watchId,
+      ),
+    );
+    return active && session == nextSession && token.isNotEmpty;
+  }
+
   Future<void> _process(int generation) async {
     final processor = _processor;
     if (processor == null || queued <= 0) return;
     phase = CameraLivePhase.processing;
     renderProgress = null;
     _changed();
-    final processing = processor.process();
+    final processing = processor.process(mayStartTask: () => _canRun);
     _processingFuture = processing;
     try {
       await processing;
@@ -730,6 +913,7 @@ class CameraLive extends ChangeNotifier with WidgetsBindingObserver {
     if (!active) {
       _transportRetired = false;
       _retiredSession = '';
+      _recoverableSession = '';
       error = formatNotice = null;
       name = '';
       received = total = completed = failed = queued = 0;
@@ -771,6 +955,7 @@ class CameraLive extends ChangeNotifier with WidgetsBindingObserver {
     final revision = state.connectionProtection.stopRevision;
     if (revision > _stopRevision) {
       _stopRevision = revision;
+      _recoverableSession = '';
       if (active) {
         error = '已从系统通知停止边拍边传。';
         unawaited(stop());
@@ -778,24 +963,62 @@ class CameraLive extends ChangeNotifier with WidgetsBindingObserver {
       return;
     }
     if (!_canRun) {
-      if (active) _protectionPaused = true;
+      if (active &&
+          phase != CameraLivePhase.blocked &&
+          phase != CameraLivePhase.stopping) {
+        _protectionPaused = true;
+        if (!_working) phase = CameraLivePhase.paused;
+      }
       _timer?.cancel();
       _timer = null;
-      final job = _job;
-      if (active && job != null) {
-        unawaited(state.core.cancel(job).catchError((Object _) {}));
+    } else {
+      _wakeForegroundWait();
+      if (active && !_working && phase == CameraLivePhase.paused) {
+        _protectionPaused = false;
+        phase = CameraLivePhase.watching;
+        if (automatic) unawaited(pollOnce());
       }
-      if (active) unawaited(_processor?.stop());
-      if (active && !_working) phase = CameraLivePhase.paused;
-    } else if (active && !_working && phase == CameraLivePhase.paused) {
-      _protectionPaused = false;
-      phase = CameraLivePhase.watching;
-      if (automatic) unawaited(pollOnce());
     }
     _changed();
   }
 
+  Future<bool> stopAfterCurrentFile({
+    required String expectedOwner,
+    required String expectedProjectId,
+  }) async {
+    bool sameAccount() =>
+        _alive &&
+        currentOwner == expectedOwner &&
+        state.session['logoutPending'] != true;
+    bool sameProject() =>
+        owner == expectedOwner && projectId == expectedProjectId;
+    if (!sameAccount() || _finishingReception) return false;
+    if (!active) return true;
+    if (!sameProject()) return false;
+
+    _finishingReception = true;
+    _timer?.cancel();
+    _timer = null;
+    try {
+      // Keep the old lease valid through the file's download and project commit.
+      // Polling will stop discovering photos while this file finishes.
+      final saved = await _fileCompletion?.future;
+      if (!sameAccount()) return false;
+      if (saved == false) {
+        throw const AppFailure('本次收片未顺利结束，请在拍摄项目中核对后重试。');
+      }
+      if (!active) return true;
+      if (!sameProject()) return false;
+      await stop();
+      return sameAccount() && !active;
+    } finally {
+      _finishingReception = false;
+      _schedule();
+    }
+  }
+
   Future<void> stop({bool preserveConnection = true}) async {
+    _recoverableSession = '';
     final previousStop = _stopCompletion;
     if (phase == CameraLivePhase.stopping && previousStop != null) {
       if (!preserveConnection) {
@@ -823,6 +1046,7 @@ class CameraLive extends ChangeNotifier with WidgetsBindingObserver {
     final events = _events;
     _protectionPaused = false;
     final generation = ++_generation;
+    _wakeForegroundWait();
     // A PTP data transaction must finish before its discovery watch can stop.
     // Keep the receive lease until then so manual/queue work cannot take over.
     _working = true;
@@ -872,10 +1096,16 @@ class CameraLive extends ChangeNotifier with WidgetsBindingObserver {
           if (!currentStop()) return;
           if (status['connected'] == true &&
               status['session'] == lease['session']) {
-            await state.core.call('camera.live.stop', {
+            final stopped = await state.core.call('camera.live.stop', {
               'session': lease['session'],
               'watchId': lease['watchId'],
+              if (!preserveConnection) 'preserveConnection': false,
             });
+            if (currentStop() &&
+                stopped['connected'] == false &&
+                preserveConnection) {
+              error = stopped['connectionNotice'] as String?;
+            }
           }
         } catch (_) {
           /* An expired watch cannot affect a different camera session. */

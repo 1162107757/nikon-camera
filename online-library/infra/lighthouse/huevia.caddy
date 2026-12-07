@@ -25,6 +25,17 @@ huevia.cc {
 	handle @library {
 		import huevia_cloudbase
 	}
+	handle /downloads/huevia-0.31.2-dev-247-android-arm64.apk {
+		reverse_proxy 127.0.0.1:18747 127.0.0.1:18748 {
+			lb_policy first
+			lb_try_duration 2s
+			fail_duration 3s
+			transport http {
+				dial_timeout 1s
+				response_header_timeout 3s
+			}
+		}
+	}
 	handle {
 		root * /var/www/huevia-home/current
 		header X-Huevia-Site "product-home-20261107"
@@ -32,6 +43,14 @@ huevia.cc {
 		header Referrer-Policy strict-origin-when-cross-origin
 		file_server
 	}
+}
+
+http://:18748 {
+	bind 127.0.0.1
+	@android_download path /downloads/huevia-0.31.2-dev-247-android-arm64.apk
+	header @android_download Cache-Control no-store
+	redir @android_download /preset-library/next/releases/866a9044-e217-49f8-a14f-19349a904c67/file 307
+	respond 404
 }
 
 admin.huevia.cc {

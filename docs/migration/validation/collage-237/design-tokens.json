@@ -1,0 +1,232 @@
+{
+  "schemaVersion": 1,
+  "name": "拼图工作区 · 237",
+  "description": "Scoped snapshot of implemented Flutter design values; not a replacement for the project DESIGN.md or .impeccable/design.json.",
+  "generatedOn": "2026-11-17",
+  "colors": {
+    "accent": "#b8ff19",
+    "panel": "#000000",
+    "workspace": "#1b1b1b",
+    "foreground": "#ffffff",
+    "muted": "#929297",
+    "control-surface": "#1c1c1e",
+    "swatch-border": "#555555"
+  },
+  "typography": {
+    "mode": {
+      "fontSize": "16sp",
+      "fontWeight": 600,
+      "lineHeight": 1.2
+    },
+    "tool": {
+      "fontSize": "14sp"
+    },
+    "body": {
+      "fontSize": "13sp"
+    },
+    "label": {
+      "fontSize": "12sp"
+    }
+  },
+  "rounded": {
+    "control": "8dp"
+  },
+  "components": {
+    "workspace-toolbar": {
+      "backgroundColor": "{colors.workspace}",
+      "textColor": "{colors.foreground}",
+      "height": "56dp"
+    },
+    "tool-panel": {
+      "backgroundColor": "{colors.panel}"
+    },
+    "mode-selected": {
+      "backgroundColor": "{colors.control-surface}",
+      "textColor": "{colors.foreground}",
+      "typography": "{typography.mode}",
+      "padding": "0dp 15dp"
+    },
+    "mode-idle": {
+      "backgroundColor": "transparent",
+      "textColor": "{colors.muted}",
+      "typography": "{typography.mode}",
+      "padding": "0dp 15dp"
+    },
+    "bottom-tool-active": {
+      "backgroundColor": "{colors.panel}",
+      "textColor": "{colors.accent}",
+      "typography": "{typography.tool}",
+      "width": "66dp",
+      "height": "64dp"
+    },
+    "bottom-tool-idle": {
+      "backgroundColor": "{colors.panel}",
+      "textColor": "{colors.muted}",
+      "typography": "{typography.tool}",
+      "width": "66dp",
+      "height": "64dp"
+    },
+    "photo-sheet-title": {
+      "textColor": "{colors.foreground}"
+    },
+    "text-field": {
+      "backgroundColor": "{colors.control-surface}",
+      "textColor": "{colors.foreground}",
+      "rounded": "{rounded.control}"
+    }
+  },
+  "extensions": {
+    "scope": {
+      "projectRoot": "D:/dev/ai-project/nikon-camera",
+      "surface": "collage-237",
+      "mode": "operate",
+      "platformWithRuntimeEvidence": "android",
+      "fontFamily": "Inherited Flutter application textTheme; this surface declares no font family.",
+      "units": {
+        "dp": "Flutter logical pixels for geometry, independent of screenshot pixel dimensions",
+        "sp": "Flutter fontSize values before platform text scaling"
+      },
+      "supplements": [
+        "Phone album categories: 全部 / 图片 / 实况 / RAW; video removed.",
+        "Verified slot deletion remains on the C1-C9 grid and renews the one-use operation session through existing APIs."
+      ],
+      "supplementVisualAuthority": "Existing album and slot page designs; collage tokens do not apply to those pages.",
+      "globalFilesModifiedByThisHandoff": []
+    },
+    "surfaceContract": {
+      "modes": ["拼图", "模板", "长图拼接"],
+      "ratios": ["3:4", "1:1", "9:16", "2:3", "1:2", "4:3", "3:2", "16:9"],
+      "layoutColumns": 5,
+      "patternsForFourPhotos": 19,
+      "tools": ["布局", "滤镜", "调节", "文字"],
+      "filterLabels": ["原图", "清透", "暖调", "冷调", "胶片", "黑白"],
+      "templateLabels": ["经典", "留白", "电影", "胶片", "杂志", "极简"],
+      "photoCount": {"minimum": 2, "maximum": 9},
+      "outputLimits": {"longestEdgePixels": 4096, "megapixels": 12},
+      "originals": "Preserved; RAW must be developed before use."
+    },
+    "layout": {
+      "previewHeight": {"availableContentHeightFraction": 0.31, "minimumDp": 100, "maximumDp": 280},
+      "toolContentMaxWidthDp": 620,
+      "toolPanelTopCornerRadiusDp": 15,
+      "modeStripHeightDp": 48,
+      "modeButtonMinimumSizeDp": [68, 44],
+      "modeStripHorizontalPaddingDp": 14,
+      "modeButtonTrailingGapDp": 12,
+      "ratioStripHeightDp": 58,
+      "ratioStripHorizontalPaddingDp": 9,
+      "ratioTarget": {
+        "widthDp": "clamp((MediaQuery screen width - 18) / 8, 48, 55)",
+        "heightDp": 48,
+        "overflow": "horizontal scroll"
+      },
+      "ratioLabel": {"fontSizeSp": 12, "fontWeight": 600, "lineHeight": 1},
+      "layoutGrid": {
+        "columns": 5,
+        "rowHeightDp": 56,
+        "rowGapDp": 4,
+        "columnGapDp": 6,
+        "paddingDp": {"left": 13, "top": 6, "right": 13, "bottom": 12},
+        "visibleDrawingDp": [30, 40],
+        "overflow": "vertical scroll",
+        "reviewedMinimumTargetDp": [48, 48]
+      },
+      "backgroundSwatch": {"visibleDiameterDp": 23, "targetDp": [48, 48]},
+      "textSwatch": {"visibleDiameterDp": 24, "targetDp": [48, 48]},
+      "swatchBorder": {"widthDp": 2, "idle": "{colors.swatch-border}", "selected": "{colors.accent}"},
+      "bottomTools": {
+        "position": "Outside the scrolling tool content; bottom SafeArea retained",
+        "leadingInsetDp": 8,
+        "activeUnderlineDp": [22, 2],
+        "underlineRadiusDp": 1,
+        "labelToUnderlineGapDp": 9
+      }
+    },
+    "componentDetails": {
+      "photo-sheet": {
+        "backgroundColor": "#151515",
+        "titleForeground": "{colors.foreground}",
+        "titleFontSizeSp": 17,
+        "titleFontWeight": 600,
+        "heightDp": "min(480, screen height * 0.65)",
+        "behavior": "Modal bottom sheet with drag handle, count, add, remove and reorder actions."
+      },
+      "layout-line-art": {
+        "selectedStroke": "{colors.foreground}",
+        "idleStroke": "#858589",
+        "selectedCellFill": "#363638"
+      },
+      "tool-panel-divider": {"color": "#303033", "heightDp": 1, "thicknessDp": 0.5},
+      "slider": {"trackHeightDp": 2, "thumbRadiusDp": 7},
+      "text-field": {"fontSizeSp": 16},
+      "nativeComponentRepresentation": "Flutter source references are authoritative. No HTML/CSS approximation or new global component library was generated."
+    },
+    "rules": [
+      {"name": "Current Tool", "value": "Current bottom tool uses accent text and underline; other selection families retain their own white feedback."},
+      {"name": "Explicit Sheet Title", "value": "The photo-management title explicitly uses white rather than relying on an inherited outer theme."},
+      {"name": "Small Drawing, Full Target", "value": "Keep reference drawing dimensions while providing the reviewed outer hit areas."}
+    ],
+    "evidence": {
+      "referenceImage": "docs/design-review/collage-20261117/user-reference.jpg",
+      "surfaceContract": ".impeccable/surfaces/collage-237.md",
+      "sourceValues": [
+        {"path": "cross-platform/app/lib/collage_composition.dart", "lines": [16, 42], "supports": "Modes, tools, ratios, filter/template labels and accent"},
+        {"path": "cross-platform/app/lib/collage_workspace.dart", "lines": [10, 99], "supports": "Muted/panel/workspace/foreground colors, theme inheritance and slider shape"},
+        {"path": "cross-platform/app/lib/collage_workspace.dart", "lines": [124, 151], "supports": "Photo modal background, height and explicit white title"},
+        {"path": "cross-platform/app/lib/collage_workspace.dart", "lines": [380, 432], "supports": "Modes and their typography, color, padding and minimum size"},
+        {"path": "cross-platform/app/lib/collage_workspace.dart", "lines": [550, 627], "supports": "Ratio targets, scrolling and five-column layout with 56dp rows / 30x40dp drawings"},
+        {"path": "cross-platform/app/lib/collage_workspace.dart", "lines": [666, 669], "supports": "Filter outer control radius"},
+        {"path": "cross-platform/app/lib/collage_workspace.dart", "lines": [723, 726], "supports": "Body/label typography"},
+        {"path": "cross-platform/app/lib/collage_workspace.dart", "lines": [787, 808], "supports": "Background swatch drawing, border and target"},
+        {"path": "cross-platform/app/lib/collage_workspace.dart", "lines": [879, 886], "supports": "Text-field foreground, fill, font size and radius"},
+        {"path": "cross-platform/app/lib/collage_workspace.dart", "lines": [908, 926], "supports": "Text color swatch drawing, border and target"},
+        {"path": "cross-platform/app/lib/collage_workspace.dart", "lines": [977, 1153], "supports": "Toolbar, preview height, panel, tool width constraint and fixed footer"},
+        {"path": "cross-platform/app/lib/collage_workspace.dart", "lines": [1184, 1199], "supports": "Layout line-art colors"}
+      ],
+      "functionalSourceReferences": [
+        "cross-platform/app/lib/photo_collage.dart",
+        "cross-platform/app/lib/collage_composition.dart",
+        "cross-platform/app/lib/phone_album_categories.dart",
+        "cross-platform/app/lib/legacy_photos.dart",
+        "cross-platform/app/lib/camera_slots.dart"
+      ],
+      "screenshotDirectory": "docs/migration/validation/collage-237",
+      "screenshots": [
+        "phone-layout.png",
+        "phone-template.png",
+        "phone-long.png",
+        "phone-filter.png",
+        "phone-adjust.png",
+        "phone-text.png",
+        "phone-photos.png",
+        "large-layout.png",
+        "tablet-layout.png",
+        "phone-gallery-four-categories.png",
+        "phone-slots-after-delete.png"
+      ],
+      "photoMaterial": "Existing project sample JPGs, not product-hardcoded photos or proof of camera capture.",
+      "slotMaterial": "Controlled protocol fixture, not physical-camera verification."
+    },
+    "validation": {
+      "finishReview": ".tooling/collage237/finish-review.md",
+      "disposition": "ship",
+      "reviewScope": ["F1 photo-title contrast", "F2 ratio/layout/background/text-color hit areas", "Direct regressions of those two fixes"],
+      "resolvedFindings": ["F1", "F2"],
+      "records": [
+        {"path": "native-review-tests.log", "result": "PASS 32 scenario(s)", "countMeaning": "Scenario count from this script"},
+        {"path": "logcat-review.log", "result": "+40: All tests passed!", "countMeaning": "Flutter runner count including teardown; not added to scenario count"},
+        {"path": "gallery-tests.log", "result": "+11: All tests passed!", "countMeaning": "Separate gallery test run"},
+        {"path": "slots-tests.log", "result": "+12: All tests passed!", "countMeaning": "Separate slot test run; new slot behavior is outside the F1/F2 finish score"},
+        {"path": "analyze-final.log", "result": "11 items, no issues found"}
+      ],
+      "runtimeBoundary": "Existing Android emulator/native pipeline evidence; no Apple runtime, physical phone/camera or complete accessibility certification inferred.",
+      "packageIdentity": "Final APK/package/signature/hash are recorded in verification.json; this snapshot does not duplicate package identity or claim publication."
+    },
+    "notCanonized": [
+      "Sample JPG photographic style and template-painter illustration colors",
+      "One-off New marker styling and local component measurements as global primitives",
+      "Unspecified default font family, custom shadows, motion or synthesized tonal ramps",
+      "Album and camera-slot page visuals as part of the collage color system"
+    ]
+  }
+}

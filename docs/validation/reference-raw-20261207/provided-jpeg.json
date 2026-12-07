@@ -1,0 +1,23 @@
+{
+  "providedJpegSize": [
+    1923,
+    1280
+  ],
+  "providedJpegSha256": "e1a9d3625e0b826fa0bdb980f402c2be7570c46829723a6b1c2123ca610be225",
+  "embeddedJpegSize": [
+    6048,
+    4024
+  ],
+  "resizedMeanAbsoluteDifference8bit": [
+    5.877270622074883,
+    5.1192549889495575,
+    6.034913302782111
+  ],
+  "resizedRmsDifference8bit": [
+    9.581473916076074,
+    8.29179664634963,
+    9.340342747932539
+  ],
+  "comparisonOnly": true,
+  "requiredForImport": false
+}

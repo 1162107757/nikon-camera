@@ -11,9 +11,33 @@ import 'qq_authorization.dart';
 
 part 'legacy_account.dart';
 
+Future<String?> signInForPresetSave(
+  BuildContext context,
+  AppState state,
+) async {
+  if (state.signedInOwner case final owner when owner.isNotEmpty) return owner;
+  final route = MaterialPageRoute<String>(
+    builder: (_) => AccountPage(state: state, returnOnSignIn: true),
+  );
+  final owner = await hueRootPage(context, route);
+  await route.completed;
+  if (!context.mounted ||
+      owner == null ||
+      owner != state.signedInOwner ||
+      ModalRoute.isCurrentOf(context) == false) {
+    return null;
+  }
+  return owner;
+}
+
 class AccountPage extends StatefulWidget {
-  const AccountPage({super.key, required this.state});
+  const AccountPage({
+    super.key,
+    required this.state,
+    this.returnOnSignIn = false,
+  });
   final AppState state;
+  final bool returnOnSignIn;
   @override
   State<AccountPage> createState() => _AccountPageState();
 }
@@ -23,6 +47,7 @@ class _AccountPageState extends State<AccountPage> {
   String? error;
   bool busy = false;
   bool passwordLogin = false, passwordVisible = false;
+  bool _returnScheduled = false;
   String _owner = '';
   @override
   void initState() {
@@ -41,6 +66,31 @@ class _AccountPageState extends State<AccountPage> {
       passwordVisible = false;
     }
     setState(() {});
+    _returnAfterSignIn();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (widget.returnOnSignIn) {
+      // QQ and registration change the account while their own route is on top.
+      ModalRoute.isCurrentOf(context);
+      _returnAfterSignIn();
+    }
+  }
+
+  void _returnAfterSignIn() {
+    if (!widget.returnOnSignIn || _returnScheduled || _owner.isEmpty) return;
+    _returnScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _returnScheduled = false;
+      if (!mounted || _owner.isEmpty || profileOwner(widget.state) != _owner) {
+        return;
+      }
+      if (ModalRoute.of(context) case final route? when route.isCurrent) {
+        route.navigator?.pop(_owner);
+      }
+    });
   }
 
   @override

@@ -58,6 +58,45 @@ test('registration signs in a lowercase username and never exposes or stores pla
   assert.ok(!JSON.stringify(me).includes('password_hash'));
 });
 
+test('registration, login and account refresh return UTC timestamps without losing microseconds', async t => {
+  const { register, login, request, store } = await fixture(t);
+  const cloudTimes = {
+    createdAt: '2026-07-01T00:30:05.123456+08:00',
+    lastLoginAt: '2026-06-30T20:31:11.234567-04:00',
+    updatedAt: '2026-07-01T05:10:12.987654+05:30'
+  };
+  const utcTimes = {
+    createdAt: '2026-06-30T16:30:05.123456Z',
+    lastLoginAt: '2026-07-01T00:31:11.234567Z',
+    updatedAt: '2026-06-30T23:40:12.987654Z'
+  };
+  const registerPassword = store.registerPassword.bind(store);
+  const signInPassword = store.signInPassword.bind(store);
+  const userSession = store.userSession.bind(store);
+  store.registerPassword = async (...args) => ({ ...await registerPassword(...args), ...cloudTimes });
+  store.signInPassword = async (...args) => ({ ...await signInPassword(...args), ...cloudTimes });
+  store.userSession = async (...args) => {
+    const session = await userSession(...args);
+    return session && { user: { ...session.user, ...cloudTimes }, expiresAt: '2099-01-01T02:03:04.654321+02:00' };
+  };
+
+  const registeredResponse = await register('offset_user');
+  assert.equal(registeredResponse.status, 201);
+  const registered = await registeredResponse.json();
+  const loginResponse = await login('offset_user');
+  assert.equal(loginResponse.status, 200);
+  const loggedIn = await loginResponse.json();
+  const refreshResponse = await request('/auth/me', { token: loggedIn.accessToken });
+  assert.equal(refreshResponse.status, 200);
+  const refreshed = await refreshResponse.json();
+
+  for (const result of [registered, loggedIn, refreshed]) {
+    for (const [key, expected] of Object.entries(utcTimes)) assert.equal(result.user[key], expected);
+    assert.match(result.expiresAt, /Z$/);
+  }
+  assert.equal(refreshed.expiresAt, '2099-01-01T00:03:04.654321Z');
+});
+
 test('case-insensitive duplicate registration is atomic and does not create extra profiles or sessions', async t => {
   const { register, store } = await fixture(t);
   const responses = await Promise.all([register('Case_User'), register('case_user')]);
@@ -154,23 +193,31 @@ test('administrator search matches username and safe user views exclude credenti
   }
 });
 
-test('persistent per-account throttling applies to registrations and login without consuming admin attempts', async t => {
+test('persistent per-account throttling applies to password login without consuming registration or admin attempts', async t => {
   const { login, register, request, store } = await fixture(t);
   for (let i = 0; i < 8; i++) assert.equal((await login('missing')).status, 401);
   const limited = await login('missing'); assert.equal(limited.status, 429); assert.equal(limited.headers.get('retry-after'), '900');
   assert.equal((await limited.json()).error.code, 'USER_AUTH_THROTTLED');
-  for (let i = 0; i < 8; i++) assert.equal((await register('no')).status, 400);
-  assert.equal((await register('no')).status, 429);
+  for (let i = 0; i < 9; i++) assert.equal((await register('no')).status, 400);
+  assert.equal([...store.passwordAttempts.keys()].some(key => key.startsWith('password-register')), false);
   assert.equal(store.attempts.size, 0); assert.equal((await request('/api/users', { admin: true })).status, 200);
 });
 
-test('new usernames share the same per-instance attempt budget', async t => {
-  const { request } = await fixture(t);
+test('password login retains its rolling attempt budget independently of registration', async t => {
+  const { login, register, store } = await fixture(t);
+  for (let i = 0; i < 41; i++) assert.equal((await register(`9invalid${i}`)).status, 400);
+  store.passwordAuthAllowed = async (_key, registration) => {
+    assert.equal(registration, false);
+    return false;
+  };
   for (let i = 0; i < 40; i++) {
-    assert.equal((await request('/auth/register', { method: 'POST', body: { username: `9invalid${i}`, password } })).status, 400);
+    const response = await login(`missing_${i}`);
+    assert.equal(response.status, 429);
+    assert.equal((await response.json()).error.code, 'USER_AUTH_THROTTLED');
   }
-  const next = await request('/auth/register', { method: 'POST', body: { username: 'validname', password } });
+  const next = await login('another_name');
   assert.equal(next.status, 429); assert.equal((await next.json()).error.code, 'USER_AUTH_BUSY');
+  assert.equal((await register('validname')).status, 201);
 });
 
 test('registration and login share a two-operation concurrency cap', async t => {

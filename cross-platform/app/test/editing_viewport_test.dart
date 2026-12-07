@@ -11,6 +11,30 @@ void pointClose(Offset actual, Offset expected) {
 }
 
 void main() {
+  test('Workbench fits landscape and portrait photos across rotation', () {
+    const upright = Size(400, 500), sideways = Size(550, 300);
+    for (final photo in [const Size(1500, 1000), const Size(1000, 1500)]) {
+      final shared = EditingViewportState();
+      final transform = TransformationController();
+      final binding = EditingViewportBinding(
+        shared: shared,
+        transform: transform,
+        keepFitOnResize: true,
+      );
+      for (final viewport in [upright, sideways, upright]) {
+        final rect = Alignment.center.inscribe(
+          applyBoxFit(BoxFit.contain, photo, viewport).destination,
+          Offset.zero & viewport,
+        );
+        binding.layout(viewport: viewport, imageRect: rect);
+        expect(transform.value, Matrix4.identity());
+        expect(rect.width / rect.height, closeTo(photo.aspectRatio, 1e-8));
+      }
+      binding.dispose();
+      transform.dispose();
+    }
+  });
+
   test('A cropped fit view keeps its sampled source center and density in a full-frame tool', () {
     final shared = EditingViewportState();
     final transform = TransformationController();

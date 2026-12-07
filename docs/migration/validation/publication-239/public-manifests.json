@@ -1,0 +1,398 @@
+[
+  {
+    "url": "https://nikon-d8girdjsr252fd90e-1252602548.ap-shanghai.app.tcloudbase.com/preset-library/releases/latest?packageName=cc.huevia.next&channel=beta&versionCode=229&sdk=35",
+    "clientVersionCode": 229,
+    "response": {
+      "schemaVersion": 1,
+      "channel": "beta",
+      "release": {
+        "abis": [
+          "arm64-v8a"
+        ],
+        "minSdk": 26,
+        "sha256": "cc10f96b9e15d0aa79cc6e41e8cbd1e98e2106316bbf1dc8c247b34e80438d50",
+        "byteLength": 53739302,
+        "packageName": "cc.huevia.next",
+        "versionCode": 239,
+        "versionName": "0.31.0-dev",
+        "signerSha256": "76398947a8b493df81ebf2e90ad7b62e3eefee5fcf6cf865feaaa9bef8127b75",
+        "signatureSchemes": [
+          2
+        ],
+        "platform": "android",
+        "createdAt": "2026-11-17T22:17:37.430297+08:00",
+        "publishedAt": "2026-11-17T23:11:11.412389+08:00",
+        "withdrawnAt": null,
+        "notes": "Huevia 239 更新说明\n\n【拼图与修图】\n• 拼图采用暖白陶土新样式，布局示例显示当前所选照片。\n• 完善拼图、模板和长图拼接，支持滤镜、画布调节、文字及照片管理。\n• 支持整图拖动、双指缩放和适应画布；工具面板可上下拖动或一键收起。\n• 单张照片裁切与整图查看分开操作，清空文字后也能正常退出移动模式。\n• 修复拼图保存时的原图校验误报，支持保存到手机相册或继续修图。\n• 优化调色盘展开、应用、原图对比和调节菜单位置；完善光影调节入口。\n• 边框可选择是否显示镜头信息。\n\n【相册与相机】\n• 手机相册增加全部、图片、实况、RAW分类和相册选择，移除视频分类。\n• 优化USB连接、预设导入及边拍边传相关流程。\n• 完善NP3参数解析和色彩表现；导入前列表提示相机不支持的参数，并转换可用部分。\n• 断开相机前增加确认；删除预设槽位后停留在九宫格，方便继续操作。\n\n【其他优化】\n• 优化启动更新提醒与下载失败重试。\n• 改善小屏、大字体、弹窗和工具面板的显示。\n\n相机功能受机型、系统与连接方式影响，请按实际设备支持情况使用。",
+        "id": "3d4a45cc-81d2-4ddf-b362-ef4094d8505a",
+        "channel": "beta",
+        "revision": 2,
+        "mandatory": false,
+        "downloadUrl": "https://nikon-d8girdjsr252fd90e-1252602548.ap-shanghai.app.tcloudbase.com/preset-library/next/releases/3d4a45cc-81d2-4ddf-b362-ef4094d8505a/file"
+      },
+      "reason": "available",
+      "updateAvailable": true,
+      "updateRequired": false
+    }
+  },
+  {
+    "url": "https://nikon-d8girdjsr252fd90e-1252602548.ap-shanghai.app.tcloudbase.com/preset-library/releases/latest?packageName=cc.huevia.next&channel=beta&versionCode=238&sdk=35",
+    "clientVersionCode": 238,
+    "response": {
+      "schemaVersion": 1,
+      "channel": "beta",
+      "release": {
+        "abis": [
+          "arm64-v8a"
+        ],
+        "minSdk": 26,
+        "sha256": "cc10f96b9e15d0aa79cc6e41e8cbd1e98e2106316bbf1dc8c247b34e80438d50",
+        "byteLength": 53739302,
+        "packageName": "cc.huevia.next",
+        "versionCode": 239,
+        "versionName": "0.31.0-dev",
+        "signerSha256": "76398947a8b493df81ebf2e90ad7b62e3eefee5fcf6cf865feaaa9bef8127b75",
+        "signatureSchemes": [
+          2
+        ],
+        "platform": "android",
+        "createdAt": "2026-11-17T22:17:37.430297+08:00",
+        "publishedAt": "2026-11-17T23:11:11.412389+08:00",
+        "withdrawnAt": null,
+        "notes": "Huevia 239 更新说明\n\n【拼图与修图】\n• 拼图采用暖白陶土新样式，布局示例显示当前所选照片。\n• 完善拼图、模板和长图拼接，支持滤镜、画布调节、文字及照片管理。\n• 支持整图拖动、双指缩放和适应画布；工具面板可上下拖动或一键收起。\n• 单张照片裁切与整图查看分开操作，清空文字后也能正常退出移动模式。\n• 修复拼图保存时的原图校验误报，支持保存到手机相册或继续修图。\n• 优化调色盘展开、应用、原图对比和调节菜单位置；完善光影调节入口。\n• 边框可选择是否显示镜头信息。\n\n【相册与相机】\n• 手机相册增加全部、图片、实况、RAW分类和相册选择，移除视频分类。\n• 优化USB连接、预设导入及边拍边传相关流程。\n• 完善NP3参数解析和色彩表现；导入前列表提示相机不支持的参数，并转换可用部分。\n• 断开相机前增加确认；删除预设槽位后停留在九宫格，方便继续操作。\n\n【其他优化】\n• 优化启动更新提醒与下载失败重试。\n• 改善小屏、大字体、弹窗和工具面板的显示。\n\n相机功能受机型、系统与连接方式影响，请按实际设备支持情况使用。",
+        "id": "3d4a45cc-81d2-4ddf-b362-ef4094d8505a",
+        "channel": "beta",
+        "revision": 2,
+        "mandatory": false,
+        "downloadUrl": "https://nikon-d8girdjsr252fd90e-1252602548.ap-shanghai.app.tcloudbase.com/preset-library/next/releases/3d4a45cc-81d2-4ddf-b362-ef4094d8505a/file"
+      },
+      "reason": "available",
+      "updateAvailable": true,
+      "updateRequired": false
+    }
+  },
+  {
+    "url": "https://nikon-d8girdjsr252fd90e-1252602548.ap-shanghai.app.tcloudbase.com/preset-library/releases/latest?packageName=cc.huevia.next&channel=beta&versionCode=239&sdk=35",
+    "clientVersionCode": 239,
+    "response": {
+      "schemaVersion": 1,
+      "channel": "beta",
+      "release": {
+        "abis": [
+          "arm64-v8a"
+        ],
+        "minSdk": 26,
+        "sha256": "cc10f96b9e15d0aa79cc6e41e8cbd1e98e2106316bbf1dc8c247b34e80438d50",
+        "byteLength": 53739302,
+        "packageName": "cc.huevia.next",
+        "versionCode": 239,
+        "versionName": "0.31.0-dev",
+        "signerSha256": "76398947a8b493df81ebf2e90ad7b62e3eefee5fcf6cf865feaaa9bef8127b75",
+        "signatureSchemes": [
+          2
+        ],
+        "platform": "android",
+        "createdAt": "2026-11-17T22:17:37.430297+08:00",
+        "publishedAt": "2026-11-17T23:11:11.412389+08:00",
+        "withdrawnAt": null,
+        "notes": "Huevia 239 更新说明\n\n【拼图与修图】\n• 拼图采用暖白陶土新样式，布局示例显示当前所选照片。\n• 完善拼图、模板和长图拼接，支持滤镜、画布调节、文字及照片管理。\n• 支持整图拖动、双指缩放和适应画布；工具面板可上下拖动或一键收起。\n• 单张照片裁切与整图查看分开操作，清空文字后也能正常退出移动模式。\n• 修复拼图保存时的原图校验误报，支持保存到手机相册或继续修图。\n• 优化调色盘展开、应用、原图对比和调节菜单位置；完善光影调节入口。\n• 边框可选择是否显示镜头信息。\n\n【相册与相机】\n• 手机相册增加全部、图片、实况、RAW分类和相册选择，移除视频分类。\n• 优化USB连接、预设导入及边拍边传相关流程。\n• 完善NP3参数解析和色彩表现；导入前列表提示相机不支持的参数，并转换可用部分。\n• 断开相机前增加确认；删除预设槽位后停留在九宫格，方便继续操作。\n\n【其他优化】\n• 优化启动更新提醒与下载失败重试。\n• 改善小屏、大字体、弹窗和工具面板的显示。\n\n相机功能受机型、系统与连接方式影响，请按实际设备支持情况使用。",
+        "id": "3d4a45cc-81d2-4ddf-b362-ef4094d8505a",
+        "channel": "beta",
+        "revision": 2,
+        "mandatory": false,
+        "downloadUrl": "https://nikon-d8girdjsr252fd90e-1252602548.ap-shanghai.app.tcloudbase.com/preset-library/next/releases/3d4a45cc-81d2-4ddf-b362-ef4094d8505a/file"
+      },
+      "reason": "current",
+      "updateAvailable": false,
+      "updateRequired": false
+    }
+  },
+  {
+    "url": "https://huevia.cc/preset-library/releases/latest?packageName=cc.huevia.next&channel=beta&versionCode=229&sdk=35",
+    "clientVersionCode": 229,
+    "response": {
+      "schemaVersion": 1,
+      "channel": "beta",
+      "release": {
+        "abis": [
+          "arm64-v8a"
+        ],
+        "minSdk": 26,
+        "sha256": "cc10f96b9e15d0aa79cc6e41e8cbd1e98e2106316bbf1dc8c247b34e80438d50",
+        "byteLength": 53739302,
+        "packageName": "cc.huevia.next",
+        "versionCode": 239,
+        "versionName": "0.31.0-dev",
+        "signerSha256": "76398947a8b493df81ebf2e90ad7b62e3eefee5fcf6cf865feaaa9bef8127b75",
+        "signatureSchemes": [
+          2
+        ],
+        "platform": "android",
+        "createdAt": "2026-11-17T22:17:37.430297+08:00",
+        "publishedAt": "2026-11-17T23:11:11.412389+08:00",
+        "withdrawnAt": null,
+        "notes": "Huevia 239 更新说明\n\n【拼图与修图】\n• 拼图采用暖白陶土新样式，布局示例显示当前所选照片。\n• 完善拼图、模板和长图拼接，支持滤镜、画布调节、文字及照片管理。\n• 支持整图拖动、双指缩放和适应画布；工具面板可上下拖动或一键收起。\n• 单张照片裁切与整图查看分开操作，清空文字后也能正常退出移动模式。\n• 修复拼图保存时的原图校验误报，支持保存到手机相册或继续修图。\n• 优化调色盘展开、应用、原图对比和调节菜单位置；完善光影调节入口。\n• 边框可选择是否显示镜头信息。\n\n【相册与相机】\n• 手机相册增加全部、图片、实况、RAW分类和相册选择，移除视频分类。\n• 优化USB连接、预设导入及边拍边传相关流程。\n• 完善NP3参数解析和色彩表现；导入前列表提示相机不支持的参数，并转换可用部分。\n• 断开相机前增加确认；删除预设槽位后停留在九宫格，方便继续操作。\n\n【其他优化】\n• 优化启动更新提醒与下载失败重试。\n• 改善小屏、大字体、弹窗和工具面板的显示。\n\n相机功能受机型、系统与连接方式影响，请按实际设备支持情况使用。",
+        "id": "3d4a45cc-81d2-4ddf-b362-ef4094d8505a",
+        "channel": "beta",
+        "revision": 2,
+        "mandatory": false,
+        "downloadUrl": "https://nikon-d8girdjsr252fd90e-1252602548.ap-shanghai.app.tcloudbase.com/preset-library/next/releases/3d4a45cc-81d2-4ddf-b362-ef4094d8505a/file"
+      },
+      "reason": "available",
+      "updateAvailable": true,
+      "updateRequired": false
+    }
+  },
+  {
+    "url": "https://huevia.cc/preset-library/releases/latest?packageName=cc.huevia.next&channel=beta&versionCode=238&sdk=35",
+    "clientVersionCode": 238,
+    "response": {
+      "schemaVersion": 1,
+      "channel": "beta",
+      "release": {
+        "abis": [
+          "arm64-v8a"
+        ],
+        "minSdk": 26,
+        "sha256": "cc10f96b9e15d0aa79cc6e41e8cbd1e98e2106316bbf1dc8c247b34e80438d50",
+        "byteLength": 53739302,
+        "packageName": "cc.huevia.next",
+        "versionCode": 239,
+        "versionName": "0.31.0-dev",
+        "signerSha256": "76398947a8b493df81ebf2e90ad7b62e3eefee5fcf6cf865feaaa9bef8127b75",
+        "signatureSchemes": [
+          2
+        ],
+        "platform": "android",
+        "createdAt": "2026-11-17T22:17:37.430297+08:00",
+        "publishedAt": "2026-11-17T23:11:11.412389+08:00",
+        "withdrawnAt": null,
+        "notes": "Huevia 239 更新说明\n\n【拼图与修图】\n• 拼图采用暖白陶土新样式，布局示例显示当前所选照片。\n• 完善拼图、模板和长图拼接，支持滤镜、画布调节、文字及照片管理。\n• 支持整图拖动、双指缩放和适应画布；工具面板可上下拖动或一键收起。\n• 单张照片裁切与整图查看分开操作，清空文字后也能正常退出移动模式。\n• 修复拼图保存时的原图校验误报，支持保存到手机相册或继续修图。\n• 优化调色盘展开、应用、原图对比和调节菜单位置；完善光影调节入口。\n• 边框可选择是否显示镜头信息。\n\n【相册与相机】\n• 手机相册增加全部、图片、实况、RAW分类和相册选择，移除视频分类。\n• 优化USB连接、预设导入及边拍边传相关流程。\n• 完善NP3参数解析和色彩表现；导入前列表提示相机不支持的参数，并转换可用部分。\n• 断开相机前增加确认；删除预设槽位后停留在九宫格，方便继续操作。\n\n【其他优化】\n• 优化启动更新提醒与下载失败重试。\n• 改善小屏、大字体、弹窗和工具面板的显示。\n\n相机功能受机型、系统与连接方式影响，请按实际设备支持情况使用。",
+        "id": "3d4a45cc-81d2-4ddf-b362-ef4094d8505a",
+        "channel": "beta",
+        "revision": 2,
+        "mandatory": false,
+        "downloadUrl": "https://nikon-d8girdjsr252fd90e-1252602548.ap-shanghai.app.tcloudbase.com/preset-library/next/releases/3d4a45cc-81d2-4ddf-b362-ef4094d8505a/file"
+      },
+      "reason": "available",
+      "updateAvailable": true,
+      "updateRequired": false
+    }
+  },
+  {
+    "url": "https://huevia.cc/preset-library/releases/latest?packageName=cc.huevia.next&channel=beta&versionCode=239&sdk=35",
+    "clientVersionCode": 239,
+    "response": {
+      "schemaVersion": 1,
+      "channel": "beta",
+      "release": {
+        "abis": [
+          "arm64-v8a"
+        ],
+        "minSdk": 26,
+        "sha256": "cc10f96b9e15d0aa79cc6e41e8cbd1e98e2106316bbf1dc8c247b34e80438d50",
+        "byteLength": 53739302,
+        "packageName": "cc.huevia.next",
+        "versionCode": 239,
+        "versionName": "0.31.0-dev",
+        "signerSha256": "76398947a8b493df81ebf2e90ad7b62e3eefee5fcf6cf865feaaa9bef8127b75",
+        "signatureSchemes": [
+          2
+        ],
+        "platform": "android",
+        "createdAt": "2026-11-17T22:17:37.430297+08:00",
+        "publishedAt": "2026-11-17T23:11:11.412389+08:00",
+        "withdrawnAt": null,
+        "notes": "Huevia 239 更新说明\n\n【拼图与修图】\n• 拼图采用暖白陶土新样式，布局示例显示当前所选照片。\n• 完善拼图、模板和长图拼接，支持滤镜、画布调节、文字及照片管理。\n• 支持整图拖动、双指缩放和适应画布；工具面板可上下拖动或一键收起。\n• 单张照片裁切与整图查看分开操作，清空文字后也能正常退出移动模式。\n• 修复拼图保存时的原图校验误报，支持保存到手机相册或继续修图。\n• 优化调色盘展开、应用、原图对比和调节菜单位置；完善光影调节入口。\n• 边框可选择是否显示镜头信息。\n\n【相册与相机】\n• 手机相册增加全部、图片、实况、RAW分类和相册选择，移除视频分类。\n• 优化USB连接、预设导入及边拍边传相关流程。\n• 完善NP3参数解析和色彩表现；导入前列表提示相机不支持的参数，并转换可用部分。\n• 断开相机前增加确认；删除预设槽位后停留在九宫格，方便继续操作。\n\n【其他优化】\n• 优化启动更新提醒与下载失败重试。\n• 改善小屏、大字体、弹窗和工具面板的显示。\n\n相机功能受机型、系统与连接方式影响，请按实际设备支持情况使用。",
+        "id": "3d4a45cc-81d2-4ddf-b362-ef4094d8505a",
+        "channel": "beta",
+        "revision": 2,
+        "mandatory": false,
+        "downloadUrl": "https://nikon-d8girdjsr252fd90e-1252602548.ap-shanghai.app.tcloudbase.com/preset-library/next/releases/3d4a45cc-81d2-4ddf-b362-ef4094d8505a/file"
+      },
+      "reason": "current",
+      "updateAvailable": false,
+      "updateRequired": false
+    }
+  },
+  {
+    "url": "https://nikon-d8girdjsr252fd90e-1252602548.ap-shanghai.app.tcloudbase.com/preset-library/ios/releases/latest?bundleId=cc.huevia.next&channel=beta&versionCode=229&sdk=35",
+    "clientVersionCode": 229,
+    "response": {
+      "schemaVersion": 1,
+      "channel": "beta",
+      "release": {
+        "schema": 1,
+        "sha256": "6a44168b53c6606f1cdc07addb6ff5fc99c4491ac58cb15fcde16a9967707bc4",
+        "bundleId": "cc.huevia.next",
+        "platform": "ios",
+        "byteLength": 65404712,
+        "minimumIOS": "16.0",
+        "versionCode": 239,
+        "versionName": "0.31.0",
+        "distribution": "unsigned-ipa",
+        "createdAt": "2026-11-18T01:52:59.813437+08:00",
+        "publishedAt": "2026-11-18T01:54:42.624737+08:00",
+        "withdrawnAt": null,
+        "notes": "Huevia 239 更新说明\n\n【拼图与修图】\n• 拼图采用暖白陶土新样式，布局示例显示当前所选照片。\n• 完善拼图、模板和长图拼接，支持滤镜、画布调节、文字及照片管理。\n• 支持整图拖动、双指缩放和适应画布；工具面板可上下拖动或一键收起。\n• 单张照片裁切与整图查看分开操作，清空文字后也能正常退出移动模式。\n• 修复拼图保存时的原图校验误报，支持保存到手机相册或继续修图。\n• 优化调色盘展开、应用、原图对比和调节菜单位置；完善光影调节入口。\n• 边框可选择是否显示镜头信息。\n\n【相册与相机】\n• 手机相册增加全部、图片、实况、RAW分类和相册选择，移除视频分类。\n• 优化USB连接、预设导入及边拍边传相关流程。\n• 完善NP3参数解析和色彩表现；导入前列表提示相机不支持的参数，并转换可用部分。\n• 断开相机前增加确认；删除预设槽位后停留在九宫格，方便继续操作。\n\n【其他优化】\n• 优化启动更新提醒与下载失败重试。\n• 改善小屏、大字体、弹窗和工具面板的显示。\n\n相机功能受机型、系统与连接方式影响，请按实际设备支持情况使用。\n\n此 iOS 包为未签名 IPA，需要自行签名后安装。",
+        "id": "2fb3f471-8524-4746-9df4-518cf1683009",
+        "channel": "beta",
+        "revision": 2,
+        "downloadUrl": "https://nikon-d8girdjsr252fd90e-1252602548.ap-shanghai.app.tcloudbase.com/preset-library/ios/releases/2fb3f471-8524-4746-9df4-518cf1683009/file"
+      },
+      "reason": "available",
+      "updateAvailable": true,
+      "updateRequired": false
+    }
+  },
+  {
+    "url": "https://nikon-d8girdjsr252fd90e-1252602548.ap-shanghai.app.tcloudbase.com/preset-library/ios/releases/latest?bundleId=cc.huevia.next&channel=beta&versionCode=238&sdk=35",
+    "clientVersionCode": 238,
+    "response": {
+      "schemaVersion": 1,
+      "channel": "beta",
+      "release": {
+        "schema": 1,
+        "sha256": "6a44168b53c6606f1cdc07addb6ff5fc99c4491ac58cb15fcde16a9967707bc4",
+        "bundleId": "cc.huevia.next",
+        "platform": "ios",
+        "byteLength": 65404712,
+        "minimumIOS": "16.0",
+        "versionCode": 239,
+        "versionName": "0.31.0",
+        "distribution": "unsigned-ipa",
+        "createdAt": "2026-11-18T01:52:59.813437+08:00",
+        "publishedAt": "2026-11-18T01:54:42.624737+08:00",
+        "withdrawnAt": null,
+        "notes": "Huevia 239 更新说明\n\n【拼图与修图】\n• 拼图采用暖白陶土新样式，布局示例显示当前所选照片。\n• 完善拼图、模板和长图拼接，支持滤镜、画布调节、文字及照片管理。\n• 支持整图拖动、双指缩放和适应画布；工具面板可上下拖动或一键收起。\n• 单张照片裁切与整图查看分开操作，清空文字后也能正常退出移动模式。\n• 修复拼图保存时的原图校验误报，支持保存到手机相册或继续修图。\n• 优化调色盘展开、应用、原图对比和调节菜单位置；完善光影调节入口。\n• 边框可选择是否显示镜头信息。\n\n【相册与相机】\n• 手机相册增加全部、图片、实况、RAW分类和相册选择，移除视频分类。\n• 优化USB连接、预设导入及边拍边传相关流程。\n• 完善NP3参数解析和色彩表现；导入前列表提示相机不支持的参数，并转换可用部分。\n• 断开相机前增加确认；删除预设槽位后停留在九宫格，方便继续操作。\n\n【其他优化】\n• 优化启动更新提醒与下载失败重试。\n• 改善小屏、大字体、弹窗和工具面板的显示。\n\n相机功能受机型、系统与连接方式影响，请按实际设备支持情况使用。\n\n此 iOS 包为未签名 IPA，需要自行签名后安装。",
+        "id": "2fb3f471-8524-4746-9df4-518cf1683009",
+        "channel": "beta",
+        "revision": 2,
+        "downloadUrl": "https://nikon-d8girdjsr252fd90e-1252602548.ap-shanghai.app.tcloudbase.com/preset-library/ios/releases/2fb3f471-8524-4746-9df4-518cf1683009/file"
+      },
+      "reason": "available",
+      "updateAvailable": true,
+      "updateRequired": false
+    }
+  },
+  {
+    "url": "https://nikon-d8girdjsr252fd90e-1252602548.ap-shanghai.app.tcloudbase.com/preset-library/ios/releases/latest?bundleId=cc.huevia.next&channel=beta&versionCode=239&sdk=35",
+    "clientVersionCode": 239,
+    "response": {
+      "schemaVersion": 1,
+      "channel": "beta",
+      "release": {
+        "schema": 1,
+        "sha256": "6a44168b53c6606f1cdc07addb6ff5fc99c4491ac58cb15fcde16a9967707bc4",
+        "bundleId": "cc.huevia.next",
+        "platform": "ios",
+        "byteLength": 65404712,
+        "minimumIOS": "16.0",
+        "versionCode": 239,
+        "versionName": "0.31.0",
+        "distribution": "unsigned-ipa",
+        "createdAt": "2026-11-18T01:52:59.813437+08:00",
+        "publishedAt": "2026-11-18T01:54:42.624737+08:00",
+        "withdrawnAt": null,
+        "notes": "Huevia 239 更新说明\n\n【拼图与修图】\n• 拼图采用暖白陶土新样式，布局示例显示当前所选照片。\n• 完善拼图、模板和长图拼接，支持滤镜、画布调节、文字及照片管理。\n• 支持整图拖动、双指缩放和适应画布；工具面板可上下拖动或一键收起。\n• 单张照片裁切与整图查看分开操作，清空文字后也能正常退出移动模式。\n• 修复拼图保存时的原图校验误报，支持保存到手机相册或继续修图。\n• 优化调色盘展开、应用、原图对比和调节菜单位置；完善光影调节入口。\n• 边框可选择是否显示镜头信息。\n\n【相册与相机】\n• 手机相册增加全部、图片、实况、RAW分类和相册选择，移除视频分类。\n• 优化USB连接、预设导入及边拍边传相关流程。\n• 完善NP3参数解析和色彩表现；导入前列表提示相机不支持的参数，并转换可用部分。\n• 断开相机前增加确认；删除预设槽位后停留在九宫格，方便继续操作。\n\n【其他优化】\n• 优化启动更新提醒与下载失败重试。\n• 改善小屏、大字体、弹窗和工具面板的显示。\n\n相机功能受机型、系统与连接方式影响，请按实际设备支持情况使用。\n\n此 iOS 包为未签名 IPA，需要自行签名后安装。",
+        "id": "2fb3f471-8524-4746-9df4-518cf1683009",
+        "channel": "beta",
+        "revision": 2,
+        "downloadUrl": "https://nikon-d8girdjsr252fd90e-1252602548.ap-shanghai.app.tcloudbase.com/preset-library/ios/releases/2fb3f471-8524-4746-9df4-518cf1683009/file"
+      },
+      "reason": "current",
+      "updateAvailable": false,
+      "updateRequired": false
+    }
+  },
+  {
+    "url": "https://huevia.cc/preset-library/ios/releases/latest?bundleId=cc.huevia.next&channel=beta&versionCode=229&sdk=35",
+    "clientVersionCode": 229,
+    "response": {
+      "schemaVersion": 1,
+      "channel": "beta",
+      "release": {
+        "schema": 1,
+        "sha256": "6a44168b53c6606f1cdc07addb6ff5fc99c4491ac58cb15fcde16a9967707bc4",
+        "bundleId": "cc.huevia.next",
+        "platform": "ios",
+        "byteLength": 65404712,
+        "minimumIOS": "16.0",
+        "versionCode": 239,
+        "versionName": "0.31.0",
+        "distribution": "unsigned-ipa",
+        "createdAt": "2026-11-18T01:52:59.813437+08:00",
+        "publishedAt": "2026-11-18T01:54:42.624737+08:00",
+        "withdrawnAt": null,
+        "notes": "Huevia 239 更新说明\n\n【拼图与修图】\n• 拼图采用暖白陶土新样式，布局示例显示当前所选照片。\n• 完善拼图、模板和长图拼接，支持滤镜、画布调节、文字及照片管理。\n• 支持整图拖动、双指缩放和适应画布；工具面板可上下拖动或一键收起。\n• 单张照片裁切与整图查看分开操作，清空文字后也能正常退出移动模式。\n• 修复拼图保存时的原图校验误报，支持保存到手机相册或继续修图。\n• 优化调色盘展开、应用、原图对比和调节菜单位置；完善光影调节入口。\n• 边框可选择是否显示镜头信息。\n\n【相册与相机】\n• 手机相册增加全部、图片、实况、RAW分类和相册选择，移除视频分类。\n• 优化USB连接、预设导入及边拍边传相关流程。\n• 完善NP3参数解析和色彩表现；导入前列表提示相机不支持的参数，并转换可用部分。\n• 断开相机前增加确认；删除预设槽位后停留在九宫格，方便继续操作。\n\n【其他优化】\n• 优化启动更新提醒与下载失败重试。\n• 改善小屏、大字体、弹窗和工具面板的显示。\n\n相机功能受机型、系统与连接方式影响，请按实际设备支持情况使用。\n\n此 iOS 包为未签名 IPA，需要自行签名后安装。",
+        "id": "2fb3f471-8524-4746-9df4-518cf1683009",
+        "channel": "beta",
+        "revision": 2,
+        "downloadUrl": "https://nikon-d8girdjsr252fd90e-1252602548.ap-shanghai.app.tcloudbase.com/preset-library/ios/releases/2fb3f471-8524-4746-9df4-518cf1683009/file"
+      },
+      "reason": "available",
+      "updateAvailable": true,
+      "updateRequired": false
+    }
+  },
+  {
+    "url": "https://huevia.cc/preset-library/ios/releases/latest?bundleId=cc.huevia.next&channel=beta&versionCode=238&sdk=35",
+    "clientVersionCode": 238,
+    "response": {
+      "schemaVersion": 1,
+      "channel": "beta",
+      "release": {
+        "schema": 1,
+        "sha256": "6a44168b53c6606f1cdc07addb6ff5fc99c4491ac58cb15fcde16a9967707bc4",
+        "bundleId": "cc.huevia.next",
+        "platform": "ios",
+        "byteLength": 65404712,
+        "minimumIOS": "16.0",
+        "versionCode": 239,
+        "versionName": "0.31.0",
+        "distribution": "unsigned-ipa",
+        "createdAt": "2026-11-18T01:52:59.813437+08:00",
+        "publishedAt": "2026-11-18T01:54:42.624737+08:00",
+        "withdrawnAt": null,
+        "notes": "Huevia 239 更新说明\n\n【拼图与修图】\n• 拼图采用暖白陶土新样式，布局示例显示当前所选照片。\n• 完善拼图、模板和长图拼接，支持滤镜、画布调节、文字及照片管理。\n• 支持整图拖动、双指缩放和适应画布；工具面板可上下拖动或一键收起。\n• 单张照片裁切与整图查看分开操作，清空文字后也能正常退出移动模式。\n• 修复拼图保存时的原图校验误报，支持保存到手机相册或继续修图。\n• 优化调色盘展开、应用、原图对比和调节菜单位置；完善光影调节入口。\n• 边框可选择是否显示镜头信息。\n\n【相册与相机】\n• 手机相册增加全部、图片、实况、RAW分类和相册选择，移除视频分类。\n• 优化USB连接、预设导入及边拍边传相关流程。\n• 完善NP3参数解析和色彩表现；导入前列表提示相机不支持的参数，并转换可用部分。\n• 断开相机前增加确认；删除预设槽位后停留在九宫格，方便继续操作。\n\n【其他优化】\n• 优化启动更新提醒与下载失败重试。\n• 改善小屏、大字体、弹窗和工具面板的显示。\n\n相机功能受机型、系统与连接方式影响，请按实际设备支持情况使用。\n\n此 iOS 包为未签名 IPA，需要自行签名后安装。",
+        "id": "2fb3f471-8524-4746-9df4-518cf1683009",
+        "channel": "beta",
+        "revision": 2,
+        "downloadUrl": "https://nikon-d8girdjsr252fd90e-1252602548.ap-shanghai.app.tcloudbase.com/preset-library/ios/releases/2fb3f471-8524-4746-9df4-518cf1683009/file"
+      },
+      "reason": "available",
+      "updateAvailable": true,
+      "updateRequired": false
+    }
+  },
+  {
+    "url": "https://huevia.cc/preset-library/ios/releases/latest?bundleId=cc.huevia.next&channel=beta&versionCode=239&sdk=35",
+    "clientVersionCode": 239,
+    "response": {
+      "schemaVersion": 1,
+      "channel": "beta",
+      "release": {
+        "schema": 1,
+        "sha256": "6a44168b53c6606f1cdc07addb6ff5fc99c4491ac58cb15fcde16a9967707bc4",
+        "bundleId": "cc.huevia.next",
+        "platform": "ios",
+        "byteLength": 65404712,
+        "minimumIOS": "16.0",
+        "versionCode": 239,
+        "versionName": "0.31.0",
+        "distribution": "unsigned-ipa",
+        "createdAt": "2026-11-18T01:52:59.813437+08:00",
+        "publishedAt": "2026-11-18T01:54:42.624737+08:00",
+        "withdrawnAt": null,
+        "notes": "Huevia 239 更新说明\n\n【拼图与修图】\n• 拼图采用暖白陶土新样式，布局示例显示当前所选照片。\n• 完善拼图、模板和长图拼接，支持滤镜、画布调节、文字及照片管理。\n• 支持整图拖动、双指缩放和适应画布；工具面板可上下拖动或一键收起。\n• 单张照片裁切与整图查看分开操作，清空文字后也能正常退出移动模式。\n• 修复拼图保存时的原图校验误报，支持保存到手机相册或继续修图。\n• 优化调色盘展开、应用、原图对比和调节菜单位置；完善光影调节入口。\n• 边框可选择是否显示镜头信息。\n\n【相册与相机】\n• 手机相册增加全部、图片、实况、RAW分类和相册选择，移除视频分类。\n• 优化USB连接、预设导入及边拍边传相关流程。\n• 完善NP3参数解析和色彩表现；导入前列表提示相机不支持的参数，并转换可用部分。\n• 断开相机前增加确认；删除预设槽位后停留在九宫格，方便继续操作。\n\n【其他优化】\n• 优化启动更新提醒与下载失败重试。\n• 改善小屏、大字体、弹窗和工具面板的显示。\n\n相机功能受机型、系统与连接方式影响，请按实际设备支持情况使用。\n\n此 iOS 包为未签名 IPA，需要自行签名后安装。",
+        "id": "2fb3f471-8524-4746-9df4-518cf1683009",
+        "channel": "beta",
+        "revision": 2,
+        "downloadUrl": "https://nikon-d8girdjsr252fd90e-1252602548.ap-shanghai.app.tcloudbase.com/preset-library/ios/releases/2fb3f471-8524-4746-9df4-518cf1683009/file"
+      },
+      "reason": "current",
+      "updateAvailable": false,
+      "updateRequired": false
+    }
+  }
+]

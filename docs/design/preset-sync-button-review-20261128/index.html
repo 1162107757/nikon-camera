@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Huevia · 我的预设同步入口</title>
+<style>
+  :root {
+    color-scheme: light;
+    --paper: #f8f7f4;
+    --ink: #242320;
+    --sub: #635d53;
+    --stone: #eeece6;
+    --line: #ded9cf;
+    --white: #fff;
+    --alert: #a04532;
+    --alert-bg: #f5e7df;
+    font-family: 'Microsoft YaHei UI', 'PingFang SC', system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; color: var(--ink); background: #eae8e2; }
+  h1, h2, p, figure { margin: 0; }
+  button { border: 0; font: inherit; color: inherit; cursor: pointer; }
+  button:focus-visible { outline: 2px solid #706b55; outline-offset: 3px; }
+  svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+  .board { max-width: 1260px; margin: 0 auto; padding: 32px 43px 22px; }
+  .board-header { display: flex; justify-content: space-between; align-items: end; flex-wrap: wrap; gap: 12px; padding-bottom: 22px; }
+  .brand { font: 650 15px/1 'Segoe UI', sans-serif; letter-spacing: .09em; color: #4e5042; margin-bottom: 10px; }
+  h1 { font-size: clamp(24px, 3vw, 34px); letter-spacing: -.035em; line-height: 1.2; }
+  .board-header > p { font-size: 12px; color: var(--sub); margin: 0 0 3px; }
+  .variants { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 21px; }
+  .variant-copy { padding: 0 4px 12px; }
+  .variant-copy h2 { display: flex; align-items: center; gap: 8px; font-size: 17px; line-height: 1.35; }
+  .variant-copy p { margin-top: 5px; font-size: 12px; color: var(--sub); }
+  .letter { border-radius: 7px; background: #dbd8ce; color: #3b3b31; width: 23px; height: 23px; display: grid; place-items: center; font: 700 13px/1 'Segoe UI', sans-serif; }
+  .phone { height: 735px; position: relative; overflow: hidden; border-radius: 32px; background: var(--paper); border: 1px solid #d6d1c6; box-shadow: 0 11px 32px #3e372323; }
+  .status { height: 42px; padding: 0 22px; display: flex; justify-content: space-between; align-items: center; font: 650 13px/1 'Segoe UI', sans-serif; }
+  .indicators { display: flex; align-items: center; gap: 4px; }
+  .indicators svg { width: 15px; height: 15px; }
+  .indicators svg:last-child { width: 22px; }
+  .toolbar { min-height: 50px; display: grid; grid-template-columns: 44px 1fr 84px; align-items: center; padding-inline: 13px; }
+  .toolbar h2 { text-align: center; padding-left: 40px; font-size: 17px; white-space: nowrap; }
+  .toolbar-actions { display: flex; justify-content: flex-end; align-items: center; gap: 2px; }
+  .icon { display: inline-grid; place-items: center; padding: 0; width: 40px; height: 40px; border-radius: 50%; background: transparent; }
+  .icon.filled { background: var(--stone); }
+  .tabs { margin: 3px 17px 0; border-radius: 23px; height: 44px; display: grid; grid-template-columns: 1fr 1fr; padding: 4px; background: var(--stone); }
+  .tabs span { display: grid; place-items: center; font-size: 13px; color: var(--sub); }
+  .tabs .selected { background: var(--white); border-radius: 20px; font-weight: 700; color: var(--ink); box-shadow: 0 1px 4px #39322013; }
+  .scroll { height: calc(100% - 139px); overflow-y: auto; scrollbar-width: none; padding: 0 17px 103px; }
+  .scroll::-webkit-scrollbar { display: none; }
+  .chips { display: flex; align-items: center; gap: 5px; margin: 12px 0 2px; min-height: 38px; overflow: hidden; }
+  .chips span { min-width: 47px; border-radius: 20px; padding: 7px 11px; white-space: nowrap; text-align: center; background: var(--stone); font-size: 11px; }
+  .chips .selected { background: var(--ink); color: var(--paper); font-weight: 650; }
+  .library-tools { display: flex; align-items: center; gap: 4px; margin: 1px 0 7px; min-height: 44px; }
+  .library-tools h3 { font-size: 13px; margin: 0 4px 0 0; white-space: nowrap; }
+  .total { color: var(--sub); font-size: 11px; white-space: nowrap; }
+  .spacer { flex: 1; }
+  .gallery { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+  .column { display: flex; flex-direction: column; gap: 13px; min-width: 0; }
+  .photo { position: relative; height: auto; aspect-ratio: 1 / var(--ratio); overflow: hidden; border-radius: 15px; background: #d6d2c8; }
+  .photo img { width: 100%; height: 100%; display: block; object-fit: cover; }
+  .photo .format { position: absolute; right: 8px; bottom: 8px; padding: 3px 5px; font: 650 9px/1.1 'Segoe UI', sans-serif; border-radius: 5px; color: white; background: #212421c9; }
+  .photo .pinned { position: absolute; left: 8px; top: 8px; font-size: 9px; color: var(--ink); background: #f8f6f1ef; padding: 4px 6px; border-radius: 6px; }
+  figcaption { padding: 6px 1px 0; display: flex; flex-direction: column; gap: 3px; }
+  figcaption strong { font-size: 13px; line-height: 1.25; }
+  figcaption small { font-size: 10px; color: var(--sub); line-height: 1.3; }
+  .bottom { position: absolute; bottom: 14px; left: 14px; right: 14px; min-height: 59px; display: grid; grid-template-columns: repeat(4, 1fr); align-items: center; padding: 4px 6px; gap: 4px; border-radius: 34px; background: #fdfcf8f0; border: 1px solid #fff; box-shadow: 0 1px 6px #3b352018, 0 8px 21px #211d1423; backdrop-filter: blur(16px); }
+  .bottom .dest { min-height: 48px; border-radius: 27px; display: flex; flex-direction: column; gap: 3px; justify-content: center; align-items: center; font-size: 10px; color: #625c51; }
+  .bottom .active { color: white; background: var(--ink); }
+  .gesture { position: absolute; bottom: 5px; left: 50%; transform: translateX(-50%); width: 89px; height: 3px; background: #26231f75; border-radius: 4px; }
+  .sync-card { margin: 11px 0 0; width: 100%; display: grid; grid-template-columns: 39px 1fr auto; align-items: center; gap: 10px; padding: 10px; border: 1px solid #e4dfd5; border-radius: 17px; background: #f0eee8; text-align: left; }
+  .sync-card .medallion { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 12px; background: #fffefb; color: #484a38; }
+  .sync-card strong { display: block; font-size: 14px; }
+  .sync-card small { color: var(--alert); display: block; font-size: 11px; margin-top: 4px; }
+  .manage { min-height: 34px; align-items: center; display: inline-flex; gap: 3px; color: #4e4b41; padding: 0 4px 0 8px; font-size: 12px; }
+  .manage svg { width: 13px; height: 13px; }
+  .sync-inline { min-height: 37px; white-space: nowrap; display: inline-flex; align-items: center; gap: 5px; padding: 0 9px; border-radius: 20px; border: 1px solid #e0dbd1; background: #fffefc; font-size: 11px; font-weight: 700; }
+  .sync-inline svg { width: 16px; height: 16px; color: #414536; }
+  .count { display: grid; place-items: center; width: 16px; height: 16px; background: var(--alert-bg); border-radius: 10px; color: var(--alert); font: 650 10px/1 'Segoe UI', sans-serif; }
+  .floating-sync { position: absolute; bottom: 88px; right: 17px; background: transparent; padding: 0; color: #fff; display: flex; flex-direction: column; gap: 4px; align-items: center; }
+  .floating-sync .disc { width: 54px; height: 54px; display: grid; place-items: center; position: relative; border-radius: 50%; background: var(--ink); border: 1px solid #676453; box-shadow: 0 3px 13px #24232055; }
+  .floating-sync .disc svg { width: 25px; height: 25px; }
+  .floating-sync .count { position: absolute; top: -3px; right: -3px; background: var(--alert); color: white; outline: 2px solid var(--paper); }
+  .floating-sync .quick-label { font-size: 10px; font-weight: 650; color: var(--ink); background: #fdfbf6; border: 1px solid #e4dfd5; padding: 3px 7px; border-radius: 10px; box-shadow: 0 2px 6px #24232026; }
+  .notice { position: absolute; bottom: 84px; left: 18px; right: 18px; padding: 10px 13px; border-radius: 12px; color: var(--paper); background: #2b2824; text-align: center; font-size: 11px; z-index: 3; }
+  .board-foot { margin: 14px 3px 3px; color: var(--sub); font-size: 12px; }
+  @media(max-width: 970px) { .board { padding-inline: 18px; } .variants { gap: 15px; } }
+  @media(max-width: 900px) { .variants { grid-template-columns: repeat(auto-fit, minmax(min(100%, 302px), 1fr)); gap: 24px; } .phone { max-width: 420px; margin-inline: auto; } }
+</style>
+</head>
+<body>
+<svg aria-hidden="true" style="display:none" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="cloud" viewBox="0 0 24 24"><path d="M7.2 18.5H5.7a3.7 3.7 0 1 1 .7-7.3 6 6 0 0 1 11.5.8 3.25 3.25 0 0 1 .5 6.5h-1.5M15.3 14.8a3.4 3.4 0 0 0-5.7.6l-.7 1.1m0-2.4v2.4h2.4m5 1.5-.7 1.2a3.4 3.4 0 0 1-5.7.6m4-1.8h2.4v2.4"/></symbol>
+  <symbol id="sync" viewBox="0 0 24 24"><path d="M20 10a8 8 0 0 0-13.6-3.7L4 9m0-4v4h4m-4 5a8 8 0 0 0 13.6 3.7L20 15m0 4v-4h-4"/></symbol>
+  <symbol id="chevron" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+  <symbol id="search" viewBox="0 0 24 24"><circle cx="10.7" cy="10.7" r="6.4"/><path d="m15.4 15.4 4.3 4.3"/></symbol>
+  <symbol id="add" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="filter" viewBox="0 0 24 24"><path d="M4 5h16m-16 7h16M4 19h16m-4-16v4M8 10v4m8 3v4"/></symbol>
+  <symbol id="presets" viewBox="0 0 24 24"><rect x="4" y="4" width="6" height="6" rx="1.2"/><rect x="14" y="4" width="6" height="6" rx="1.2"/><rect x="4" y="14" width="6" height="6" rx="1.2"/><rect x="14" y="14" width="6" height="6" rx="1.2"/></symbol>
+  <symbol id="album" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="m4 16 5-4.5 3.5 3.2 3-3 4.5 4.3"/><circle cx="15.3" cy="9" r="1.2"/></symbol>
+  <symbol id="settings" viewBox="0 0 24 24"><path d="m8.8 4.2 1.2-1h4l1.2 1 .6 1.8 1.8.7 1.8-.2 1.5 3.3-1.1 1.5v1.5l1.1 1.5-1.5 3.3-1.8-.2-1.8.7-.6 1.8-1.2 1h-4l-1.2-1-.6-1.8-1.8-.7-1.8.2-1.5-3.3 1.1-1.5v-1.5L3.1 9.7l1.5-3.3 1.8.2 1.8-.7z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="signal" viewBox="0 0 24 24"><path d="M4 19v-4m5 4v-7m5 7V9m5 10V5"/></symbol>
+  <symbol id="wifi" viewBox="0 0 24 24"><path d="M3 8a14 14 0 0 1 18 0M6 12a9 9 0 0 1 12 0m-9 4a4 4 0 0 1 6 0m-3 4h.01"/></symbol>
+  <symbol id="battery" viewBox="0 0 28 18"><rect x="2" y="4" width="22" height="10" rx="2"/><path d="M27 7v4"/><rect fill="currentColor" stroke="none" x="4" y="6" width="16" height="6" rx="1"/></symbol>
+</svg>
+
+<main class="board">
+  <header class="board-header">
+    <div><p class="brand">Huevia</p><h1>我的预设 · 同步入口</h1></div>
+    <p>同一页面，三种入口位置</p>
+  </header>
+  <div class="variants"></div>
+  <footer class="board-foot">示例状态为已登录，存在 2 项同步差异。点击入口可打开个人预设同步。</footer>
+</main>
+<script>
+  const icon = (name) => `<svg aria-hidden="true"><use href="#${name}"/></svg>`;
+  const photos = [
+    [['rainy-tokyo', '夜雨街巷', '夜景', 'NP3', 1.12, '置顶'], ['sunlit-forest', '松林晨雾', '风景', 'NCP', .91], ['breakfast', '周日早晨', '日常', 'NP2', 1.1]],
+    [['alpine-lake', '雪线漫游', '风景', 'NP2', .94], ['portrait-smile', '暖光人像', '人像', 'NP3', 1.14], ['coastal-water', '浅海微风', '风景', 'NCP', 1.05]],
+  ];
+  const variants = [
+    {id: 'A', name: '状态卡', note: '入口在分类上方，直接读到同步状态。'},
+    {id: 'B', name: '工具栏胶囊', note: '放在筛选旁边，顶部少占一行。'},
+    {id: 'C', name: '圆形悬浮入口', note: '靠近拇指，滚动时仍能打开。'},
+  ];
+  const syncLabel = '预设同步，2 项差异待处理';
+  const count = '<span class="count" aria-hidden="true">2</span>';
+  const row = `<button class="sync-card sync-trigger" aria-label="${syncLabel}"><span class="medallion">${icon('cloud')}</span><span><strong>预设同步</strong><small>2 项同步差异待处理</small></span><span class="manage">管理 ${icon('chevron')}</span></button>`;
+  const chip = `<button class="sync-inline sync-trigger" aria-label="${syncLabel}">${icon('cloud')} 预设同步 ${count}</button>`;
+  const floating = `<button class="floating-sync sync-trigger" aria-label="${syncLabel}"><span class="disc">${icon('cloud')}${count}</span><span class="quick-label">预设同步</span></button>`;
+  const gallery = photos.map((column) => `<div class="column">${column.map(([asset, title, category, format, ratio, pin]) =>
+    `<figure><div class="photo" style="--ratio:${ratio}"><img alt="" src="../../../app/src/main/assets/preset-showcase/${asset}.jpg">${pin ? `<span class="pinned">${pin}</span>` : ''}<span class="format">${format}</span></div><figcaption><strong>${title}</strong><small>${category}</small></figcaption></figure>`).join('')}</div>`).join('');
+  const navigation = [['presets','预设'], ['sync','同步'], ['album','相册'], ['settings','设置']].map(([glyph, label], i) => `<span class="dest ${i === 0 ? 'active' : ''}">${icon(glyph)}<span>${label}</span></span>`).join('');
+  document.querySelector('.variants').innerHTML = variants.map(({id, name, note}) => `
+    <section id="option-${id}">
+      <header class="variant-copy"><h2><span class="letter">${id}</span>${name}</h2><p>${note}</p></header>
+      <div class="phone">
+        <div class="status"><time>9:41</time><span class="indicators">${icon('signal')}${icon('wifi')}${icon('battery')}</span></div>
+        <div class="toolbar"><span></span><h2>预设</h2><span class="toolbar-actions"><button class="icon" aria-label="搜索预设">${icon('search')}</button><button class="icon filled" aria-label="导入本地预设">${icon('add')}</button></span></div>
+        <div class="tabs"><span>在线预设</span><span class="selected">我的预设</span></div>
+        <div class="scroll">
+          ${id === 'A' ? row : ''}
+          <div class="chips"><span class="selected">全部</span><span>风景</span><span>人像</span><span>夜景</span><span>胶片</span></div>
+          <div class="library-tools"><h3>我的色彩</h3><span class="total">28 份</span><span class="spacer"></span>${id === 'B' ? chip : ''}<button class="icon" aria-label="筛选预设">${icon('filter')}</button></div>
+          <div class="gallery">${gallery}</div>
+        </div>
+        ${id === 'C' ? floating : ''}
+        <div class="bottom" aria-label="底部导航">${navigation}</div>
+        <div class="gesture"></div>
+        <div class="notice" role="status" hidden>打开「个人预设同步」</div>
+      </div>
+    </section>
+  `).join('');
+  document.querySelectorAll('.sync-trigger').forEach((button) => {
+    let reset;
+    button.addEventListener('click', () => {
+      const notice = button.closest('.phone').querySelector('.notice');
+      notice.hidden = false;
+      clearTimeout(reset);
+      reset = setTimeout(() => notice.hidden = true, 1800);
+    });
+  });
+</script>
+</body>
+</html>

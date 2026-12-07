@@ -1167,7 +1167,8 @@ void main() {
       final developed = await render('media.rawDevelop', {
         'path': raw.path,
         'owner': '',
-        'settings': <String, dynamic>{},
+        // This fixture tests sensor development without an embedded camera JPEG.
+        'settings': {'appearance': 'RAW_RENDER', 'appearanceVersion': 1},
       });
       expect(developed['width'], info['width']);
       expect(developed['height'], info['height']);
@@ -1359,7 +1360,7 @@ void main() {
         core.call('media.rawDevelop', {
           'path': raw.path,
           'owner': '',
-          'settings': <String, dynamic>{},
+          'settings': {'appearance': 'RAW_RENDER', 'appearanceVersion': 1},
           'reference': {...reference, 'sourceSha': '0' * 64},
         }),
         throwsA(isA<AppFailure>()),
@@ -1370,7 +1371,7 @@ void main() {
         core.call('media.rawPreview', {
           'path': raw.path,
           'owner': '',
-          'settings': <String, dynamic>{},
+          'settings': {'appearance': 'RAW_RENDER', 'appearanceVersion': 1},
           'reference': reference,
         }),
         throwsA(isA<AppFailure>()),

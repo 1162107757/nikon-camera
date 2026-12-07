@@ -1,0 +1,19 @@
+[Unit]
+Description=Huevia Android download router
+After=network-online.target
+
+[Service]
+User=caddy
+Group=caddy
+StateDirectory=huevia-download-router
+EnvironmentFile=/etc/huevia-download-router.conf
+ExecStart=/usr/bin/python3 /usr/local/lib/huevia-download-router/download-router.py ${EGRESS_INTERFACE}
+Restart=on-failure
+RestartSec=2
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

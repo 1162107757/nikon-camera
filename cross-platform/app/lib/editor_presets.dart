@@ -1,11 +1,11 @@
-import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:path/path.dart' as p;
 
 import 'domain.dart';
+import 'preset_thumbnail_queue.dart';
 
 /// Online recipes stay in the native photo history, separate from My Presets.
 class EditorPresets extends ChangeNotifier {
@@ -15,15 +15,19 @@ class EditorPresets extends ChangeNotifier {
   final Photo photo;
   final String owner;
   List<Preset> online = [];
+  List<Preset> popular = [];
+  bool loadingPopular = false, popularFeatured = false;
+  String? popularError;
   bool loading = false, alive = true;
   String? error;
   String notice = '';
   final Map<String, Future<String>> _prepared = {};
-  final Map<String, Future<String>> _images = {};
-  final Set<String> _files = {};
-  Future<void> _queue = Future.value();
-  String? _job;
-  int _serial = 0;
+  late final PresetThumbnailQueue _thumbnails = PresetThumbnailQueue(
+    valid: () => valid,
+    render: _renderThumbnail,
+    cancel: state.core.cancel,
+    remove: _remove,
+  );
   bool get valid =>
       alive &&
       (state.session['user']?['id'] as String? ?? '') == owner &&
@@ -61,6 +65,24 @@ class EditorPresets extends ChangeNotifier {
     }
   }
 
+  Future<void> loadPopular({bool refresh = false}) async {
+    if (loadingPopular || !valid) return;
+    loadingPopular = true;
+    popularError = null;
+    notifyListeners();
+    try {
+      final value = await state.loadPopularPresets(refresh: refresh);
+      check();
+      popular = value.items;
+      popularFeatured = value.featured;
+    } catch (_) {
+      if (valid) popularError = '热门预设暂不可用，轻点重试。';
+    } finally {
+      loadingPopular = false;
+      if (valid) notifyListeners();
+    }
+  }
+
   Future<String> prepare(Preset preset) async {
     check();
     final id = identity(preset);
@@ -87,59 +109,52 @@ class EditorPresets extends ChangeNotifier {
   }
 
   Future<String> thumbnail(Preset? preset, Json recipe) {
-    final frozen = object(jsonDecode(jsonEncode(recipe)));
-    frozen['presetId'] = preset == null ? '' : identity(preset);
-    frozen['presetName'] = preset?.name ?? '无滤镜';
-    frozen['strength'] = preset == null ? 0 : 100;
-    final key = jsonEncode(frozen);
-    return _images.putIfAbsent(key, () {
-      final pending = _queue.then((_) async {
-        check();
-        if (preset != null) await prepare(preset);
-        check();
-        final job =
-            'filter-thumb-${DateTime.now().microsecondsSinceEpoch}-${_serial++}';
-        _job = job;
-        try {
-          final result = await state.core.call('media.reviewPreview', {
-            'path': photo.path,
-            'owner': owner,
-            'recipe': frozen,
-            'maxEdge': 160,
-          }, job);
-          final path = result['path'];
-          if (path is! String ||
-              !p.isWithin(p.join(state.core.root, 'previews'), path)) {
-            throw const AppFailure('滤镜预览记录无效。');
-          }
-          if (!valid) {
-            await _remove(path);
-            check();
-          }
-          _files.add(path);
-          while (_files.length > 48) {
-            final expired = _files.first;
-            _files.remove(expired);
-            unawaited(_remove(expired));
-            _images.clear();
-          }
-          return path;
-        } finally {
-          if (_job == job) _job = null;
-        }
-      });
-      _queue = pending.then<void>((_) {}, onError: (Object _, StackTrace _) {});
-      return pending;
-    });
+    final lease = requestThumbnail(preset, recipe);
+    return lease.future.whenComplete(lease.release);
+  }
+
+  PresetThumbnailLease requestThumbnail(Preset? preset, Json recipe) {
+    check();
+    return _thumbnails.acquire(preset, recipe);
+  }
+
+  Future<String> _renderThumbnail(
+    Preset? preset,
+    Json frozen,
+    String job,
+    bool Function() current,
+  ) async {
+    check();
+    if (!current()) throw const PresetThumbnailRetired();
+    if (preset != null) await prepare(preset);
+    check();
+    if (!current()) throw const PresetThumbnailRetired();
+    final result = await state.core.call('media.reviewPreview', {
+      'path': photo.path,
+      'owner': owner,
+      'recipe': frozen,
+      'maxEdge': 160,
+    }, job);
+    final path = result['path'];
+    if (path is! String ||
+        !p.isWithin(p.join(state.core.root, 'previews'), path)) {
+      throw const AppFailure('滤镜预览记录无效。');
+    }
+    return path;
   }
 
   void retryThumbnails() {
-    _images.clear();
+    _thumbnails.retry();
   }
 
   Future<void> _remove(String path) async {
     try {
       await FileImage(File(path)).evict();
+      await ResizeImage.resizeIfNeeded(
+        160,
+        null,
+        FileImage(File(path)),
+      ).evict();
       final file = File(path);
       if (await file.exists()) await file.delete();
     } on FileSystemException {
@@ -150,12 +165,7 @@ class EditorPresets extends ChangeNotifier {
   @override
   void dispose() {
     alive = false;
-    if (_job != null) unawaited(state.core.cancel(_job!));
-    for (final file in _files) {
-      unawaited(_remove(file));
-    }
-    _files.clear();
-    _images.clear();
+    _thumbnails.dispose();
     _prepared.clear();
     super.dispose();
   }
@@ -176,22 +186,101 @@ class EditorPresetThumbnail extends StatefulWidget {
 }
 
 class _EditorPresetThumbnailState extends State<EditorPresetThumbnail> {
-  late Future<String> image = widget.catalog.thumbnail(
+  Future<String>? image;
+  PresetThumbnailLease? lease;
+  ScrollPosition? position;
+  late String signature = PresetThumbnailQueue.key(
     widget.preset,
     widget.recipe,
   );
-  late String signature = jsonEncode(widget.recipe);
+  bool visible = false, scheduled = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    MediaQuery.sizeOf(context);
+    final next = Scrollable.maybeOf(context)?.position;
+    if (next != position) {
+      position?.removeListener(scheduleVisibility);
+      position = next;
+      position?.addListener(scheduleVisibility);
+    }
+    scheduleVisibility();
+  }
+
+  void scheduleVisibility() {
+    if (scheduled || !mounted) return;
+    scheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      scheduled = false;
+      if (!mounted) return;
+      var next =
+          TickerMode.valuesOf(context).enabled &&
+          (ModalRoute.isCurrentOf(context) ?? true);
+      final box = context.findRenderObject();
+      final viewport = box == null ? null : RenderAbstractViewport.maybeOf(box);
+      if (next) {
+        if (box is! RenderBox || !box.hasSize) {
+          next = false;
+        } else if (viewport != null) {
+          final bounds = MatrixUtils.transformRect(
+            box.getTransformTo(viewport),
+            Offset.zero & box.size,
+          );
+          next =
+              bounds.isFinite &&
+              !bounds.isEmpty &&
+              bounds.overlaps(viewport.paintBounds.inflate(32));
+        }
+      }
+      if (next != visible || next && lease == null) {
+        setState(() {
+          visible = next;
+          lease?.release();
+          lease = null;
+          if (visible && widget.catalog.valid) start();
+        });
+      }
+    });
+  }
+
+  void start() {
+    lease = widget.catalog.requestThumbnail(widget.preset, widget.recipe);
+    image = lease!.future;
+  }
+
   @override
   void didUpdateWidget(EditorPresetThumbnail oldWidget) {
     super.didUpdateWidget(oldWidget);
-    final next = jsonEncode(widget.recipe);
-    if (oldWidget.catalog != widget.catalog ||
-        oldWidget.preset != widget.preset ||
-        signature != next) {
+    final next = PresetThumbnailQueue.key(widget.preset, widget.recipe);
+    if (oldWidget.catalog != widget.catalog || signature != next) {
       signature = next;
-      image = widget.catalog.thumbnail(widget.preset, widget.recipe);
+      lease?.release();
+      lease = null;
+      if (visible && widget.catalog.valid) start();
     }
+    scheduleVisibility();
   }
+
+  @override
+  void dispose() {
+    position?.removeListener(scheduleVisibility);
+    lease?.release();
+    super.dispose();
+  }
+
+  Widget retry() => IconButton(
+    tooltip: '重试滤镜预览',
+    icon: const Icon(Icons.refresh, color: Colors.white54),
+    onPressed: !widget.catalog.valid
+        ? null
+        : () => setState(() {
+            lease?.release();
+            lease = null;
+            widget.catalog.retryThumbnails();
+            if (visible) start();
+          }),
+  );
 
   @override
   Widget build(BuildContext context) => FutureBuilder<String>(
@@ -203,24 +292,15 @@ class _EditorPresetThumbnailState extends State<EditorPresetThumbnail> {
           width: 68,
           fit: BoxFit.cover,
           cacheWidth: 160,
+          gaplessPlayback: true,
           excludeFromSemantics: true,
-          errorBuilder: (_, _, _) =>
-              const Icon(Icons.broken_image_outlined, color: Colors.white54),
+          errorBuilder: (_, _, _) => retry(),
         );
       }
+      if (!visible || !widget.catalog.valid) return const SizedBox.expand();
       return Center(
-        child: result.hasError
-            ? IconButton(
-                tooltip: '重试滤镜预览',
-                icon: const Icon(Icons.refresh, color: Colors.white54),
-                onPressed: () => setState(() {
-                  widget.catalog.retryThumbnails();
-                  image = widget.catalog.thumbnail(
-                    widget.preset,
-                    widget.recipe,
-                  );
-                }),
-              )
+        child: result.hasError && result.error is! PresetThumbnailRetired
+            ? retry()
             : const SizedBox(
                 width: 14,
                 height: 14,

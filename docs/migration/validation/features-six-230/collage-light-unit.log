@@ -1,0 +1,12 @@
+00:00 +0: loading D:/dev/ai-project/nikon-camera/cross-platform/app/test/photo_collage_test.dart
+00:00 +0: D:/dev/ai-project/nikon-camera/cross-platform/app/test/photo_collage_test.dart: Android Back and cancel retire busy collage work without a late commit
+00:00 +1: D:/dev/ai-project/nikon-camera/cross-platform/app/test/photo_collage_test.dart: Android Back and cancel retire busy collage work without a late commit
+00:00 +2: D:/dev/ai-project/nikon-camera/cross-platform/app/test/photo_collage_test.dart: Android Back and cancel retire busy collage work without a late commit
+00:00 +3: D:/dev/ai-project/nikon-camera/cross-platform/app/test/photo_collage_test.dart: Android Back and cancel retire busy collage work without a late commit
+00:01 +4: D:/dev/ai-project/nikon-camera/cross-platform/app/test/photo_collage_test.dart: Cancelled generated-file import cannot register a new photo or rename an existing one
+00:01 +5: D:/dev/ai-project/nikon-camera/cross-platform/app/test/photo_collage_test.dart: Back during full-size collage saving cancels the native render and prevents import
+00:01 +6: D:/dev/ai-project/nikon-camera/cross-platform/app/test/photo_collage_test.dart: horizontal and vertical layouts preserve input aspect and order
+00:01 +7: D:/dev/ai-project/nikon-camera/cross-platform/app/test/photo_collage_test.dart: all supported counts and layouts stay within the pixel budget
+00:01 +8: D:/dev/ai-project/nikon-camera/cross-platform/app/test/photo_collage_test.dart: rejects invalid or excessive source selections
+00:01 +9: D:/dev/ai-project/nikon-camera/cross-platform/app/test/photo_collage_test.dart: saved pixels follow source order and preserve source files
+00:01 +10: All tests passed!

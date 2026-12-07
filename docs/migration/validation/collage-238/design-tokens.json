@@ -1,0 +1,76 @@
+{
+  "schemaVersion": 1,
+  "title": "拼图工作区 · 238 · scoped native tokens",
+  "scope": "collage workspace only; inherited 237 appearance with 238 view/panel behavior",
+  "units": "Flutter logical pixels (dp); fontSize follows platform text scaling",
+  "colors": {
+    "accent": "#b8ff19",
+    "panel": "#000000",
+    "workspace": "#1b1b1b",
+    "foreground": "#ffffff",
+    "muted": "#929297",
+    "control-surface": "#1c1c1e",
+    "divider": "#303033",
+    "panel-handle": "#626266"
+  },
+  "typography": {
+    "mode": { "fontSize": 16, "fontWeight": 600 },
+    "tool": { "fontSize": 14 },
+    "parameter": { "fontSize": 13 },
+    "label": { "fontSize": 12 },
+    "input": { "fontSize": 16 },
+    "new-badge": { "fontSize": 10, "fontWeight": 700 }
+  },
+  "extensions": {
+    "panel": {
+      "defaultFraction": 0.42,
+      "snapFractions": [0, 0.42, 0.75],
+      "minimumHeight": 68,
+      "previewReserve": 120,
+      "heightEquation": "clamp(H * fraction, 68, max(68, H - 120))",
+      "showContentMinimumHeight": 156,
+      "contentMaxWidth": 620,
+      "topCornerRadius": 15,
+      "handle": { "width": 28, "height": 4, "radius": 2, "visualRowHeight": 19 },
+      "flingVelocityThreshold": 500,
+      "toggle": "visible content -> collapsed; collapsed -> regular",
+      "collapsedKeeps": ["handle", "three modes", "expand action", "fixed bottom tools"],
+      "smallSpaceLimit": "68dp minimum takes precedence when H is too small for both panel and 120dp preview"
+    },
+    "viewport": {
+      "fit": "min(viewport.width / scene.width, viewport.height / scene.height), centered",
+      "minimumScale": "max(0.0001, fittedScale / 4)",
+      "maximumScale": "max(8, fittedScale * 8)",
+      "defaultMode": "whole-image pan and pinch",
+      "explicitModes": ["selected photo crop", "text move"],
+      "editingDisablesWholeImagePanAndScale": true,
+      "viewMatrixAffectsExport": false,
+      "exitTextMoveWhenEmpty": true
+    },
+    "touch": {
+      "minimumTarget": 48,
+      "scope": "ratio, layout, background/text color targets inherited from 237; full IconButton targets for fit and panel toggle",
+      "wholeAppAudit": false,
+      "visibleHandleIsNotTheEntireDragTarget": true
+    },
+    "export": {
+      "source": "independent rendered PNG imported as a new photo",
+      "freeze": "standard ExportSettings.load -> freezeSelected -> ExportSave",
+      "sourceIdentityValidationRetained": true,
+      "viewTransformIncluded": false
+    },
+    "evidence": {
+      "palette": ["cross-platform/app/lib/collage_composition.dart:42", "cross-platform/app/lib/collage_workspace.dart:10", "cross-platform/app/lib/collage_workspace.dart:78"],
+      "panel": "cross-platform/app/lib/collage_workspace.dart:1116",
+      "viewport": "cross-platform/app/lib/collage_viewport.dart:48",
+      "textModeExit": "cross-platform/app/lib/collage_workspace.dart:947",
+      "export": "cross-platform/app/lib/photo_collage.dart:384",
+      "screenshots": ["phone-default.png", "phone-collapsed.png", "phone-expanded.png", "phone-zoom.png", "phone-zoom-out.png", "phone-fit.png", "phone-text-move.png", "large-default.png", "tablet-default.png"],
+      "platform": "Android 12 API31 x86_64 emulator; native Flutter",
+      "configurations": ["390x844 phone", "360x800 phone with text scale 1.3", "900x1200 tablet", "320x640 control regression (no screenshot claim)"],
+      "fixtures": "project JPGs and controlled screenshot callbacks; native export uses real NativeCore and MediaStore",
+      "review": "finish-verdict.md: ship limited to F1 and direct regressions",
+      "limitations": ["no physical phone or camera validation", "no Apple runtime validation", "no whole-app or complete accessibility certification", "final tests and APK identity belong to primary verification records"]
+    }
+  }
+}

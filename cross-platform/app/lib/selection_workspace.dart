@@ -8,10 +8,12 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:path/path.dart' as p;
 
+import 'camera_workbench_layout.dart';
 import 'domain.dart';
 import 'editing_detail_preview.dart';
 import 'editing_viewport.dart';
 import 'photo_workspace_chrome.dart';
+import 'retouch_workspace.dart' show WorkbenchPortraitSubpanel;
 import 'selection_editor.dart';
 import 'selection_mask.dart';
 import 'theme.dart';
@@ -41,6 +43,7 @@ class SelectionWorkspace extends StatelessWidget {
     this.expectedSourceSha = '',
     this.viewportState,
     this.embedded = false,
+    this.workbenchPortrait = false,
     this.onFinished,
     this.onBackReady,
     this.embeddedLayoutBuilder,
@@ -55,7 +58,7 @@ class SelectionWorkspace extends StatelessWidget {
   final Json? recipe;
   final String expectedSourceSha;
   final EditingViewportState? viewportState;
-  final bool embedded;
+  final bool embedded, workbenchPortrait;
   final ValueChanged<SelectionResult?>? onFinished;
   final ValueChanged<VoidCallback?>? onBackReady;
   final EditingWorkspaceLayoutBuilder? embeddedLayoutBuilder;
@@ -366,13 +369,14 @@ class _SelectionBodyState extends State<_SelectionBody> {
   }
 
   Future<void> more() async {
-    if (!ready) return;
+    final anchorContext = moreAnchor.currentContext;
+    if (!ready || anchorContext == null) return;
     final overlay =
         Overlay.of(context).context.findRenderObject()! as RenderBox;
-    final anchor = moreAnchor.currentContext!.findRenderObject()! as RenderBox;
+    final anchor = anchorContext.findRenderObject()! as RenderBox;
     final origin = anchor.localToGlobal(Offset.zero, ancestor: overlay);
     final value = await showMenu<String>(
-      context: context,
+      context: config.workbenchPortrait ? anchorContext : context,
       position: RelativeRect.fromRect(
         Rect.fromLTWH(
           origin.dx,
@@ -493,7 +497,14 @@ class _SelectionBodyState extends State<_SelectionBody> {
       child: Text(label),
     ),
   );
-  Widget slider(bool feather, double scale, double available) {
+  Widget slider(
+    bool feather,
+    double scale,
+    double available, {
+    BuildContext? toolContext,
+  }) {
+    final theme = Theme.of(toolContext ?? context);
+    final colors = toolContext == null ? null : theme.colorScheme;
     final value = feather ? editor.feather * 100 : editor.radius * 1000 - 1;
     final label = feather ? '羽化' : '大小';
     return SizedBox(
@@ -507,18 +518,22 @@ class _SelectionBodyState extends State<_SelectionBody> {
               alignment: Alignment.centerLeft,
               child: Text(
                 label,
-                style: const TextStyle(color: workspaceMuted, fontSize: 12),
+                style: TextStyle(
+                  color: colors?.onSurfaceVariant ?? workspaceMuted,
+                  fontSize: 12,
+                ),
               ),
             ),
           ),
           Expanded(
             child: SliderTheme(
-              data: SliderTheme.of(context).copyWith(
+              data: theme.sliderTheme.copyWith(
                 trackHeight: 2,
                 trackShape: const RectangularSliderTrackShape(),
-                activeTrackColor: workspaceYellow,
-                inactiveTrackColor: const Color(0x66ffffff),
-                thumbColor: Colors.white,
+                activeTrackColor: colors?.primary ?? workspaceYellow,
+                inactiveTrackColor:
+                    colors?.outlineVariant ?? const Color(0x66ffffff),
+                thumbColor: colors?.primary ?? Colors.white,
                 thumbShape: const RoundSliderThumbShape(
                   enabledThumbRadius: 7,
                   elevation: 0,
@@ -558,7 +573,10 @@ class _SelectionBodyState extends State<_SelectionBody> {
                     ? '${(editor.feather * 100).round()}%'
                     : '${(editor.radius * 100).toStringAsFixed(1)}%',
                 textAlign: TextAlign.right,
-                style: const TextStyle(color: workspaceMuted, fontSize: 12),
+                style: TextStyle(
+                  color: colors?.onSurfaceVariant ?? workspaceMuted,
+                  fontSize: 12,
+                ),
               ),
             ),
           ),
@@ -729,9 +747,197 @@ class _SelectionBodyState extends State<_SelectionBody> {
     );
   }
 
+  Widget _workbenchSelectionControls(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final scale = MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 2.0);
+    return Column(
+      children: [
+        WorkbenchToolHeader(
+          title: '编辑选区',
+          actions: [
+            TextButton(
+              onPressed: closing ? null : close,
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              key: const Key('workbench-portrait-selection-apply'),
+              onPressed:
+                  ready &&
+                      !maskBusy &&
+                      editor.canComplete(hasCoverage) &&
+                      acceptedMask == requestedMask
+                  ? complete
+                  : null,
+              style: FilledButton.styleFrom(
+                minimumSize: const Size(48, 36),
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+              ),
+              child: Text(committing ? '保存中' : '完成'),
+            ),
+          ],
+        ),
+        Expanded(
+          child: LayoutBuilder(
+            builder: (_, bounds) => SingleChildScrollView(
+              primary: false,
+              clipBehavior: Clip.hardEdge,
+              padding: const EdgeInsets.fromLTRB(10, 4, 10, 10),
+              child: Material(
+                type: MaterialType.transparency,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      stageHint,
+                      style: TextStyle(
+                        color: error == null
+                            ? colors.onSurfaceVariant
+                            : colors.error,
+                        fontSize: 11,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    _workbenchSelectionSegment(
+                      colors,
+                      labels: const ['画笔', '圆形', '矩形'],
+                      selected: (index) => editor.tool == index,
+                      action: (index) =>
+                          ready ? () => editor.chooseTool(index) : null,
+                    ),
+                    const SizedBox(height: 5),
+                    _workbenchSelectionSegment(
+                      colors,
+                      labels: const ['替换', '添加', '减去', '反选'],
+                      selected: (index) => index == 3
+                          ? editor.inverted
+                          : editor.operation == index,
+                      action: (index) {
+                        if (!ready) return null;
+                        if (index != 3) {
+                          return () => editor.chooseOperation(index);
+                        }
+                        return selectionHasContent(editor.region)
+                            ? editor.toggleInverted
+                            : null;
+                      },
+                    ),
+                    slider(
+                      true,
+                      scale,
+                      bounds.maxWidth - 20,
+                      toolContext: context,
+                    ),
+                    if (editor.tool == 0)
+                      slider(
+                        false,
+                        scale,
+                        bounds.maxWidth - 20,
+                        toolContext: context,
+                      ),
+                    Divider(height: 1, color: colors.outlineVariant),
+                    Wrap(
+                      alignment: WrapAlignment.end,
+                      children: [
+                        WorkbenchToolAction(
+                          icon: Icons.undo_rounded,
+                          label: '撤销选区操作',
+                          onPressed: ready && editor.undo.isNotEmpty
+                              ? () => editor.history(false)
+                              : null,
+                        ),
+                        WorkbenchToolAction(
+                          icon: Icons.redo_rounded,
+                          label: '重做选区操作',
+                          onPressed: ready && editor.redo.isNotEmpty
+                              ? () => editor.history(true)
+                              : null,
+                        ),
+                        WorkbenchToolAction(
+                          icon: editor.showSelection
+                              ? Icons.visibility_outlined
+                              : Icons.visibility_off_outlined,
+                          label: editor.showSelection ? '隐藏选区' : '显示选区',
+                          onPressed: ready ? editor.toggleOverlay : null,
+                        ),
+                        WorkbenchToolAction(
+                          key: moreAnchor,
+                          icon: Icons.more_horiz_rounded,
+                          label: '更多选区操作',
+                          onPressed: ready ? more : null,
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _workbenchSelectionSegment(
+    ColorScheme colors, {
+    required List<String> labels,
+    required bool Function(int) selected,
+    required VoidCallback? Function(int) action,
+  }) => Material(
+    color: colors.surfaceContainerHighest,
+    borderRadius: BorderRadius.circular(9),
+    clipBehavior: Clip.hardEdge,
+    child: Padding(
+      padding: const EdgeInsets.all(3),
+      child: Row(
+        children: [
+          for (final (index, label) in labels.indexed)
+            Expanded(
+              child: Semantics(
+                selected: selected(index),
+                child: TextButton(
+                  onPressed: action(index),
+                  style: TextButton.styleFrom(
+                    foregroundColor: selected(index)
+                        ? colors.onSecondaryContainer
+                        : colors.onSurfaceVariant,
+                    backgroundColor: selected(index)
+                        ? colors.secondaryContainer
+                        : null,
+                    minimumSize: const Size(0, 38),
+                    padding: const EdgeInsets.symmetric(horizontal: 2),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(7),
+                    ),
+                    textStyle: const TextStyle(fontSize: 12),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    ),
+  );
+
   Widget embeddedBody(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
       final photo = photoStage(inline: true);
+      if (config.workbenchPortrait && config.embeddedLayoutBuilder != null) {
+        return config.embeddedLayoutBuilder!(
+          context,
+          photo,
+          WorkbenchPortraitSubpanel(
+            key: const Key('workbench-portrait-selection'),
+            preferredHeight: 342,
+            child: Builder(builder: _workbenchSelectionControls),
+          ),
+        );
+      }
       final scale = MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 3.2);
       final panel = SingleChildScrollView(
         child: Column(

@@ -9,6 +9,7 @@ import cc.huevia.album.PhotoSaveTarget;
 import cc.huevia.album.PhotoFormat;
 import cc.huevia.album.SharedProjectPhoto;
 import cc.huevia.library.PresetLibrary;
+import cc.huevia.library.PresetFile;
 import cc.huevia.library.SharedJson;
 import java.io.File;
 import java.io.IOException;
@@ -60,11 +61,33 @@ public final class SharedProjects {
         String owner=SharedRuntime.text(payload,"owner",64);runtime.guardOwner(owner);check(cancel);
         PhotoProjectPresetStore store=store(owner);
         if(operation.equals("project.list")){
-            List<Object> rows=new ArrayList<>();for(PhotoLiveProject project:projects.list())rows.add(summary(project,store));
+            boolean workbench=Boolean.TRUE.equals(payload.get("workbench"));
+            List<Object> rows=new ArrayList<>();
+            for(PhotoLiveProject project:projects.list()){
+                if(!workbench){rows.add(summary(project,store));continue;}
+                Map<String,Object> row=SharedRuntime.map("id",project.id,"name",project.name,"createdAt",project.createdAt,"photoCount",project.photoCount);
+                // The catalog already supplies completed originals, newest association first.
+                if(!project.photos.isEmpty()){
+                    DownloadedPhoto cover=project.photos.get(0);
+                    row.put("coverPath",cover.file().getPath());
+                    row.put("coverRaw",PhotoFormat.isNefName(cover.file().getName()));
+                    row.put("lastReceivedAt",cover.photoDate());
+                }
+                rows.add(row);
+            }
             return SharedRuntime.map("items",rows);
         }
         if(operation.equals("project.create"))return summary(projects.create(SharedRuntime.text(payload,"name",240)),store);
         String id=SharedRuntime.text(payload,"projectId",36);PhotoLiveProject project=projects.get(id);
+        if(operation.equals("project.presetCameraName")){
+            String preset=SharedRuntime.text(payload,"id",64);
+            boolean used=preset.equals(store.config(id).presetId);
+            if(!used)for(PhotoProjectPresetStore.Task task:store.tasks(id)){
+                if(preset.equals(task.presetId)){used=true;break;}
+            }
+            if(!used||preset.isEmpty())throw new IOException("项目预设已变化。");
+            return SharedRuntime.map("cameraName",PresetFile.validate(defaultBytes(owner,preset)).registrationName);
+        }
         if(operation.startsWith("project.live."))return live(owner,id,operation,payload,cancel);
         if(operation.equals("project.rename"))return summary(projects.rename(id,SharedRuntime.text(payload,"name",240)),store);
         if(operation.equals("project.open"))return open(project,store);

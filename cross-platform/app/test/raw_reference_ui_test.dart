@@ -68,6 +68,7 @@ void main() {
       final core = ReferenceUiCore();
       final raw = Photo('${core.root}/originals/source.nef', 'SOURCE.NEF', {
         'raw': true,
+        'lastDevelopment': {'appearance': 'RAW_RENDER', 'appearanceVersion': 1},
       });
       // Native bytes/codec checks are exercised by the real DNG pipeline;
       // this fixture checks selection, consent and cross-bridge state only.
@@ -92,6 +93,7 @@ void main() {
 
       Future<void> select() async {
         await tester.ensureVisible(find.text('选择 JPEG 参考'));
+        await tester.pump();
         await tester.tap(find.text('选择 JPEG 参考'));
         await finishRouteAnimations();
         await tester.tap(find.text('PAIR.JPG'));
@@ -121,6 +123,7 @@ void main() {
       expect(request['reference']['sourceSha'], 'b' * 64);
       expect(request['reference']['path'], jpeg.path);
       await tester.ensureVisible(find.text('恢复内嵌参考'));
+      await tester.pump();
       await tester.tap(find.text('恢复内嵌参考'));
       await finishRouteAnimations();
       expect(state.photos.first.info['rawJpegReference'], isNull);

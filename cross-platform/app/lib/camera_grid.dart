@@ -8,6 +8,8 @@ import 'camera_transfer.dart';
 import 'camera_raw_pairing.dart';
 import 'camera_photo_sort.dart';
 import 'domain.dart';
+import 'photo_details.dart';
+import 'photo_swipe_surface.dart';
 import 'theme.dart';
 
 /// Original AlbumPanel: square cells, 8dp gaps, 14dp corners, format badge.
@@ -57,126 +59,119 @@ class CameraPhotoGrid extends StatelessWidget {
       final item = items[index];
       final selected = selection?.contains(item['handle']) == true;
       final p = HuePalette.of(context);
-      return Semantics(
-        button: true,
-        label: '${item['name']}，相机照片',
-        selected: selection == null ? null : selected,
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(14),
-          child: Material(
-            child: InkWell(
-              onLongPress: selection != null
-                  ? () => onSelect?.call(item)
-                  : onBeginSelection == null
-                  ? null
-                  : () => onBeginSelection!(item),
-              onTap: selection != null
-                  ? () => onSelect?.call(item)
-                  : () => Navigator.of(context, rootNavigator: true).push<void>(
-                      MaterialPageRoute(
-                        builder: (_) => CameraPhotoViewer(
-                          photo: item,
-                          order: order,
-                          previews: previews,
-                          transfer: transfer,
-                          onDownload: () => onDownload(item),
-                          photos: items,
-                          onDownloadPhoto: onDownload,
-                          onMore: onMore,
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(14),
+        child: Material(
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              Semantics(
+                button: true,
+                label: '${item['name']}，相机照片',
+                child: InkWell(
+                  onLongPress: selection == null && onBeginSelection != null
+                      ? () => onBeginSelection!(item)
+                      : null,
+                  onTap: () =>
+                      Navigator.of(context, rootNavigator: true).push<void>(
+                        MaterialPageRoute(
+                          builder: (_) => CameraPhotoViewer(
+                            photo: item,
+                            order: order,
+                            previews: previews,
+                            transfer: transfer,
+                            onDownload: () => onDownload(item),
+                            photos: items,
+                            onDownloadPhoto: onDownload,
+                            onMore: onMore,
+                          ),
                         ),
                       ),
-                    ),
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  CameraThumbnail(
-                    key: ValueKey('${previews.hashCode}/${item['handle']}'),
-                    previews: previews,
-                    photo: item,
-                    size: edge,
-                  ),
-                  Positioned(
-                    right: 6,
-                    top: 6,
-                    child: selection == null
-                        ? const SizedBox.shrink()
-                        : selected
-                        ? Container(
-                            width: 24,
-                            height: 24,
-                            decoration: BoxDecoration(
-                              color: p.primaryContainer,
-                              shape: BoxShape.circle,
-                              border: Border.all(
-                                color: Colors.white,
-                                width: 1.5,
-                              ),
-                            ),
-                            child: Icon(
-                              Icons.check_rounded,
-                              size: 17,
-                              color: p.onPrimaryContainer,
-                            ),
-                          )
-                        : const Icon(
-                            Icons.circle_outlined,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      IgnorePointer(
+                        ignoring: selection != null,
+                        child: CameraThumbnail(
+                          key: ValueKey((
+                            previews,
+                            previews.generation,
+                            item['handle'],
+                          )),
+                          previews: previews,
+                          photo: item,
+                          size: edge,
+                        ),
+                      ),
+                      Positioned(
+                        left: 9,
+                        right: 9,
+                        bottom: 10,
+                        child: Text(
+                          item['name'] as String? ?? '',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w600,
                             color: Colors.white,
                             shadows: [
-                              Shadow(color: Colors.black54, blurRadius: 4),
+                              Shadow(color: Colors.black87, blurRadius: 5),
                             ],
                           ),
+                        ),
+                      ),
+                      if (selection == null && item['raw'] == true)
+                        Positioned(
+                          right: 7,
+                          top: 7,
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              color: Colors.black54,
+                              borderRadius: BorderRadius.circular(5),
+                            ),
+                            child: const Padding(
+                              padding: EdgeInsets.symmetric(
+                                horizontal: 5,
+                                vertical: 3,
+                              ),
+                              child: Text(
+                                'NEF',
+                                style: TextStyle(
+                                  fontSize: 9,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
                   ),
-                  Positioned(
-                    left: 9,
-                    right: 9,
-                    bottom: 10,
-                    child: Text(
-                      item['name'] as String? ?? '',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w600,
-                        color: Colors.white,
-                        shadows: [Shadow(color: Colors.black87, blurRadius: 5)],
-                      ),
-                    ),
-                  ),
-                  if (selection == null && item['raw'] == true)
-                    Positioned(
-                      right: 7,
-                      top: 7,
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: Colors.black54,
-                          borderRadius: BorderRadius.circular(5),
-                        ),
-                        child: const Padding(
-                          padding: EdgeInsets.symmetric(
-                            horizontal: 5,
-                            vertical: 3,
-                          ),
-                          child: Text(
-                            'NEF',
-                            style: TextStyle(fontSize: 9, color: Colors.white),
-                          ),
-                        ),
-                      ),
-                    ),
-                  if (selected)
-                    Positioned.fill(
-                      child: IgnorePointer(
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(14),
-                            border: Border.all(color: p.ink, width: 2),
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
+                ),
               ),
-            ),
+              if (selected)
+                Positioned.fill(
+                  child: IgnorePointer(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: p.ink, width: 2),
+                      ),
+                    ),
+                  ),
+                ),
+              if (selection != null)
+                Positioned(
+                  right: 0,
+                  top: 0,
+                  child: _CameraSelectionCheck(
+                    key: ValueKey('camera-photo-selection-${item['handle']}'),
+                    name: item['name'] as String? ?? '',
+                    selected: selected,
+                    onTap: onSelect == null ? null : () => onSelect!(item),
+                  ),
+                ),
+            ],
           ),
         ),
       );
@@ -191,6 +186,57 @@ class CameraPhotoGrid extends StatelessWidget {
             gridDelegate: layout,
             childrenDelegate: cells,
           );
+  }
+}
+
+class _CameraSelectionCheck extends StatelessWidget {
+  const _CameraSelectionCheck({
+    super.key,
+    required this.name,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String name;
+  final bool selected;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = HuePalette.of(context);
+    return Semantics(
+      container: true,
+      label: '选择照片 $name',
+      checked: selected,
+      enabled: onTap != null,
+      onTap: onTap,
+      child: InkWell(
+        onTap: onTap,
+        excludeFromSemantics: true,
+        customBorder: const CircleBorder(),
+        child: SizedBox.square(
+          dimension: 48,
+          child: Center(
+            child: Container(
+              width: 24,
+              height: 24,
+              decoration: BoxDecoration(
+                color: selected ? palette.primaryContainer : Colors.black54,
+                shape: BoxShape.circle,
+                border: Border.all(color: Colors.white, width: 1.5),
+              ),
+              child: selected
+                  ? Icon(
+                      Icons.check_rounded,
+                      size: 17,
+                      color: palette.onPrimaryContainer,
+                    )
+                  : null,
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }
 
@@ -219,6 +265,7 @@ class CameraPhotoViewer extends StatefulWidget {
 }
 
 class _CameraPhotoViewerState extends State<CameraPhotoViewer> {
+  final transform = TransformationController();
   late Future<CameraPreview> image;
   late List<Json> photos;
   late String session;
@@ -274,7 +321,12 @@ class _CameraPhotoViewerState extends State<CameraPhotoViewer> {
   }
 
   void load({bool refresh = false}) {
-    image = widget.previews.load(photo, refresh: refresh);
+    image = widget.previews.load(
+      photo,
+      refresh: refresh,
+      priority: true,
+      detail: true,
+    );
     if (index > 0) unawaited(widget.previews.load(photos[index - 1]));
     if (index + 1 < photos.length) {
       unawaited(widget.previews.load(photos[index + 1]));
@@ -318,6 +370,7 @@ class _CameraPhotoViewerState extends State<CameraPhotoViewer> {
     }
     setState(() {
       index = target;
+      transform.value = Matrix4.identity();
       navigationError = null;
       load();
     });
@@ -368,14 +421,72 @@ class _CameraPhotoViewerState extends State<CameraPhotoViewer> {
 
   @override
   void dispose() {
+    transform.dispose();
     widget.previews.removeListener(sessionChanged);
     widget.transfer.removeListener(sessionChanged);
     super.dispose();
   }
 
+  Future<void> showDetails() async {
+    final state = widget.transfer.state;
+    final owner = state.session['user']?['id'] as String? ?? '';
+    final row = photo;
+    final descriptor = row['descriptor'], storage = row['storage'];
+    final candidates = state.photos.where((item) {
+      final origin = item.info['cameraSource'];
+      return origin is Map &&
+          descriptor is String &&
+          descriptor.isNotEmpty &&
+          origin['descriptor'] == descriptor &&
+          origin['storage'] == storage;
+    }).toList();
+    Future<PhotoDetails?> original() async {
+      try {
+        final status = await state.core.call('camera.status');
+        final cameraId = status['downloadCameraId'];
+        if (!mounted ||
+            !valid ||
+            status['session'] != session ||
+            cameraId is! String ||
+            cameraId.isEmpty ||
+            (state.session['user']?['id'] as String? ?? '') != owner) {
+          return null;
+        }
+        final match = candidates
+            .where(
+              (item) =>
+                  (item.info['cameraSource'] as Map)['cameraId'] == cameraId,
+            )
+            .firstOrNull;
+        if (match != null) return await readPhotoDetails(state, match, owner);
+      } catch (_) {
+        // The current camera row can still supply file facts.
+      }
+      return null;
+    }
+
+    await showPhotoDetails(
+      context,
+      initial: PhotoDetails.camera(row),
+      details: candidates.isEmpty ? null : original(),
+      state: state,
+      owner: owner,
+      camera: true,
+    );
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('相机预览')),
+    appBar: AppBar(
+      title: const Text('相机预览'),
+      actions: [
+        IconButton(
+          icon: const Icon(Icons.info_outline),
+          tooltip: '照片信息',
+          onPressed: valid ? showDetails : null,
+        ),
+      ],
+    ),
     body: SafeArea(
       child: LayoutBuilder(
         builder: (context, bounds) => Column(
@@ -383,37 +494,63 @@ class _CameraPhotoViewerState extends State<CameraPhotoViewer> {
             Expanded(
               child: !valid
                   ? const Center(child: Text('相机会话已变化，请返回并刷新照片。'))
-                  : FutureBuilder<CameraPreview>(
-                      key: ValueKey('$session/$generation/${photo['handle']}'),
-                      future: image,
-                      builder: (context, snapshot) {
-                        final path = snapshot.data?.path;
-                        if (path != null) {
-                          return InteractiveViewer(
-                            child: Center(
-                              child: Image.file(
-                                File(path),
-                                fit: BoxFit.contain,
-                                cacheWidth: 1280,
-                                semanticLabel: '${photo['name']} 相机预览',
+                  : PhotoSwipeSurface(
+                      key: const Key('camera-photo-swipe'),
+                      onPrevious: index > 0 ? () => unawaited(move(-1)) : null,
+                      onNext:
+                          index + 1 < photos.length ||
+                              widget.onMore != null && !exhausted
+                          ? () => unawaited(move(1))
+                          : null,
+                      canSwipe: () =>
+                          valid &&
+                          !actionBusy &&
+                          !loadingMore &&
+                          transform.value.getMaxScaleOnAxis() <= 1.01,
+                      child: FutureBuilder<CameraPreview>(
+                        key: ValueKey(
+                          '$session/$generation/${photo['handle']}',
+                        ),
+                        future: image,
+                        builder: (context, snapshot) {
+                          final path = snapshot.data?.path;
+                          if (path != null) {
+                            return InteractiveViewer(
+                              transformationController: transform,
+                              child: Center(
+                                child: Image.file(
+                                  File(path),
+                                  fit: BoxFit.contain,
+                                  cacheWidth: 1280,
+                                  semanticLabel: '${photo['name']} 相机预览',
+                                ),
+                              ),
+                            );
+                          }
+                          if (snapshot.connectionState !=
+                              ConnectionState.done) {
+                            return const Center(
+                              child: CircularProgressIndicator(),
+                            );
+                          }
+                          final unavailable =
+                              snapshot.data?.unavailable == true;
+                          if (unavailable &&
+                              widget.previews.catalogUnavailable) {
+                            return const Center(child: Text('当前手机热点会话未开放照片预览'));
+                          }
+                          return Center(
+                            child: TextButton(
+                              onPressed: actionBusy || loadingMore
+                                  ? null
+                                  : () => setState(() => load(refresh: true)),
+                              child: Text(
+                                unavailable ? '这张照片暂无预览，点此重试' : '重试相机预览',
                               ),
                             ),
                           );
-                        }
-                        if (snapshot.connectionState != ConnectionState.done) {
-                          return const Center(
-                            child: CircularProgressIndicator(),
-                          );
-                        }
-                        return Center(
-                          child: TextButton(
-                            onPressed: actionBusy || loadingMore
-                                ? null
-                                : () => setState(() => load(refresh: true)),
-                            child: const Text('重试相机预览'),
-                          ),
-                        );
-                      },
+                        },
+                      ),
                     ),
             ),
             ConstrainedBox(
@@ -470,7 +607,7 @@ class _CameraPhotoViewerState extends State<CameraPhotoViewer> {
                           ),
                         ),
                       CameraTransferCard(transfer: widget.transfer),
-                      if (photo['raw'] != true)
+                      if (photo['raw'] != true && photo['catalogOnly'] != true)
                         TextButton.icon(
                           onPressed: !valid || actionBusy || loadingMore
                               ? null

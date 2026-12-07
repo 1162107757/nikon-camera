@@ -138,6 +138,9 @@ void main() {
       final initialRevision = core.previewRevision.value;
       expect(find.text('从手机选择模板图'), findsOneWidget);
       expect(find.text('恢复内置摄影样片'), findsOneWidget);
+      final chooseBounds = tester.getRect(find.byType(FilledButton));
+      final restoreBounds = tester.getRect(find.byType(OutlinedButton));
+      expect(restoreBounds.top - chooseBounds.bottom, 12);
       expect(
         tester.widget<OutlinedButton>(find.byType(OutlinedButton)).onPressed,
         isNull,

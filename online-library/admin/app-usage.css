@@ -1,0 +1,17 @@
+.app-usage{margin-top:32px;padding-top:24px;border-top:1px solid var(--line);min-width:0}
+.app-usage-heading{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:10px}
+.app-usage-heading h2{font-size:19px;margin:0}
+.app-usage>p{font-size:13px;line-height:1.7}
+.app-usage-message{min-height:24px;color:var(--label-secondary)}
+.app-usage-table-wrap{overflow:auto;max-width:100%;border:1px solid var(--line);border-radius:12px}
+.app-usage-table{border-collapse:collapse;width:100%;font-size:13px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.app-usage-table th,.app-usage-table td{padding:13px 14px;text-align:right;border-bottom:1px solid var(--line)}
+.app-usage-table th{font-weight:550;background:var(--bg-secondary);color:var(--label-secondary)}
+.app-usage-table th:first-child,.app-usage-table td:first-child{text-align:left}
+.app-usage-table tr:last-child td{border-bottom:0}
+.app-usage-daily{margin-top:16px}
+.app-usage-daily>summary{cursor:pointer;padding:12px 0;font-size:13px}
+.app-usage-policy{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin-top:22px}
+.app-usage-policy label{font-size:13px}
+.app-usage-policy input{width:82px;min-height:44px;border:1px solid var(--line);border-radius:9px;background:var(--bg);color:var(--label);padding:8px 10px}
+.app-usage-policy small{flex-basis:100%;font-size:12px;line-height:1.7}

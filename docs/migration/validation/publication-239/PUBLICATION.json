@@ -1,0 +1,92 @@
+{
+  "build": 239,
+  "sourceCommit": "04f09d242f353f175f3a3de99388d8f6a5c5f103",
+  "runtimeSourcesIdentical": true,
+  "verificationOnlySourceChanges": [
+    ".github/workflows/cross-platform-mobile.yml",
+    "cross-platform/app/integration_test/light_np3_231_device_test.dart",
+    "cross-platform/app/test/collage_export_test.dart",
+    "cross-platform/app/test/collage_workspace_test.dart",
+    "cross-platform/app/test/editor_tool_switching_test.dart",
+    "cross-platform/app/test/light_menu_b_test.dart",
+    "cross-platform/tool/mobile_apple.sh",
+    "docs/migration/approved-original-updates.json"
+  ],
+  "published": true,
+  "channel": "beta",
+  "complete": true,
+  "artifacts": [
+    {
+      "platform": "android",
+      "id": "3d4a45cc-81d2-4ddf-b362-ef4094d8505a",
+      "versionCode": 239,
+      "versionName": "0.31.0-dev",
+      "channel": "beta",
+      "file": "huevia-0.31.0-dev-239-android-arm64.apk",
+      "bytes": 53739302,
+      "sha256": "cc10f96b9e15d0aa79cc6e41e8cbd1e98e2106316bbf1dc8c247b34e80438d50",
+      "downloadUrl": "https://nikon-d8girdjsr252fd90e-1252602548.ap-shanghai.app.tcloudbase.com/preset-library/next/releases/3d4a45cc-81d2-4ddf-b362-ef4094d8505a/file",
+      "hueviaDownloadUrl": "https://huevia.cc/preset-library/next/releases/3d4a45cc-81d2-4ddf-b362-ef4094d8505a/file",
+      "publishedAt": "2026-11-17T23:11:11.412389+08:00",
+      "publicBytesVerified": true,
+      "unsigned": false,
+      "sourceSnapshotCommit": "c7f02ae60c7fbafee649eb13ba11356ad034f80f",
+      "downloads": [
+        {
+          "url": "https://nikon-d8girdjsr252fd90e-1252602548.ap-shanghai.app.tcloudbase.com/preset-library/next/releases/3d4a45cc-81d2-4ddf-b362-ef4094d8505a/file",
+          "byteLength": 53739302,
+          "sha256": "cc10f96b9e15d0aa79cc6e41e8cbd1e98e2106316bbf1dc8c247b34e80438d50",
+          "verified": true
+        },
+        {
+          "url": "https://huevia.cc/preset-library/next/releases/3d4a45cc-81d2-4ddf-b362-ef4094d8505a/file",
+          "byteLength": 53739302,
+          "sha256": "cc10f96b9e15d0aa79cc6e41e8cbd1e98e2106316bbf1dc8c247b34e80438d50",
+          "verified": true,
+          "verifiedAt": "2026-11-17T15:13:01.686902+00:00",
+          "reusedImmutablePublishedFileReceipt": true
+        }
+      ]
+    },
+    {
+      "platform": "ios",
+      "id": "2fb3f471-8524-4746-9df4-518cf1683009",
+      "versionCode": 239,
+      "versionName": "0.31.0",
+      "channel": "beta",
+      "file": "huevia-0.31.0-dev-239-ios-unsigned.ipa",
+      "bytes": 65404712,
+      "sha256": "6a44168b53c6606f1cdc07addb6ff5fc99c4491ac58cb15fcde16a9967707bc4",
+      "downloadUrl": "https://nikon-d8girdjsr252fd90e-1252602548.ap-shanghai.app.tcloudbase.com/preset-library/ios/releases/2fb3f471-8524-4746-9df4-518cf1683009/file",
+      "hueviaDownloadUrl": "https://huevia.cc/preset-library/ios/releases/2fb3f471-8524-4746-9df4-518cf1683009/file",
+      "publishedAt": "2026-11-18T01:54:42.624737+08:00",
+      "publicBytesVerified": true,
+      "unsigned": true,
+      "sourceSnapshotCommit": "04f09d242f353f175f3a3de99388d8f6a5c5f103",
+      "downloads": [
+        {
+          "url": "https://nikon-d8girdjsr252fd90e-1252602548.ap-shanghai.app.tcloudbase.com/preset-library/ios/releases/2fb3f471-8524-4746-9df4-518cf1683009/file",
+          "byteLength": 65404712,
+          "sha256": "6a44168b53c6606f1cdc07addb6ff5fc99c4491ac58cb15fcde16a9967707bc4",
+          "verified": true
+        },
+        {
+          "url": "https://huevia.cc/preset-library/ios/releases/2fb3f471-8524-4746-9df4-518cf1683009/file",
+          "byteLength": 65404712,
+          "sha256": "6a44168b53c6606f1cdc07addb6ff5fc99c4491ac58cb15fcde16a9967707bc4",
+          "verified": true
+        }
+      ]
+    }
+  ],
+  "verifiedAt": "2026-11-17T17:56:04.412638+00:00",
+  "publicLatestManifestsVerified": 12,
+  "appleWorkflowUrl": "https://github.com/1162107757/nikon-camera/actions/runs/44131654886",
+  "appleFlutterTestsPassed": 794,
+  "homepage": "https://huevia.cc/?channel=beta#download",
+  "downloadPage": "https://huevia.cc/preset-library/download/?channel=beta",
+  "publishedOnUserRequest": true,
+  "olderVersionsWithdrawnByThisRelease": false,
+  "physicalIOSDeviceTested": false,
+  "qualification": "Separate post-publication record. Frozen Android239 acceptance records retain their original pre-publication status. iOS is an unsigned device IPA requiring user signing; no TestFlight or App Store submission is claimed."
+}

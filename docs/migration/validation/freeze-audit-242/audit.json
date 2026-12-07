@@ -1,0 +1,33 @@
+{
+  "file": "Huevia-0.31.1-dev-242-arm64-v8a.apk",
+  "applicationId": "cc.huevia.next",
+  "versionName": "0.31.1-dev",
+  "versionCode": 242,
+  "mode": "release",
+  "abi": "arm64-v8a",
+  "debuggable": false,
+  "bytes": 54018554,
+  "sha256": "47e5fd7d67c7ce2e950c0e8bc72c5f5f025748dc939fa3c00ee4556837caf9e3",
+  "certificateSha256": "76398947a8b493df81ebf2e90ad7b62e3eefee5fcf6cf865feaaa9bef8127b75",
+  "sameCertificateAsBuild239": true,
+  "sourceSnapshotSha256": "2550abf2429c671149dcbd9479589442bedfefd75bc0042b241b7272a083f5d5",
+  "sourceFilesUnchangedDuringBuild": 772,
+  "frozenOriginalFilesVerified": 420,
+  "approvedOriginalRepairFiles": 18,
+  "otherOriginalFilesUnchanged": 402,
+  "coreBoundaryChecks": 2238,
+  "batchPublicationTests": 4,
+  "originalSourceRestored": "app/src/main/java/cc/huevia/album/PhotoLiveGallery.java",
+  "sharedOverride": "cross-platform/core/overrides/cc/huevia/album/PhotoLiveGallery.java",
+  "unchangedFreezeRecords": true,
+  "published": false,
+  "relocation": {
+    "source": "app/src/main/java/cc/huevia/album/PhotoLiveGallery.java",
+    "frozenGitBlob": "07a97ce34d0c94c1b655f53666fcb0c30697f65c",
+    "relocatedGitBlob": "fc822ee720c52e432ec0ecfb2d6791de140a01e4",
+    "override": "cross-platform/core/overrides/cc/huevia/album/PhotoLiveGallery.java",
+    "overrideSha256": "f10f6874c8fe72c068c3b6596ff5294ed4c6f61ffbebe70e21b57adb215ba7aa",
+    "frozenManifestSha256": "bffecd537bbbe73a62d8e24c3fd4313f08089ba6116c10970ed655273f5df28a",
+    "approvalsSha256": "51e3be517922eaba0a8f1ddaefee3f3d8e588093234372af8f2943ff626baa7a"
+  }
+}

@@ -94,17 +94,25 @@ final class NativeMedia {
                 complete=true;return SharedJson.encode(SharedRuntime.map("path",target.getPath()));
             }finally{if(blurred!=null)blurred.recycle();if(small!=null&&small!=bitmap)small.recycle();bitmap.recycle();if(!complete)Files.deleteIfExists(target.toPath());}
         }
+        if(operation.equals("media.photoDetails")){
+            String owner=SharedRuntime.text(p,"owner",64);runtime.guardOwner(owner);
+            Map<String,Object> details=NativePhotoDetails.read(source,raw(source));
+            if(cancel.getAsBoolean())throw new InterruptedIOException("照片信息读取已取消。");
+            runtime.guardOwner(owner);
+            return SharedJson.encode(details);
+        }
         if(operation.equals("media.info")){
-            if(raw(source)){RawDeveloper.Info info=RawDeveloper.inspect(source);return SharedJson.encode(SharedRuntime.map("width",info.width,"height",info.height,"raw",true,"make",info.make,"model",info.model));}
+            Boolean hasLocation=NativeExportLocation.hasLocation(source);
+            if(raw(source)){RawDeveloper.Info info=RawDeveloper.inspect(source);return SharedJson.encode(SharedRuntime.map("width",info.width,"height",info.height,"raw",true,"make",info.make,"model",info.model,"hasLocation",hasLocation));}
             BitmapFactory.Options bounds=bounds(source);int orientation=new ExifInterface(source.getPath()).getAttributeInt(ExifInterface.TAG_ORIENTATION,1);if(orientation<1||orientation>8)orientation=1;
-            return SharedJson.encode(SharedRuntime.map("width",bounds.outWidth,"height",bounds.outHeight,"raw",false,"orientation",orientation));
+            return SharedJson.encode(SharedRuntime.map("width",bounds.outWidth,"height",bounds.outHeight,"raw",false,"orientation",orientation,"hasLocation",hasLocation));
         }
         if(operation.equals("media.borderInfo")){
             String owner=SharedRuntime.text(p,"owner",64);runtime.guardOwner(owner);
             PhotoCaptureInfo capture=PhotoCaptureInfo.read(source);List<String> fields=new ArrayList<>();
             for(int i=0;i<5;i++)fields.add(capture.field(PhotoBorder.NONE,i));
             runtime.guardOwner(owner);
-            return SharedJson.encode(SharedRuntime.map("brand",capture.brand,"model",capture.model,"fields",fields));
+            return SharedJson.encode(SharedRuntime.map("brand",capture.brand,"model",capture.model,"fields",fields,"lens",capture.lens));
         }
         if(operation.equals("media.rawReferenceInfo")){
             if(!raw(source))throw new IOException("请选择 RAW 原文件。");runtime.guardOwner(SharedRuntime.text(p,"owner",64));
@@ -119,7 +127,7 @@ final class NativeMedia {
             String sha=runtime.sourceIdentity(source.getPath(),true);File pixels=source;
             String regionId=SharedRuntime.text(p,"regionId",64);
             cc.huevia.ncp.AdjustmentRegion region=regionId.isEmpty()?null:runtime.cleanupRegion(source.getPath(),owner,SharedJson.encode(SharedRuntime.object(p.get("recipe"))),regionId);
-            if(raw(source))pixels=RawDeveloper.develop(context,source,owner,RawDevelopmentSettings.DEFAULT,cancel,progress).workingFile;
+            if(raw(source))pixels=NativeCameraOriginal.source(runtime,source,cancel);
             String pixelSha=PhotoEditStore.hashFile(pixels);
             PhotoCleanup.Analysis analysis=PhotoCleanupAnalyzer.analyze(pixels,pixelSha,region,cancel);
             runtime.guardOwner(owner);runtime.validateSource(source.getPath(),sha);
@@ -145,7 +153,7 @@ final class NativeMedia {
         PhotoEditStore.Draft frozen=originalView?runtime.originalView(original,owner):localView||detailLocal?runtime.localView(original,owner,SharedJson.encode(SharedRuntime.object(p.get("recipe")))):reviewView||snapshot||detail?runtime.reviewView(original,owner,SharedJson.encode(SharedRuntime.object(p.get("recipe")))):runtime.freezeEdit(original,owner,SharedJson.encode(SharedRuntime.object(p.get("recipe"))));
         if((snapshot||detail)&&!frozen.sourceSha.equals(SharedRuntime.text(p,"expectedSourceSha",64)))throw new IOException("原图与打开导出设置时不同，请重新打开照片。");
         if(!preview)runtime.validateSource(original,frozen.sourceSha);
-        if(raw(source))source=RawDeveloper.develop(context,source,owner,RawDevelopmentSettings.DEFAULT,cancel,value->progress.accept(value*.3)).workingFile;
+        if(raw(source))source=NativeCameraOriginal.source(runtime,source,cancel);
         File directory=new File(runtime.root(),preview||detail?"previews":"exports");if(!directory.isDirectory()&&!directory.mkdirs())throw new IOException("无法创建照片输出目录。");
         File temporary=File.createTempFile("render-",".part",directory),target=new File(directory,UUID.randomUUID()+".jpg");File reduced=null;boolean detailComplete=false,detailMoved=false;
         try{
@@ -157,9 +165,16 @@ final class NativeMedia {
             PhotoGeometry.Plan uncomposed=PhotoGeometry.NONE.plan(sourceBounds.outWidth,sourceBounds.outHeight,sourceOrientation);
             int[] canvas=BorderPreviewProfile.border(profile).dimensions(plan.width,plan.height);
             PhotoExportSpec.Resolved resolved=spec.resolve(canvas[0],canvas[1]);
-            if(preview||!"image/jpeg".equals(bounds(source).outMimeType))NativeRaster.render(context,source,temporary,null,profile,spec,preview,previewEdge,cancel,progress);
+            boolean cameraOriginal=!preview&&!detail&&!raw(new File(original))&&spec.mode==PhotoExportSpec.Mode.FULL&&SharedRawAppearance.unchanged(frozen)
+                    &&NativeCameraOriginal.registered(runtime,frozen.sourceSha,cancel);
+            NativeReferenceRaw referenceRaw=NativeReferenceRaw.resolve(runtime,frozen.sourceSha,cancel);
+            if(cameraOriginal)NativeCameraOriginal.copy(source,temporary,cancel);
+            else if(referenceRaw!=null)NativeRaster.renderRaw(context,source,temporary,null,frozen,spec,preview,previewEdge,cancel,progress,referenceRaw);
+            else if(preview||!"image/jpeg".equals(bounds(source).outMimeType))NativeRaster.render(context,source,temporary,null,profile,spec,preview,previewEdge,cancel,progress);
             else PhotoPresetRenderer.forContext(context).render(source,temporary,profile,spec,cancel,progress::accept);
             if(cancel.getAsBoolean())throw new InterruptedIOException("照片处理已取消。");
+            String locationSource = preview || detail ? "" : NativeExportLocation.copy(runtime,p,new File(original),frozen.sourceSha,temporary);
+            String exportSpec = cameraOriginal?SharedRawAppearance.exportSpec(resolved.width,resolved.height,locationSource):SharedExportModel.specification(resolved.identity(),locationSource);
             BitmapFactory.Options info=bounds(temporary,100_000_000);
             int orientation=new ExifInterface(temporary.getPath()).getAttributeInt(ExifInterface.TAG_ORIENTATION,1);
             int width=orientation>=5?info.outHeight:info.outWidth,height=orientation>=5?info.outWidth:info.outHeight;
@@ -168,7 +183,8 @@ final class NativeMedia {
             if(!preview)runtime.validateSource(original,frozen.sourceSha);
             Files.move(temporary.toPath(),target.toPath(),StandardCopyOption.ATOMIC_MOVE);
             detailMoved=true;
-            Map<String,Object> result=SharedRuntime.map("path",target.getPath(),"width",width,"height",height,"geometryWidth",plan.width,"geometryHeight",plan.height,"bytes",target.length(),"preview",preview,"model",preview?profile.modelVersion():SharedExportModel.of(profile,resolved),"exportSpec",preview?"":resolved.identity());
+            Map<String,Object> result=SharedRuntime.map("path",target.getPath(),"width",width,"height",height,"geometryWidth",plan.width,"geometryHeight",plan.height,"bytes",target.length(),"preview",preview,"model",preview?profile.modelVersion():cameraOriginal?SharedRawAppearance.exportModel(profile,exportSpec):SharedExportModel.of(profile,resolved,exportSpec),"exportSpec",preview?"":exportSpec,"cameraOriginal",cameraOriginal);
+            if(referenceRaw!=null){result.put("editingBase",SharedReferenceRaw.EDITING_BASE);result.put("rawWorkingBits",16);result.put("rawControlsApplied",SharedReferenceRaw.active(frozen));}
             if(detail){
                 // The same full-size renderer, without the export transaction
                 // or persistent draft mutation below.
@@ -206,7 +222,10 @@ final class NativeMedia {
                 if(!rawRecipe.sourceSha.equals(expected))throw new IOException("RAW 原图已变化。");
             }
         }
-        RawDevelopmentSettings settings=SharedRawSettings.parse(SharedJson.encode(SharedRuntime.object(p.get("settings"))));
+        String settingsJson=SharedJson.encode(SharedRuntime.object(p.get("settings")));
+        if(SharedReferenceRaw.selected(settingsJson))return cameraReferenceRaw(operation,p,source,owner,rawRecipe,cancel,progress);
+        if(SharedRawAppearance.original(settingsJson))return cameraOriginal(operation,p,source,owner,rawRecipe,cancel,progress);
+        RawDevelopmentSettings settings=SharedRawSettings.parse(settingsJson);
         SharedRawReference.Reference reference=settings.colorMode==RawDevelopmentSettings.ColorMode.CAMERA_JPEG&&p.get("reference")!=null?SharedRawReference.resolve(runtime.root(),SharedJson.encode(p.get("reference")),cancel):null;
         RawDeveloper.Result result=RawDeveloper.develop(context,source,owner,reference==null?settings:settings.withColorMode(RawDevelopmentSettings.ColorMode.NEUTRAL),cancel,reference==null?progress:value->progress.accept(value*.65));
         RawJpegColorMatch.Fit fit=reference==null?null:NativeRawReference.fit(context,source,owner,result.sourceSha,reference,cancel);
@@ -235,10 +254,74 @@ final class NativeMedia {
             Files.move(temporary.toPath(),target.toPath(),StandardCopyOption.ATOMIC_MOVE);
             BitmapFactory.Options info=detail?bounds(target,100_000_000):bounds(target);
             int orientation=new ExifInterface(target.getPath()).getAttributeInt(ExifInterface.TAG_ORIENTATION,1),width=orientation>=5?info.outHeight:info.outWidth,height=orientation>=5?info.outWidth:info.outHeight;
-            Map<String,Object> value=SharedRuntime.map("path",target.getPath(),"width",detail?width:info.outWidth,"height",detail?height:info.outHeight,"sourceSha",result.sourceSha,"rawColorStatus",fit==null?result.colorStatus:NativeRawReference.status(fit),"settings",SharedJson.object(SharedRawSettings.json(settings)));
+            Map<String,Object> value=SharedRuntime.map("path",target.getPath(),"width",detail?width:info.outWidth,"height",detail?height:info.outHeight,"sourceSha",result.sourceSha,"rawColorStatus",fit==null?result.colorStatus:NativeRawReference.status(fit),"settings",SharedJson.object(SharedRawAppearance.rawSettings(SharedRawSettings.json(settings))));
             if(detail){if(!expected.equals(result.sourceSha))throw new IOException("RAW 原图已变化。");value.put("detailToken",detailTiles.remember(source.getPath(),owner,result.sourceSha,target.getPath(),width,height,cancel));value.put("temporary",true);value.put("fullResolution",true);}
             progress.accept(1);runtime.guardOwner(owner);SharedDetailTiles.check(cancel);String encoded=SharedJson.encode(value);complete=true;return encoded;
         }finally{if(bitmap!=null)bitmap.recycle();Files.deleteIfExists(temporary.toPath());if(detail&&!complete)Files.deleteIfExists(target.toPath());}
+    }
+    private String cameraReferenceRaw(String operation,Map<String,Object> p,File source,String owner,PhotoEditStore.Draft recipe,BooleanSupplier cancel,DoubleConsumer progress)throws IOException {
+        // The carrier has a distinct, source-bound identity so old JPEG drafts
+        // and exports cannot be silently reinterpreted as RAW edits.
+        File camera=NativeCameraOriginal.source(runtime,source,cancel),dir=new File(runtime.root(),"raw-editor");
+        if(!dir.isDirectory()&&!dir.mkdirs())throw new IOException("无法创建 RAW 工作图目录。");
+        File proxy=File.createTempFile("reference-",".jpg",dir);
+        try{
+            String proxySha=SharedReferenceRaw.create(runtime.root(),source,camera,proxy,cancel);
+            if(operation.equals("media.rawDevelop")){
+                BitmapFactory.Options info=bounds(proxy);int orientation=new ExifInterface(proxy.getPath()).getAttributeInt(ExifInterface.TAG_ORIENTATION,1);
+                int width=orientation>=5?info.outHeight:info.outWidth,height=orientation>=5?info.outWidth:info.outHeight;
+                String encoded=SharedJson.encode(SharedRuntime.map("path",proxy.getPath(),"width",width,"height",height,"sourceWidth",width,"sourceHeight",height,
+                    "sourceSha",runtime.sourceIdentity(source.getPath(),true),"rawColorStatus",SharedReferenceRaw.APPEARANCE,"settings",SharedJson.object(SharedReferenceRaw.settings()),
+                    "editingBase",SharedReferenceRaw.EDITING_BASE,"cameraJpegSha",PhotoEditStore.hashFile(camera)));
+                progress.accept(1);runtime.guardOwner(owner);NativeCameraOriginal.check(cancel);proxy=null;return encoded;
+            }
+            // Existing RAW preview/detail UI shares the same reference display;
+            // any recipe's RAW controls are rendered before the remaining effects.
+            if(recipe!=null&&SharedReferenceRaw.active(recipe)){
+                File target=File.createTempFile("reference-detail-",".jpg",new File(runtime.root(),"previews"));boolean ready=false;
+                try{
+                    NativeRaster.renderRaw(context,proxy,target,null,recipe,PhotoExportSpec.full(),false,1280,cancel,progress,NativeReferenceRaw.resolve(runtime,proxySha,cancel));
+                    BitmapFactory.Options info=bounds(target);Map<String,Object> result=SharedRuntime.map("path",target.getPath(),"width",info.outWidth,"height",info.outHeight,"sourceSha",recipe.sourceSha,"settings",SharedJson.object(SharedReferenceRaw.settings()),"rawColorStatus",SharedReferenceRaw.APPEARANCE,"editingBase",SharedReferenceRaw.EDITING_BASE,"temporary",true,"fullResolution",true);
+                    result.put("detailToken",detailTiles.remember(source.getPath(),owner,recipe.sourceSha,target.getPath(),info.outWidth,info.outHeight,cancel));ready=true;return SharedJson.encode(result);
+                }finally{if(!ready)Files.deleteIfExists(target.toPath());}
+            }
+            Map<String,Object> result=SharedJson.object(cameraOriginal(operation,p,source,owner,recipe,cancel,progress));
+            result.put("settings",SharedJson.object(SharedReferenceRaw.settings()));result.put("rawColorStatus",SharedReferenceRaw.APPEARANCE);result.put("editingBase",SharedReferenceRaw.EDITING_BASE);return SharedJson.encode(result);
+        }finally{if(proxy!=null)Files.deleteIfExists(proxy.toPath());}
+    }
+    private String cameraOriginal(String operation,Map<String,Object> p,File source,String owner,PhotoEditStore.Draft recipe,BooleanSupplier cancel,DoubleConsumer progress)throws IOException {
+        String sourceSha=runtime.sourceIdentity(source.getPath(),true);
+        File camera=NativeCameraOriginal.source(runtime,source,cancel);
+        BitmapFactory.Options full=bounds(camera,100_000_000);
+        int exif=new ExifInterface(camera.getPath()).getAttributeInt(ExifInterface.TAG_ORIENTATION,1);
+        int sourceWidth=exif>=5?full.outHeight:full.outWidth,sourceHeight=exif>=5?full.outWidth:full.outHeight;
+        boolean preview=operation.equals("media.rawPreview"),detail=operation.equals("media.rawDetail");
+        File dir=new File(runtime.root(),preview||detail?"previews":"raw-editor");
+        if(!dir.isDirectory()&&!dir.mkdirs())throw new IOException("无法创建机内效果目录。");
+        File temporary=File.createTempFile("camera-edit-",".part",dir),target=new File(dir,UUID.randomUUID()+(preview?".png":".jpg"));
+        Bitmap image=null;boolean complete=false;
+        try {
+            if(preview){
+                BitmapFactory.Options options=new BitmapFactory.Options();options.inScaled=false;options.inSampleSize=1;
+                options.inPreferredColorSpace=ColorSpace.get(ColorSpace.Named.SRGB);
+                while(Math.max(full.outWidth,full.outHeight)/options.inSampleSize>1280)options.inSampleSize*=2;
+                image=BitmapFactory.decodeFile(camera.getPath(),options);if(image==null)throw new IOException("无法读取机内 JPEG。");
+                Matrix matrix=new Matrix();switch(exif){case 2:matrix.setScale(-1,1);break;case 3:matrix.setRotate(180);break;case 4:matrix.setScale(1,-1);break;case 5:matrix.setRotate(90);matrix.postScale(-1,1);break;case 6:matrix.setRotate(90);break;case 7:matrix.setRotate(270);matrix.postScale(-1,1);break;case 8:matrix.setRotate(270);break;default:break;}
+                Bitmap oriented=Bitmap.createBitmap(image,0,0,image.getWidth(),image.getHeight(),matrix,true);
+                if(oriented!=image){image.recycle();image=oriented;}
+                try(FileOutputStream out=new FileOutputStream(temporary)){if(!image.compress(Bitmap.CompressFormat.PNG,100,out))throw new IOException("无法保存机内效果预览。");out.getFD().sync();}
+            }else NativeCameraOriginal.copy(camera,temporary,cancel);
+            if(recipe!=null){File rendered=File.createTempFile("camera-detail-",".part",dir);try{renderRawRecipe(temporary,rendered,recipe,cancel,progress);Files.move(rendered.toPath(),temporary.toPath(),StandardCopyOption.REPLACE_EXISTING);}finally{Files.deleteIfExists(rendered.toPath());}}
+            NativeCameraOriginal.check(cancel);runtime.guardOwner(owner);runtime.validateSource(source.getPath(),sourceSha);
+            Files.move(temporary.toPath(),target.toPath(),StandardCopyOption.ATOMIC_MOVE);
+            BitmapFactory.Options output=bounds(target,100_000_000);int orientation=new ExifInterface(target.getPath()).getAttributeInt(ExifInterface.TAG_ORIENTATION,1);
+            int width=orientation>=5?output.outHeight:output.outWidth,height=orientation>=5?output.outWidth:output.outHeight;
+            Map<String,Object> result=SharedRuntime.map("path",target.getPath(),"width",width,"height",height,
+                "sourceWidth",sourceWidth,"sourceHeight",sourceHeight,"sourceSha",sourceSha,"rawColorStatus",SharedRawAppearance.ORIGINAL,
+                "settings",SharedJson.object(SharedRawAppearance.settings()),"editingBase","CAMERA_JPEG","cameraJpegSha",PhotoEditStore.hashFile(camera));
+            if(detail){result.put("detailToken",detailTiles.remember(source.getPath(),owner,sourceSha,target.getPath(),width,height,cancel));result.put("temporary",true);result.put("fullResolution",true);}
+            progress.accept(1);runtime.guardOwner(owner);NativeCameraOriginal.check(cancel);complete=true;return SharedJson.encode(result);
+        }finally{if(image!=null)image.recycle();Files.deleteIfExists(temporary.toPath());if(!complete)Files.deleteIfExists(target.toPath());}
     }
     private void renderRawRecipe(File working,File output,PhotoEditStore.Draft frozen,BooleanSupplier cancel,DoubleConsumer progress)throws IOException{
         PresetPreviewProfile profile=frozen.profile();PhotoExportSpec spec=PhotoExportSpec.full();BitmapFactory.Options source=bounds(working);

@@ -64,6 +64,13 @@ void main() {
     },
   );
 
+  test('Nikon HIF keeps its photo format label', () {
+    expect(
+      photoFormatLabel(filePath: '/private/originals/hash.HIF', name: '照片'),
+      'HIF',
+    );
+  });
+
   test('a derived JPEG identifies its NEF as a separate source', () {
     expect(
       photoEditorFormatLabel(
@@ -176,9 +183,26 @@ void main() {
         find.descendant(of: rawCard, matching: find.text('NEF')),
         findsOneWidget,
       );
-      await tester.tap(jpegCard);
+      // This regression checks which source the album opens. Card gesture and
+      // back-navigation behavior are exercised by raw_album_return_test.
+      tester.widget<GestureDetector>(jpegCard).onTap!();
       await tester.pumpAndSettle();
-      expect(find.text('JPG · 编辑照片 · 来源 NEF'), findsOneWidget);
+      for (
+        var i = 0;
+        i < 20 && find.byType(EditorPage).evaluate().isEmpty;
+        i++
+      ) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pumpAndSettle();
+      }
+      expect(
+        find.text('JPG · 编辑照片 · 来源 NEF'),
+        findsOneWidget,
+        reason:
+            'Visible editor labels: ${tester.widgetList<Text>(find.byType(Text)).map((widget) => widget.data).whereType<String>().take(25).toList()}',
+      );
       expect(find.text('NEF · 编辑照片'), findsNothing);
       expect(
         tester.widget<EditorPage>(find.byType(EditorPage)).photo.path,
@@ -192,7 +216,7 @@ void main() {
       expect(core.calls.any((call) => call.$1 == 'media.rawDevelop'), isFalse);
       router.pop();
       await tester.pumpAndSettle();
-      await tester.tap(rawCard);
+      tester.widget<GestureDetector>(rawCard).onTap!();
       await tester.pumpAndSettle();
       expect(find.text('RAW entry: ${raw.path}'), findsOneWidget);
       expect(state.photos.map((photo) => photo.path), [working.path, raw.path]);

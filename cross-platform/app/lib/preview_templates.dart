@@ -91,6 +91,7 @@ class _PreviewTemplatesPageState extends State<PreviewTemplatesPage> {
             onPressed: busy ? null : change,
             child: const Text('从手机选择模板图'),
           ),
+          const SizedBox(height: 12),
           OutlinedButton(
             onPressed: busy || info?['custom'] != true
                 ? null

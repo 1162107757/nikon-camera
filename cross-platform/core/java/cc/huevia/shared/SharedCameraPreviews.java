@@ -8,7 +8,7 @@ import java.util.function.BooleanSupplier;
 
 /** Camera-generated JPEG previews only. Never downloads or registers a source photograph. */
 final class SharedCameraPreviews {
-    static final int MAX_BYTES=8*1024*1024,MAX_FILES=64;
+    static final int MAX_BYTES=8*1024*1024,MAX_FILES=256;
     static final long CACHE_BYTES=32L*1024*1024;
     private final File root;
     SharedCameraPreviews(File root)throws IOException{this.root=root.getCanonicalFile();}
@@ -20,8 +20,12 @@ final class SharedCameraPreviews {
         File target=file(key,".jpg");if(!target.isFile())return null;
         if(!complete(target))return null;target.setLastModified(System.currentTimeMillis());return target;
     }
+    static boolean completeJpeg(byte[] jpeg){
+        return jpeg!=null&&jpeg.length>=4&&jpeg.length<=MAX_BYTES&&(jpeg[0]&255)==255&&(jpeg[1]&255)==216
+                &&(jpeg[jpeg.length-2]&255)==255&&(jpeg[jpeg.length-1]&255)==217;
+    }
     File store(String key,byte[] jpeg,BooleanSupplier cancel)throws IOException{
-        if(jpeg==null||jpeg.length<4||jpeg.length>MAX_BYTES||(jpeg[0]&255)!=255||(jpeg[1]&255)!=216||(jpeg[jpeg.length-2]&255)!=255||(jpeg[jpeg.length-1]&255)!=217)throw new IOException("相机未返回完整 JPEG 缩略图，请重试或接收原文件后查看。");
+        if(!completeJpeg(jpeg))throw new IOException("相机未返回完整 JPEG 缩略图，请重试或接收原文件后查看。");
         check(cancel);File target=file(key,".jpg"),part=file(key,".part");trim(target,jpeg.length);
         try{
             try(FileOutputStream output=new FileOutputStream(part)){for(int offset=0;offset<jpeg.length;){check(cancel);int count=Math.min(65536,jpeg.length-offset);output.write(jpeg,offset,count);offset+=count;}output.getFD().sync();}

@@ -1,0 +1,53 @@
+--------- beginning of main
+11-17 08:32:54.527  1794  1794 I flutter : [IMPORTANT:flutter/shell/common/shell.cc(528)] [Action Required]: Impeller opt-out deprecated.
+11-17 08:32:54.527  1794  1794 I flutter :     The application opted out of Impeller by either using the
+11-17 08:32:54.527  1794  1794 I flutter :     `--no-enable-impeller` flag or the
+11-17 08:32:54.527  1794  1794 I flutter :     `io.flutter.embedding.android.EnableImpeller` `AndroidManifest.xml` entry.
+11-17 08:32:54.527  1794  1794 I flutter :     These options are going to go away in an upcoming Flutter release. Remove
+11-17 08:32:54.527  1794  1794 I flutter :     the explicit opt-out. If you need to opt-out, please report a bug describing
+11-17 08:32:54.527  1794  1794 I flutter :     the issue.
+11-17 08:32:54.527  1794  1794 I flutter : 
+11-17 08:32:54.527  1794  1794 I flutter :     https://github.com/flutter/flutter/issues/new?template=02_bug.yml
+11-17 08:32:54.527  1794  1794 I flutter : 
+11-17 08:32:54.693  1794  1828 I flutter : The Dart VM service is listening on http://127.0.0.1:43639/waOyNiNmz7Q=/
+11-17 08:32:55.201  1794  1794 I flutter : 00:00 +0: Android Back and cancel retire busy collage work without a late commit
+11-17 08:32:58.364  1794  1794 I flutter : 00:03 +1: Cancelled generated-file import cannot register a new photo or rename an existing one
+11-17 08:32:58.384  1794  1794 I flutter : 00:03 +2: Back during full-size collage saving cancels the native render and prevents import
+11-17 08:33:00.374  1794  1794 I flutter : 00:05 +3: horizontal and vertical layouts preserve input aspect and order
+11-17 08:33:00.381  1794  1794 I flutter : 00:05 +4: all supported counts and layouts stay within the pixel budget
+11-17 08:33:00.388  1794  1794 I flutter : 00:05 +5: rejects invalid or excessive source selections
+11-17 08:33:00.390  1794  1794 I flutter : 00:05 +6: saved pixels follow source order and preserve source files
+11-17 08:33:00.470  1794  1794 I flutter : 00:05 +7: all reference partitions cover the canvas once and stay within the pixel budget
+11-17 08:33:00.565  1794  1794 I flutter : 00:05 +8: long stitching respects source rotation and keeps the original source aspect
+11-17 08:33:00.568  1794  1794 I flutter : 00:05 +9: saved crop, rotation, filter and text change pixels without rewriting source files
+11-17 08:33:00.867  1794  1794 I flutter : 00:05 +10: reference modes, ratios, layouts, filters and text are actual controls
+11-17 08:33:06.834  1794  1794 I flutter : 00:11 +11: reference workspace fits 360.0 with text scale 1.3
+11-17 08:33:10.342  1794  1794 I flutter : 00:15 +12: reference workspace fits 320.0 with text scale 1.0
+11-17 08:33:13.874  1794  1794 I flutter : 00:18 +13: reference workspace fits 900.0 with text scale 1.0
+11-17 08:33:17.441  1794  1794 I flutter : 00:22 +14: download generates a separate photo and retries publication without re-export or duplicate operation
+11-17 08:33:18.973  1794  1794 I flutter : 00:23 +15: prototype album menu changes the native folder and closes outside
+11-17 08:33:22.432  1794  1794 I flutter : 00:27 +16: prototype pills are compact inside a full height touch target
+11-17 08:33:22.585  1794  1794 I flutter : 00:27 +17: album name stays readable and batch action aligns with the right inset
+11-17 08:33:23.501  1794  1794 I flutter : 00:28 +18: empty search recovery clears query and reloads all from all
+11-17 08:33:25.586  1794  1794 I flutter : 00:30 +19: empty search recovery clears query and reloads all from raw
+11-17 08:33:28.019  1794  1794 I flutter : 00:32 +20: A filters appear only in phone album; RAW is a native query with fresh paging
+11-17 08:33:29.360  1794  1794 I flutter : 00:34 +21: late RAW response cannot replace a newly selected image category
+11-17 08:33:30.318  1794  1794 I flutter : 00:35 +22: gallery excludes video and restores an obsolete video preference to all
+11-17 08:33:30.320  1794  1794 I flutter : 00:35 +23: category bar works at width 320.0 with large text and dark mode
+11-17 08:33:31.802  1794  1794 I flutter : 00:36 +24: category bar works at width 390.0 with large text and dark mode
+11-17 08:33:33.232  1794  1794 I flutter : 00:38 +25: category bar works at width 800.0 with large text and dark mode
+11-17 08:33:34.196  1794  1794 I flutter : 00:38 +26: verified deletion stays on the nine-slot grid and permits another separately confirmed deletion
+11-17 08:33:36.616  1794  1794 I flutter : 00:41 +27: delete readback uncertainty retains reconciliation and never automatically reopens for another mutation
+11-17 08:33:37.941  1794  1794 I flutter : 00:42 +28: failed refresh after a confirmed deletion stays on grid and read-only reconnect can recover
+11-17 08:33:39.673  1794  1794 I flutter : 00:44 +29: NP3 omitted parameters stay informative and allow explicit import
+11-17 08:33:40.988  1794  1794 I flutter : 00:45 +30: Embedded import stays reachable in landscape with doubled system text
+11-17 08:33:41.871  1794  1794 I flutter : 00:46 +31: C1-C9 are three columns; selection and canceled deletion never mutate the camera
+11-17 08:33:43.469  1794  1794 I flutter : 00:48 +32: Import confirms target 209 exactly once and only actual verified readback produces the success page
+11-17 08:33:45.067  1794  1794 I flutter : 00:49 +33: resultUnknown never displays readback success or retries the mutation
+11-17 08:33:46.918  1794  1794 I flutter : 00:51 +34: rejected never displays readback success or retries the mutation
+11-17 08:33:48.353  1794  1794 I flutter : 00:53 +35: Preset readback and uncertain camera parameters have separate outcomes and manual confirmation
+11-17 08:33:50.874  1794  1794 I flutter : 00:55 +36: A late execute result cannot replace a new account or close a different session
+11-17 08:33:52.299  1794  1794 I flutter : 00:57 +37: Optional Kelvin and exposure choices are forwarded to the same guarded slot plan
+11-17 08:33:57.851  1794  1794 I flutter : 01:02 +38: capture the reference collage workspace on Android phone, large text and tablet
+11-17 08:34:15.752  1794  1794 I flutter : 01:20 +39: (tearDownAll)
+11-17 08:34:15.757  1794  1794 I flutter : 01:20 +40: All tests passed!

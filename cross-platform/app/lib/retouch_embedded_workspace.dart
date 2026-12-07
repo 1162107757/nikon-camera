@@ -217,6 +217,16 @@ extension _EmbeddedPortraitWorkspace on _RetouchWorkspaceState {
     child: LayoutBuilder(
       builder: (context, bounds) {
         final photo = patchMode ? originalPatchPhoto() : originalStage();
+        final layout = widget.embeddedLayoutBuilder;
+        if (workbenchPortraitLayout && layout != null) {
+          return layout(
+            context,
+            photo,
+            workbenchPortraitRail
+                ? buildWorkbenchPortraitPanel()
+                : buildWorkbenchPortraitSubpanel(),
+          );
+        }
         final dockKey = embeddedDockKey;
         final overview = !patchMode && choosingGroup;
         final fallbackHeight = overview
@@ -224,6 +234,7 @@ extension _EmbeddedPortraitWorkspace on _RetouchWorkspaceState {
             : 252.0;
         final preferredHeight =
             (48 +
+                    (widget.workbench ? 54 : 0) +
                     (measuredDockKey == dockKey
                         ? measuredDockHeight
                         : fallbackHeight))
@@ -233,6 +244,16 @@ extension _EmbeddedPortraitWorkspace on _RetouchWorkspaceState {
           child: Column(
             children: [
               embeddedPortraitToolbar(),
+              if (widget.workbench &&
+                  workbenchAdvanced &&
+                  !patchMode &&
+                  regionStart == null)
+                TextButton(
+                  onPressed: workbenchPortraitIdle
+                      ? () => unawaited(returnToWorkbenchPortrait())
+                      : null,
+                  child: const Text('返回人像调节'),
+                ),
               Expanded(
                 child: RetouchOriginalDock(
                   key: ValueKey(dockKey),
@@ -309,6 +330,14 @@ extension _EmbeddedPortraitWorkspace on _RetouchWorkspaceState {
                       : originalBodyControls(),
                 ),
               ),
+              if (widget.workbench)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 4, 12, 6),
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: embeddedPortraitApply(),
+                  ),
+                ),
             ],
           ),
         );
@@ -329,18 +358,6 @@ extension _EmbeddedPortraitWorkspace on _RetouchWorkspaceState {
   );
 
   Widget embeddedPortraitToolbar() {
-    final inner = patchChildOpen || bodyStart != null;
-    final canApply =
-        !busy &&
-        current &&
-        data != null &&
-        brushRadiusStart == null &&
-        points.isEmpty &&
-        scalarStart == null &&
-        lightStart == null &&
-        originalGestureDown == null &&
-        !photoSampling &&
-        (patchMode || originalPortraitReady);
     return SizedBox(
       height: 48,
       child: Row(
@@ -376,29 +393,74 @@ extension _EmbeddedPortraitWorkspace on _RetouchWorkspaceState {
               onPressed: exitRequested ? null : cancelWorkspace,
               child: const Text('取消人像'),
             ),
-          TextButton(
-            onPressed: !canApply
-                ? null
-                : () {
-                    unawaited(finishToneSelection());
-                    if (bodyStart != null) {
-                      unawaited(finishOriginalBody(true));
-                    } else {
-                      applyWorkspace();
-                    }
-                  },
-            child: Text(
-              inner
-                  ? (patchChildOpen ? '应用修补' : '应用塑形')
-                  : regionStart != null
-                  ? '应用局部'
-                  : widget.patch
-                  ? '应用修补'
-                  : '应用人像',
-            ),
-          ),
+          if (!widget.workbench) embeddedPortraitApply(),
         ],
       ),
     );
+  }
+
+  Widget embeddedPortraitApply({bool compactWorkbench = false}) {
+    final canApply =
+        !busy &&
+        current &&
+        data != null &&
+        brushRadiusStart == null &&
+        points.isEmpty &&
+        scalarStart == null &&
+        lightStart == null &&
+        originalGestureDown == null &&
+        !photoSampling &&
+        (patchMode || originalPortraitReady);
+    final onPressed = canApply
+        ? () {
+            unawaited(finishToneSelection());
+            if (bodyStart != null) {
+              unawaited(finishOriginalBody(true));
+            } else {
+              applyWorkspace();
+            }
+          }
+        : null;
+    final label = patchChildOpen
+        ? '应用修补'
+        : bodyStart != null
+        ? '应用塑形'
+        : regionStart != null
+        ? '应用局部'
+        : widget.patch
+        ? '应用修补'
+        : widget.workbench
+        ? '应用'
+        : '应用人像';
+    if (compactWorkbench) {
+      return Builder(
+        builder: (context) {
+          final colors = Theme.of(context).colorScheme;
+          return TextButton(
+            key: const Key('workbench-portrait-tool-apply'),
+            onPressed: onPressed,
+            style: TextButton.styleFrom(
+              foregroundColor: colors.primary,
+              backgroundColor: colors.secondaryContainer,
+              minimumSize: const Size(44, 36),
+              padding: const EdgeInsets.symmetric(horizontal: 5),
+            ),
+            child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+          );
+        },
+      );
+    }
+    return widget.workbench
+        ? FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: retouchOriginalAccent,
+              foregroundColor: const Color(0xff191e17),
+              shape: const StadiumBorder(),
+              minimumSize: const Size(48, 44),
+            ),
+            onPressed: onPressed,
+            child: Text(label),
+          )
+        : TextButton(onPressed: onPressed, child: Text(label));
   }
 }

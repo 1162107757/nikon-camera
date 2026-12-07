@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:huevia/camera_previews.dart';
@@ -44,6 +45,183 @@ const previewPhoto = <String, dynamic>{
 };
 
 void main() {
+  test(
+    'Catalog grid and detail previews use independent cache entries',
+    () async {
+      final directory = Directory.systemTemp.createTempSync(
+        'huevia-grid-cache-',
+      );
+      final cache = Directory(p.join(directory.path, 'camera-previews'))
+        ..createSync();
+      final small = File(p.join(cache.path, 'small.jpg'))
+        ..writeAsBytesSync([1]);
+      final large = File(p.join(cache.path, 'large.jpg'))
+        ..writeAsBytesSync([2]);
+      final core = PreviewCore()..root = directory.path;
+      final previews = CameraPreviews(core)..setSession('hotspot');
+      addTearDown(() {
+        previews.dispose();
+        directory.deleteSync(recursive: true);
+      });
+      final photo = {...previewPhoto, 'catalogOnly': true};
+
+      final tile = previews.watch(photo);
+      final viewer = previews.load(photo, priority: true, detail: true);
+      expect(core.calls.single['gridPreview'], isTrue);
+      core.replies[0].complete({...core.response(0), 'path': small.path});
+      expect((await tile.future).path, small.path);
+      expect(core.calls[1].containsKey('gridPreview'), isFalse);
+      core.replies[1].complete({...core.response(1), 'path': large.path});
+      expect((await viewer).path, large.path);
+      tile.dispose();
+
+      final missing = previews.load({...photo, 'handle': 2});
+      core.replies[2].complete({
+        ...core.response(2),
+        'catalogPreviewUnavailable': true,
+        'catalogPreviewTransportLost': true,
+      });
+      expect((await missing).unavailable, isTrue);
+      expect(previews.catalogUnavailable, isTrue);
+
+      final revisited = previews.watch(photo);
+      expect((await revisited.future).path, small.path);
+      expect((await previews.load(photo, detail: true)).path, large.path);
+      expect(core.calls, hasLength(3));
+      revisited.dispose();
+    },
+  );
+
+  test(
+    'A preview whose native cache file was evicted is loaded again',
+    () async {
+      final directory = Directory.systemTemp.createTempSync('huevia-preview-');
+      final cache = Directory(p.join(directory.path, 'camera-previews'))
+        ..createSync();
+      final file = File(p.join(cache.path, '1.jpg'))..writeAsBytesSync([1]);
+      final core = PreviewCore()..root = directory.path;
+      final previews = CameraPreviews(core)..setSession('session');
+      addTearDown(() {
+        previews.dispose();
+        if (file.existsSync()) file.deleteSync();
+        cache.deleteSync();
+        directory.deleteSync();
+      });
+
+      final first = previews.load(previewPhoto);
+      core.replies.first.complete(core.response(0));
+      expect((await first).path, file.path);
+      expect(previews.load(previewPhoto), same(first));
+      file.deleteSync();
+
+      final reopened = previews.watch(previewPhoto);
+      final viewer = previews.load(previewPhoto, priority: true);
+      expect(reopened.future, isNot(same(first)));
+      expect(viewer, same(reopened.future));
+      expect(core.calls, hasLength(2));
+      file.writeAsBytesSync([2]);
+      core.replies[1].complete(core.response(1));
+      expect((await viewer).path, file.path);
+      reopened.dispose();
+      expect(core.cancellations, 0);
+    },
+  );
+
+  test(
+    'An unsupported session skips other catalog reads until reconnection',
+    () async {
+      final core = PreviewCore();
+      final previews = CameraPreviews(core)..setSession('hotspot');
+      final photo = {...previewPhoto, 'catalogOnly': true};
+      final active = previews.load(photo);
+      final queued = previews.load({...photo, 'handle': 2});
+      core.replies.first.complete({
+        'session': 'hotspot',
+        'handle': 1,
+        'catalogPreviewUnavailable': true,
+        'catalogPreviewSessionUnavailable': true,
+      });
+      expect((await active).unavailable, isTrue);
+      expect((await queued).unavailable, isTrue);
+      previews.reset('hotspot');
+      expect((await previews.load(photo, refresh: true)).unavailable, isTrue);
+      expect(core.calls, hasLength(1));
+
+      previews.setSession('camera-hotspot');
+      final next = previews.load(photo);
+      core.replies[1].complete(core.response(1));
+      expect((await next).path, isNotNull);
+      previews.dispose();
+    },
+  );
+  for (final failedHandle in [1, 3]) {
+    test(
+      'A missing catalog preview at $failedHandle affects only that photo',
+      () async {
+        final core = PreviewCore();
+        var recoveries = 0;
+        final previews = CameraPreviews(
+          core,
+          onTransportLost: () => recoveries++,
+        )..setSession('hotspot');
+        final photos = [
+          for (var handle = 1; handle <= 5; handle++)
+            {...previewPhoto, 'handle': handle, 'catalogOnly': true},
+        ];
+        final reads = photos.map((photo) => previews.load(photo)).toList();
+        for (var index = 0; index < photos.length; index++) {
+          expect(core.calls, hasLength(index + 1));
+          expect(core.calls[index]['handle'], index + 1);
+          if (index + 1 == failedHandle) {
+            core.replies[index].complete({
+              'session': 'hotspot',
+              'handle': failedHandle,
+              'catalogPreviewUnavailable': true,
+            });
+            expect((await reads[index]).unavailable, isTrue);
+          } else {
+            core.replies[index].complete(core.response(index));
+            expect((await reads[index]).path, isNotNull);
+          }
+        }
+        expect(previews.catalogUnavailable, isFalse);
+        expect(recoveries, 0);
+        final photo = photos[failedHandle - 1];
+        expect(
+          identical(reads[failedHandle - 1], previews.load(photo)),
+          isTrue,
+        );
+        final retry = previews.load(photo, refresh: true);
+        expect(core.calls.last['handle'], failedHandle);
+        expect(core.calls.last['refresh'], isTrue);
+        core.replies.last.complete(core.response(5));
+        expect((await retry).path, isNotNull);
+        previews.dispose();
+      },
+    );
+  }
+  test(
+    'A stale catalog reply after refresh cannot suppress the new list',
+    () async {
+      final core = PreviewCore();
+      final previews = CameraPreviews(core)..setSession('hotspot');
+      final photo = {...previewPhoto, 'catalogOnly': true};
+      final previous = previews.load(photo);
+      previews.reset('hotspot');
+      final current = previews.load(photo);
+      core.replies.first.complete({
+        'session': 'hotspot',
+        'handle': photo['handle'],
+        'catalogPreviewUnavailable': true,
+        'catalogPreviewSessionUnavailable': true,
+      });
+      expect((await previous).unavailable, isFalse);
+      expect(previews.catalogUnavailable, isFalse);
+      core.replies.last.complete(core.response(1));
+      expect((await current).path, isNotNull);
+      previews.dispose();
+    },
+  );
   test('Visible thumbnails share one serialized camera read and one future per object', () async {
     final core = PreviewCore();
     final loader = CameraPreviews(core)..setSession('session');

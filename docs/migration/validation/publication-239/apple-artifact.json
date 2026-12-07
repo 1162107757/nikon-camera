@@ -1,0 +1,13 @@
+{
+  "id": 14353821705,
+  "name": "huevia-cross-platform-ios-development",
+  "size_in_bytes": 65745463,
+  "digest": "sha256:9e80a8108149ef91b77524d1770d2694cdec7e806716fdc4d45ec2cb99fbf356",
+  "workflow_run": {
+    "id": 44131654886,
+    "repository_id": 1436382697,
+    "head_repository_id": 1436382697,
+    "head_branch": "codex/release-239-apple-arm-retry-20261118",
+    "head_sha": "04f09d242f353f175f3a3de99388d8f6a5c5f103"
+  }
+}

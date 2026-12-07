@@ -12,6 +12,8 @@
 #import "cc/huevia/shared/SharedRecipe.h"
 #import "cc/huevia/shared/SharedCaptureInfo.h"
 #import "cc/huevia/shared/SharedRawSettings.h"
+#import "cc/huevia/shared/SharedRawAppearance.h"
+#import "cc/huevia/shared/SharedReferenceRaw.h"
 #import "cc/huevia/shared/SharedCleanup.h"
 #import "cc/huevia/shared/SharedExportModel.h"
 #import "cc/huevia/shared/SharedAtmosphere.h"
@@ -38,18 +40,80 @@ NSString *json(id value){NSData *data=[NSJSONSerialization dataWithJSONObject:va
 NSDictionary *properties(NSString *path){CGImageSourceRef source=CGImageSourceCreateWithURL((__bridge CFURLRef)[NSURL fileURLWithPath:path],(__bridge CFDictionaryRef)@{(__bridge id)kCGImageSourceShouldCache:@NO});if(!source)return @{};NSDictionary *value=CFBridgingRelease(CGImageSourceCopyPropertiesAtIndex(source,0,NULL));CFRelease(source);return value?:@{};}
 BOOL isRaw(NSString *path){return [@[@"nef",@"nrw",@"dng",@"arw",@"cr2",@"cr3",@"raf",@"rw2",@"orf",@"pef",@"srw"] containsObject:path.pathExtension.lowercaseString];}
 void validSize(int w,int h,uint64_t limit=60000000){if(w<1||h<1||w>65535||h>65535||uint64_t(w)*h>limit)fail(@"照片尺寸无效或超过处理上限。");}
+// ImageIO's source-copy operation preserves JPEG compressed data and ICC while
+// updating metadata: https://developer.apple.com/library/archive/qa/qa1895/
+void losslessCameraCopy(NSString *source,NSString *target,NSDictionary *options,HueviaTask *task){
+  check(task);CGImageSourceRef input=CGImageSourceCreateWithURL((__bridge CFURLRef)[NSURL fileURLWithPath:source],NULL);
+  if(!input)fail(@"无法读取机内 JPEG。");
+  CGImageDestinationRef output=CGImageDestinationCreateWithURL((__bridge CFURLRef)[NSURL fileURLWithPath:target],CGImageSourceGetType(input),1,NULL);
+  if(!output){CFRelease(input);fail(@"无法保存机内 JPEG。");}
+  CFErrorRef error=NULL;BOOL ok=CGImageDestinationCopyImageSource(output,input,(__bridge CFDictionaryRef)options,&error);
+  if(error)CFRelease(error);CFRelease(output);CFRelease(input);if(!ok)fail(@"无法保留机内 JPEG 图像数据。");check(task);
+}
+void cameraExportCopy(NSString *source,NSString *target,NSDictionary *gps,HueviaTask *task){
+  CGImageMetadataRef copied=NULL;CGMutableImageMetadataRef metadata=NULL;
+  if(gps){
+    CGImageSourceRef input=CGImageSourceCreateWithURL((__bridge CFURLRef)[NSURL fileURLWithPath:source],NULL);
+    if(!input)fail(@"无法读取机内 JPEG 元数据。");copied=CGImageSourceCopyMetadataAtIndex(input,0,NULL);CFRelease(input);
+    metadata=copied?CGImageMetadataCreateMutableCopy(copied):CGImageMetadataCreateMutable();
+    for(NSString *key in gps)if(!CGImageMetadataSetValueMatchingImageProperty(metadata,kCGImagePropertyGPSDictionary,(__bridge CFStringRef)key,(__bridge CFTypeRef)gps[key])){if(copied)CFRelease(copied);CFRelease(metadata);fail(@"无法保留导出位置。");}
+  }
+  NSMutableDictionary *options=[@{(__bridge id)kCGImageDestinationMergeMetadata:@YES,(__bridge id)kCGImageMetadataShouldExcludeGPS:@(gps==nil)} mutableCopy];
+  if(metadata)options[(__bridge id)kCGImageDestinationMetadata]=(__bridge id)metadata;
+  @try{losslessCameraCopy(source,target,options,task);}@finally{if(copied)CFRelease(copied);if(metadata)CFRelease(metadata);}
+}
 HueviaRaster *decode(CGImageSourceRef source,NSString *root,int edge){
   if(!source)fail(@"无法打开照片。");NSDictionary *props=CFBridgingRelease(CGImageSourceCopyPropertiesAtIndex(source,0,NULL));int w=[props[(__bridge id)kCGImagePropertyPixelWidth] intValue],h=[props[(__bridge id)kCGImagePropertyPixelHeight] intValue];validSize(w,h);
+  NSMutableDictionary *options=[@{(__bridge id)kCGImageSourceShouldCacheImmediately:@YES} mutableCopy];
+  NSString *type=(__bridge NSString *)CGImageSourceGetType(source);
+  if (@available(iOS 17.0, *)) {
+    if ([type isEqualToString:@"public.heic"] || [type isEqualToString:@"public.heif"]) {
+      // Tone-map HEIF at decode time, before drawing into the 8-bit sRGB raster.
+      options[(__bridge id)kCGImageSourceDecodeRequest]=(__bridge id)kCGImageSourceDecodeToSDR;
+    }
+  }
   CGImageRef image;
-  if(edge>0)image=CGImageSourceCreateThumbnailAtIndex(source,0,(__bridge CFDictionaryRef)@{(__bridge id)kCGImageSourceCreateThumbnailFromImageAlways:@YES,(__bridge id)kCGImageSourceCreateThumbnailWithTransform:@NO,(__bridge id)kCGImageSourceShouldCacheImmediately:@YES,(__bridge id)kCGImageSourceThumbnailMaxPixelSize:@(edge)});
-  else image=CGImageSourceCreateImageAtIndex(source,0,(__bridge CFDictionaryRef)@{(__bridge id)kCGImageSourceShouldCacheImmediately:@YES});
+  if(edge>0){
+    options[(__bridge id)kCGImageSourceCreateThumbnailFromImageAlways]=@YES;
+    options[(__bridge id)kCGImageSourceCreateThumbnailWithTransform]=@NO;
+    options[(__bridge id)kCGImageSourceThumbnailMaxPixelSize]=@(edge);
+    image=CGImageSourceCreateThumbnailAtIndex(source,0,(__bridge CFDictionaryRef)options);
+  }else image=CGImageSourceCreateImageAtIndex(source,0,(__bridge CFDictionaryRef)options);
   if(!image)fail(@"无法解码照片。");
   HueviaRaster *raster;
   @try {raster=[[HueviaRaster alloc] initWithWidth:int(CGImageGetWidth(image)) height:int(CGImageGetHeight(image)) root:root];raster.orientation=std::clamp([props[(__bridge id)kCGImagePropertyOrientation] intValue],1,8);CGContextRef context=[raster newContext];CGContextDrawImage(context,CGRectMake(0,0,raster.pixelWidth,raster.pixelHeight),image);CGContextRelease(context);}
   @finally{CGImageRelease(image);}
   return raster;
 }
-HueviaRaster *load(NSString *path,NSString *root,int edge){CGImageSourceRef source=CGImageSourceCreateWithURL((__bridge CFURLRef)[NSURL fileURLWithPath:path],(__bridge CFDictionaryRef)@{(__bridge id)kCGImageSourceShouldCache:@NO});@try{return decode(source,root,edge);}@finally{if(source)CFRelease(source);}}
+NSCache<NSString *,HueviaRaster *> *smallPreviewCache(){
+  static NSCache<NSString *,HueviaRaster *> *cache;static dispatch_once_t once;
+  dispatch_once(&once,^{cache=[NSCache new];cache.countLimit=4;cache.totalCostLimit=2*1024*1024;});return cache;
+}
+NSString *smallPreviewKey(NSString *path,NSString *root,int edge){
+  if(edge<1||edge>256)return nil;
+  NSDictionary *a=[NSFileManager.defaultManager attributesOfItemAtPath:path error:nil];
+  if(!a)return nil;
+  return [NSString stringWithFormat:@"%@|%@|%@|%.9f|%d",root,path.stringByResolvingSymlinksInPath,a[NSFileSize],[(NSDate *)a[NSFileModificationDate] timeIntervalSince1970],edge];
+}
+HueviaRaster *copySmallPreview(HueviaRaster *input,NSString *root){
+  HueviaRaster *output=[[HueviaRaster alloc] initWithWidth:input.pixelWidth height:input.pixelHeight root:root];
+  std::memcpy(output.pixels,input.pixels,size_t(input.pixelWidth)*input.pixelHeight*sizeof(uint32_t));
+  output.orientation=input.orientation;return output;
+}
+HueviaRaster *load(NSString *path,NSString *root,int edge){
+  NSString *key=smallPreviewKey(path,root,edge);
+  HueviaRaster *cached=key?[smallPreviewCache() objectForKey:key]:nil;
+  if(cached)return copySmallPreview(cached,root);
+  CGImageSourceRef source=CGImageSourceCreateWithURL((__bridge CFURLRef)[NSURL fileURLWithPath:path],(__bridge CFDictionaryRef)@{(__bridge id)kCGImageSourceShouldCache:@NO});
+  @try{
+    HueviaRaster *decoded=decode(source,root,edge);
+    if(key&&decoded.pixelWidth<=257&&decoded.pixelHeight<=257&&[key isEqual:smallPreviewKey(path,root,edge)]){
+      [smallPreviewCache() setObject:decoded forKey:key cost:size_t(decoded.pixelWidth)*decoded.pixelHeight*sizeof(uint32_t)];
+      return copySmallPreview(decoded,root);
+    }
+    return decoded;
+  }@finally{if(source)CFRelease(source);}
+}
 HueviaRaster *scaled(HueviaRaster *input,int width,int height,NSString *root){
   if(input.pixelWidth==width&&input.pixelHeight==height)return input;
   HueviaRaster *output=[[HueviaRaster alloc] initWithWidth:width height:height root:root];CGContextRef context=[output newContext];CGContextSetInterpolationQuality(context,kCGInterpolationHigh);CGImageRef image=[input newImage];CGContextDrawImage(context,CGRectMake(0,0,width,height),image);CGImageRelease(image);CGContextRelease(context);output.orientation=input.orientation;return output;
@@ -74,7 +138,7 @@ HueviaRaster *compose(HueviaRaster *input,CcHueviaNcpPhotoGeometry *geometry,NSS
 NSDictionary *captureData(NSDictionary *props){
   NSDictionary *tiff=props[(__bridge id)kCGImagePropertyTIFFDictionary]?:@{},*exif=props[(__bridge id)kCGImagePropertyExifDictionary]?:@{};NSMutableDictionary *data=[NSMutableDictionary dictionary];
   for(NSString *key in @[@"Make",@"Model"]){id value=tiff[key];if(value)data[key]=[value description];}
-  for(NSString *key in @[@"FocalLength",@"FNumber",@"ExposureTime",@"PhotographicSensitivity",@"ISOSpeedRatings",@"DateTimeOriginal",@"DateTimeDigitized"]){id value=exif[key];if([value isKindOfClass:NSArray.class])value=[value firstObject];if(value)data[key]=[value description];}
+  for(NSString *key in @[@"FocalLength",@"FNumber",@"ExposureTime",@"PhotographicSensitivity",@"ISOSpeedRatings",@"DateTimeOriginal",@"DateTimeDigitized",@"LensModel"]){id value=exif[key];if([value isKindOfClass:NSArray.class])value=[value firstObject];if(value)data[key]=[value description];}
   return data;
 }
 NSDictionary *safeMetadata(NSDictionary *source,int width,int height,double quality){
@@ -84,6 +148,75 @@ NSDictionary *safeMetadata(NSDictionary *source,int width,int height,double qual
   for(NSString *key in @[@"Make",@"Model",@"DateTime"]){if(originalTiff[key])tiff[key]=originalTiff[key];}
   exif[(__bridge id)kCGImagePropertyExifPixelXDimension]=@(width);exif[(__bridge id)kCGImagePropertyExifPixelYDimension]=@(height);tiff[(__bridge id)kCGImagePropertyTIFFOrientation]=@1;
   return @{(__bridge id)kCGImagePropertyExifDictionary:exif,(__bridge id)kCGImagePropertyTIFFDictionary:tiff,(__bridge id)kCGImagePropertyOrientation:@1,(__bridge id)kCGImageDestinationLossyCompressionQuality:@(quality),(__bridge id)kCGImageDestinationEmbedThumbnail:@NO};
+}
+NSDictionary *exportGPS(NSDictionary *metadata){
+  NSDictionary *gps=metadata[(id)kCGImagePropertyGPSDictionary];
+  if(![gps isKindOfClass:NSDictionary.class])return nil;
+  id latitude=gps[(id)kCGImagePropertyGPSLatitude],longitude=gps[(id)kCGImagePropertyGPSLongitude];
+  if(![latitude isKindOfClass:NSNumber.class]||![longitude isKindOfClass:NSNumber.class])return nil;
+  return std::abs([latitude doubleValue])<=90&&std::abs([longitude doubleValue])<=180?gps:nil;
+}
+NSDictionary *photoDetails(NSString *path,NSDictionary *metadata,BOOL raw){
+  NSMutableDictionary *details=[NSMutableDictionary dictionary];
+  NSDictionary *attributes=[NSFileManager.defaultManager attributesOfItemAtPath:path error:nil];
+  if(attributes[NSFileSize])details[@"bytes"]=attributes[NSFileSize];
+  NSDictionary *tiff=metadata[(__bridge id)kCGImagePropertyTIFFDictionary];
+  NSDictionary *exif=metadata[(__bridge id)kCGImagePropertyExifDictionary];
+  NSDictionary *textKeys=@{@"Make":@"make",@"Model":@"model",@"Artist":@"artist",@"Copyright":@"copyright"};
+  for(NSString *key in textKeys){
+    id value=tiff[key];
+    if([value isKindOfClass:NSString.class]&&[value length])details[textKeys[key]]=value;
+  }
+  NSDictionary *captureText=@{@"DateTimeOriginal":@"capturedAt",@"OffsetTimeOriginal":@"timeZone",@"LensModel":@"lens"};
+  for(NSString *key in captureText){
+    id value=exif[key];
+    if([value isKindOfClass:NSString.class]&&[value length])details[captureText[key]]=value;
+  }
+  NSDictionary *numbers=@{@"FNumber":@"aperture",@"ExposureTime":@"exposureSeconds",@"FocalLength":@"focalLength",
+      @"FocalLenIn35mmFilm":@"equivalentFocalLength",@"ExposureBiasValue":@"exposureBias",
+      @"ExposureProgram":@"exposureProgram",@"ExposureMode":@"exposureMode",@"MeteringMode":@"meteringMode",
+      @"WhiteBalance":@"whiteBalance",@"Flash":@"flash",@"ColorSpace":@"exifColorSpace"};
+  for(NSString *key in numbers){
+    id value=exif[key];
+    if([value isKindOfClass:NSNumber.class]&&std::isfinite([value doubleValue]))details[numbers[key]]=value;
+  }
+  id iso=exif[@"PhotographicSensitivity"]?:exif[@"ISOSpeedRatings"];
+  if([iso isKindOfClass:NSArray.class])iso=[iso firstObject];
+  if([iso isKindOfClass:NSNumber.class]&&std::isfinite([iso doubleValue]))details[@"iso"]=iso;
+  id orientation=metadata[(__bridge id)kCGImagePropertyOrientation]?:tiff[@"Orientation"];
+  if([orientation isKindOfClass:NSNumber.class])details[@"orientation"]=orientation;
+
+  NSDictionary *gps=exportGPS(metadata);
+  if(metadata)details[@"hasLocation"]=@(gps!=nil);
+  if(gps){
+    double latitude=[gps[@"Latitude"] doubleValue],longitude=[gps[@"Longitude"] doubleValue];
+    if([gps[@"LatitudeRef"] isEqual:@"S"])latitude=-std::abs(latitude);
+    if([gps[@"LongitudeRef"] isEqual:@"W"])longitude=-std::abs(longitude);
+    details[@"latitude"]=@(latitude);details[@"longitude"]=@(longitude);
+    id altitude=gps[@"Altitude"];
+    if([altitude isKindOfClass:NSNumber.class]&&std::isfinite([altitude doubleValue])){
+      double meters=[altitude doubleValue];
+      details[@"altitude"]=@([gps[@"AltitudeRef"] intValue]==1?-std::abs(meters):meters);
+    }
+  }
+
+  if(raw){
+    HueviaRawInfo info;char error[1024]={};
+    if(!HueviaRawInspect(path.fileSystemRepresentation,&info,error,sizeof(error))){
+      details[@"width"]=@(info.width);details[@"height"]=@(info.height);details[@"bitDepth"]=@(info.bits);
+      if(!details[@"orientation"])details[@"orientation"]=@(info.exifOrientation);
+      if(!details[@"make"]&&info.make[0])details[@"make"]=[NSString stringWithUTF8String:info.make];
+      if(!details[@"model"]&&info.model[0])details[@"model"]=[NSString stringWithUTF8String:info.model];
+    }
+  }else{
+    NSNumber *width=metadata[(__bridge id)kCGImagePropertyPixelWidth],*height=metadata[(__bridge id)kCGImagePropertyPixelHeight];
+    if(width.intValue>0&&height.intValue>0){details[@"width"]=width;details[@"height"]=height;}
+    NSNumber *depth=metadata[(__bridge id)kCGImagePropertyDepth];
+    if(depth.intValue>0&&depth.intValue<=64)details[@"bitDepth"]=depth;
+    id profile=metadata[(__bridge id)kCGImagePropertyProfileName];
+    if([profile isKindOfClass:NSString.class]&&[profile length])details[@"colorSpace"]=profile;
+  }
+  return details;
 }
 void encode(HueviaRaster *raster,NSString *path,BOOL png,NSDictionary *metadata){
   CGImageDestinationRef destination=CGImageDestinationCreateWithURL((__bridge CFURLRef)[NSURL fileURLWithPath:path],png?CFSTR("public.png"):CFSTR("public.jpeg"),1,NULL);if(!destination)fail(@"无法创建照片输出文件。");
@@ -120,6 +253,8 @@ int rawProgress(void *context,double value){HueviaTask *task=(__bridge HueviaTas
 @property(nonatomic,strong) HueviaRaster *before;
 @property(nonatomic,strong) HueviaRaster *after;
 @property(nonatomic,strong) NSDictionary *sourceAttributes;
+@property(nonatomic,copy) NSString *rawSource;
+@property(nonatomic,strong) NSDictionary *rawAttributes;
 @property(nonatomic) BOOL snapshot;
 @end
 @implementation HueviaExportSession
@@ -127,6 +262,9 @@ int rawProgress(void *context,double value){HueviaTask *task=(__bridge HueviaTas
 
 @interface HueviaMedia ()
 - (HueviaRaster *)raw:(NSString *)path owner:(NSString *)owner settings:(CcHueviaNcpRawDevelopmentSettings *)controls reference:(CcHueviaSharedSharedRawReference_Reference *)reference task:(HueviaTask *)task status:(NSString **)status;
+- (NSString *)cameraOriginalPath:(NSString *)path task:(HueviaTask *)task;
+- (BOOL)cameraOriginalRegistered:(NSString *)sha task:(HueviaTask *)task;
+- (void)applyReferenceRaw:(NSString *)link reference:(NSString *)reference working:(HueviaRaster *)working draft:(CcHueviaAlbumPhotoEditStore_Draft *)draft task:(HueviaTask *)task;
 @end
 
 @implementation HueviaMedia {
@@ -134,6 +272,7 @@ int rawProgress(void *context,double value){HueviaTask *task=(__bridge HueviaTas
   NSString *_root;
   HueviaExportSession *_exportSession;
   CcHueviaSharedSharedDetailTiles *_detailTiles;
+  NSMutableDictionary<NSString *,NSString *> *_verifiedSensorCaches;
 }
 - (instancetype)initWithRuntime:(CcHueviaSharedSharedRuntime *)runtime root:(NSString *)root {self=[super init];if(self){_runtime=runtime;_root=root;
   _detailTiles=[[CcHueviaSharedSharedDetailTiles alloc] initWithJavaIoFile:[runtime root]];
@@ -150,11 +289,61 @@ int rawProgress(void *context,double value){HueviaTask *task=(__bridge HueviaTas
   HueviaExportSession *session=_exportSession;_exportSession=nil;
   if(session)[NSFileManager.defaultManager removeItemAtPath:session.folder error:nil];
 }
-- (void)validateExportPreview:(HueviaExportSession *)session {
+- (void)validateExportPreview:(HueviaExportSession *)session task:(HueviaTask *)task {
   [_runtime guardOwnerWithNSString:session.owner];
   [_runtime privateFileWithNSString:session.source];
   NSDictionary *now=[NSFileManager.defaultManager attributesOfItemAtPath:session.source error:nil];
   if(!now||![now[NSFileSize] isEqual:session.sourceAttributes[NSFileSize]]||![now[NSFileModificationDate] isEqual:session.sourceAttributes[NSFileModificationDate]])fail(@"原图已变化，请重新打开成品预览。");
+  if(session.rawSource){NSDictionary *raw=[NSFileManager.defaultManager attributesOfItemAtPath:session.rawSource error:nil];if(!raw||![raw[NSFileSize] isEqual:session.rawAttributes[NSFileSize]]||![raw[NSFileModificationDate] isEqual:session.rawAttributes[NSFileModificationDate]])fail(@"RAW 原图已变化，请重新打开成品预览。");}check(task);
+}
+- (void)applyReferenceRaw:(NSString *)link reference:(NSString *)reference working:(HueviaRaster *)working draft:(CcHueviaAlbumPhotoEditStore_Draft *)draft task:(HueviaTask *)task {
+  @synchronized(self){
+  if(![CcHueviaSharedSharedReferenceRaw activeWithCcHueviaAlbumPhotoEditStore_Draft:draft])return;
+  NSDictionary *record=[NSJSONSerialization JSONObjectWithData:[link dataUsingEncoding:NSUTF8StringEncoding] options:0 error:nil];
+  NSString *source=record[@"raw"],*sha=record[@"rawSha"];
+  if(![source isKindOfClass:NSString.class]||![sha isKindOfClass:NSString.class]||sha.length!=64)fail(@"RAW 原图关联无效。");
+  [_runtime privateFileWithNSString:source];if(![hashFile(source,task) isEqual:sha])fail(@"RAW 原图校验失败。");
+  NSString *directory=[_root stringByAppendingPathComponent:@"reference-raw-workspaces"];
+  if(![[directory stringByResolvingSymlinksInPath] isEqual:directory]||![NSFileManager.defaultManager createDirectoryAtPath:directory withIntermediateDirectories:YES attributes:nil error:nil])fail(@"RAW 工作目录不可用。");
+  NSString *cache=[directory stringByAppendingPathComponent:[sha stringByAppendingString:@"-v1.h16"]],*receipt=[directory stringByAppendingPathComponent:[sha stringByAppendingString:@"-v1.json"]];
+  for(NSString *p in @[cache,receipt])if(![[p stringByResolvingSymlinksInPath] isEqual:p])fail(@"RAW 工作图路径无效。");
+  NSDictionary *cached=nil,*receiptAttributes=[NSFileManager.defaultManager attributesOfItemAtPath:receipt error:nil];
+  if([receiptAttributes[NSFileSize] unsignedLongLongValue]<8192){NSData *data=[NSData dataWithContentsOfFile:receipt];if(data)cached=[NSJSONSerialization JSONObjectWithData:data options:0 error:nil];}
+  NSDictionary *attrs=[NSFileManager.defaultManager attributesOfItemAtPath:cache error:nil];NSString *signature=[NSString stringWithFormat:@"%@:%@:%@",attrs[NSFileSize],attrs[NSFileModificationDate],cached[@"sha256"]];
+  if(!_verifiedSensorCaches)_verifiedSensorCaches=[NSMutableDictionary dictionary];
+  BOOL valid=[cached[@"rawSha"] isEqual:sha]&&[cached[@"model"] isEqual:@"raw-camera-reference-v1"]&&attrs&&[attrs[NSFileSize] unsignedLongLongValue]<=480000072
+    &&([_verifiedSensorCaches[cache] isEqual:signature]||[cached[@"sha256"] isEqual:hashFile(cache,task)]);
+  if(!valid){
+    HueviaRawInfo info;char error[1024];if(HueviaRawInspect(source.fileSystemRepresentation,&info,error,sizeof(error)))fail([NSString stringWithUTF8String:error]);
+    NSDictionary *space=[NSFileManager.defaultManager attributesOfFileSystemForPath:directory error:nil];uint64_t needed=uint64_t(info.width)*info.height*8+64*1024*1024;
+    if(space&&[space[NSFileSystemFreeSize] unsignedLongLongValue]<needed)fail(@"存储空间不足，无法建立高精度 RAW 工作图。");
+    NSString *temp=[directory stringByAppendingPathComponent:[NSUUID.UUID.UUIDString stringByAppendingString:@".part"]];
+    @try{
+      if(HueviaRawReferencePrepare(source.fileSystemRepresentation,temp.fileSystemRepresentation,rawProgress,(__bridge void *)task,error,sizeof(error)))fail([NSString stringWithUTF8String:error]);
+      check(task);if(![hashFile(source,task) isEqual:sha])fail(@"RAW 原图发生变化。");NSString *sum=hashFile(temp,task);
+      [NSFileManager.defaultManager removeItemAtPath:cache error:nil];if(![NSFileManager.defaultManager moveItemAtPath:temp toPath:cache error:nil])fail(@"无法保存 RAW 工作图。");
+      NSData *data=[json(@{@"model":@"raw-camera-reference-v1",@"rawSha":sha,@"sha256":sum}) dataUsingEncoding:NSUTF8StringEncoding];
+      if(![data writeToFile:receipt options:NSDataWritingAtomic error:nil])fail(@"无法保存 RAW 工作图校验。");
+      attrs=[NSFileManager.defaultManager attributesOfItemAtPath:cache error:nil];signature=[NSString stringWithFormat:@"%@:%@:%@",attrs[NSFileSize],attrs[NSFileModificationDate],sum];
+    }@finally{[NSFileManager.defaultManager removeItemAtPath:temp error:nil];}
+  }
+  _verifiedSensorCaches[cache]=signature;if(_verifiedSensorCaches.count>8)[_verifiedSensorCaches removeObjectForKey:_verifiedSensorCaches.allKeys.firstObject];
+  NSDictionary *props=properties(reference);int referenceWidth=[props[(__bridge id)kCGImagePropertyPixelWidth] intValue],referenceHeight=[props[(__bridge id)kCGImagePropertyPixelHeight] intValue];
+  int divisor=1;while(std::max(referenceWidth,referenceHeight)/divisor>768)divisor*=2;
+  HueviaRaster *calibration=load(reference,_root,std::max(referenceWidth,referenceHeight)/divisor);
+  IOSIntArray *controls=[CcHueviaSharedSharedReferenceRaw controlsWithCcHueviaAlbumPhotoEditStore_Draft:draft];int values[7];for(int i=0;i<7;i++)values[i]=IOSIntArray_Get(controls,i);
+  char error[1024];if(HueviaRawReferenceRender(cache.fileSystemRepresentation,calibration.pixels,calibration.pixelWidth,calibration.pixelHeight,working.pixels,working.pixelWidth,working.pixelHeight,referenceWidth,referenceHeight,values,rawProgress,(__bridge void *)task,error,sizeof(error)))fail([NSString stringWithUTF8String:error]);
+  check(task);[_runtime validateSourceWithNSString:source withNSString:sha];
+  [NSFileManager.defaultManager setAttributes:@{NSFileModificationDate:NSDate.date} ofItemAtPath:receipt error:nil];
+  NSMutableArray<NSString *> *workspaces=[NSMutableArray array];uint64_t total=0;
+  for(NSString *name in [NSFileManager.defaultManager contentsOfDirectoryAtPath:directory error:nil]){
+    NSString *p=[directory stringByAppendingPathComponent:name];NSDictionary *a=[NSFileManager.defaultManager attributesOfItemAtPath:p error:nil];
+    if(name.length==71&&[name hasSuffix:@"-v1.h16"]&&[a[NSFileType] isEqual:NSFileTypeRegular]&&[[p stringByResolvingSymlinksInPath] isEqual:p]){[workspaces addObject:p];total+=[a[NSFileSize] unsignedLongLongValue];}
+  }
+  [workspaces sortUsingComparator:^NSComparisonResult(NSString *a,NSString *b){NSDictionary *aa=[NSFileManager.defaultManager attributesOfItemAtPath:[[a stringByDeletingPathExtension] stringByAppendingPathExtension:@"json"] error:nil],*bb=[NSFileManager.defaultManager attributesOfItemAtPath:[[b stringByDeletingPathExtension] stringByAppendingPathExtension:@"json"] error:nil];return [(aa[NSFileModificationDate]?:NSDate.distantPast) compare:(bb[NSFileModificationDate]?:NSDate.distantPast)];}];
+  NSUInteger count=workspaces.count;
+  for(NSString *p in workspaces){if(total<=1024ULL*1024*1024&&count<=4)break;if([p isEqual:cache])continue;NSDictionary *a=[NSFileManager.defaultManager attributesOfItemAtPath:p error:nil];if([NSFileManager.defaultManager removeItemAtPath:p error:nil]){total-=[a[NSFileSize] unsignedLongLongValue];count--;NSString *meta=[[p stringByDeletingPathExtension] stringByAppendingPathExtension:@"json"];if([[meta stringByResolvingSymlinksInPath] isEqual:meta])[NSFileManager.defaultManager removeItemAtPath:meta error:nil];}}
+  }
 }
 - (NSString *)exportFrame:(HueviaRaster *)source width:(int)width height:(int)height scale:(double)scale cx:(double)cx cy:(double)cy folder:(NSString *)folder task:(HueviaTask *)task {
   HueviaRaster *output=[[HueviaRaster alloc] initWithWidth:width height:height root:_root];
@@ -175,10 +364,11 @@ int rawProgress(void *context,double value){HueviaTask *task=(__bridge HueviaTas
   HueviaExportSession *session=_exportSession;
   if([operation isEqual:@"media.exportPreviewClose"]){if([session.identifier isEqual:identifier])[self closeExportPreview];return @{};}
   if(!session||![session.identifier isEqual:identifier])fail(@"成品预览已失效，请重新打开。");
-  [self validateExportPreview:session];check(task);
+  [self validateExportPreview:session task:task];check(task);
   if([operation isEqual:@"media.exportPreviewCommit"]){
     if(session.snapshot)fail(@"此窗口仅预览，请返回导出设置后保存。");
     [_runtime validateSourceWithNSString:session.source withNSString:session.draft->sourceSha_];
+    [CcHueviaSharedSharedReferenceRaw lookupWithJavaIoFile:[_runtime root] withNSString:session.draft->sourceSha_ withJavaUtilFunctionBooleanSupplier:task];
     NSDictionary *attributes=[NSFileManager.defaultManager attributesOfItemAtPath:session.jpeg error:nil];
     NSDictionary *metadata=@{@"path":session.jpeg,@"width":@(session.before.pixelWidth),@"height":@(session.before.pixelHeight),@"bytes":attributes[NSFileSize]?:@0,@"preview":@NO,@"model":session.model,@"exportSpec":session.spec};
     NSString *directory=[_root stringByAppendingPathComponent:@"exports"];
@@ -204,18 +394,60 @@ int rawProgress(void *context,double value){HueviaTask *task=(__bridge HueviaTas
   @try{
     before=[self exportFrame:session.before width:width height:height scale:scale cx:cx*session.before.pixelWidth cy:cy*session.before.pixelHeight folder:session.folder task:task];
     jpeg=[self exportFrame:session.after width:width height:height scale:scale cx:cx*session.after.pixelWidth cy:cy*session.after.pixelHeight folder:session.folder task:task];
-    [self validateExportPreview:session];return @{@"before":before,@"jpeg":jpeg,@"width":@(width),@"height":@(height)};
+    [self validateExportPreview:session task:task];return @{@"before":before,@"jpeg":jpeg,@"width":@(width),@"height":@(height)};
   }@catch(id error){if(before)[NSFileManager.defaultManager removeItemAtPath:before error:nil];if(jpeg)[NSFileManager.defaultManager removeItemAtPath:jpeg error:nil];@throw error;}
+}
+- (BOOL)cameraOriginalRegistered:(NSString *)sha task:(HueviaTask *)task {
+  check(task);if(![sha isKindOfClass:NSString.class]||sha.length!=64)return NO;
+  NSString *marker=[[_root stringByAppendingPathComponent:@"camera-jpeg-index"] stringByAppendingPathComponent:[sha stringByAppendingString:@".txt"]];
+  if(![[marker stringByResolvingSymlinksInPath] isEqual:marker])fail(@"机内效果记录路径无效。");
+  NSDictionary *attrs=[NSFileManager.defaultManager attributesOfItemAtPath:marker error:nil];
+  return [attrs[NSFileSize] unsignedLongLongValue]<128&&[[NSString stringWithContentsOfFile:marker encoding:NSUTF8StringEncoding error:nil] isEqual:@"camera-original-jpeg-v1"];
+}
+- (NSString *)cameraOriginalPath:(NSString *)path task:(HueviaTask *)task {
+  NSString *sourceSha=hashFile(path,task),*directory=[_root stringByAppendingPathComponent:@"camera-originals"],*index=[_root stringByAppendingPathComponent:@"camera-jpeg-index"];
+  for(NSString *folder in @[directory,index])if(![[folder stringByResolvingSymlinksInPath] isEqual:folder]||![NSFileManager.defaultManager createDirectoryAtPath:folder withIntermediateDirectories:YES attributes:nil error:nil])fail(@"机内效果缓存目录不可用。");
+  NSString *target=[directory stringByAppendingPathComponent:[sourceSha stringByAppendingString:@"-v1.jpg"]],*receipt=[directory stringByAppendingPathComponent:[sourceSha stringByAppendingString:@"-v1.json"]];
+  for(NSString *file in @[target,receipt])if(![[file stringByResolvingSymlinksInPath] isEqual:file])fail(@"机内效果缓存路径无效。");
+  NSDictionary *record=nil;NSDictionary *attrs=[NSFileManager.defaultManager attributesOfItemAtPath:receipt error:nil];
+  if([attrs[NSFileSize] unsignedLongLongValue]<=4096){NSData *data=[NSData dataWithContentsOfFile:receipt];if(data)record=[NSJSONSerialization JSONObjectWithData:data options:0 error:nil];}
+  BOOL cached=NO;
+  if([record isKindOfClass:NSDictionary.class]&&[record[@"sourceSha"] isEqual:sourceSha]&&[record[@"model"] isEqual:@"camera-original-jpeg-v1"]&&[NSFileManager.defaultManager fileExistsAtPath:target])
+    cached=[record[@"jpegSha"] isEqual:hashFile(target,task)];
+  if(!cached){
+    HueviaRawInfo info;char error[1024];if(HueviaRawInspect(path.fileSystemRepresentation,&info,error,sizeof(error)))fail([NSString stringWithUTF8String:error]);
+    uint8_t *jpeg=NULL;int length=0;if(HueviaRawEmbeddedJpeg(path.fileSystemRepresentation,&jpeg,&length)||!jpeg||length<4){if(jpeg)free(jpeg);fail(@"此 RAW 没有可用的内嵌机内 JPEG。可选择 RAW 重新显影。");}
+    NSData *data=[NSData dataWithBytesNoCopy:jpeg length:length freeWhenDone:YES];CGImageSourceRef input=CGImageSourceCreateWithData((__bridge CFDataRef)data,NULL);
+    if(!input)fail(@"内嵌机内 JPEG 无法解码。");NSDictionary *props=CFBridgingRelease(CGImageSourceCopyPropertiesAtIndex(input,0,NULL));CFRelease(input);
+    [CcHueviaSharedSharedRawAppearance completeWithInt:info.width withInt:info.height withInt:[props[(__bridge id)kCGImagePropertyPixelWidth] intValue] withInt:[props[(__bridge id)kCGImagePropertyPixelHeight] intValue]];
+    NSString *temporary=[directory stringByAppendingPathComponent:[NSUUID.UUID.UUIDString stringByAppendingString:@".part"]];
+    @try{
+      if(![data writeToFile:temporary options:NSDataWritingAtomic error:nil])fail(@"无法保留机内 JPEG。");
+      int orientation=[props[(__bridge id)kCGImagePropertyOrientation] intValue];
+      if((orientation<1||orientation>8)&&info.exifOrientation>=2&&info.exifOrientation<=8){
+        NSString *adjusted=[directory stringByAppendingPathComponent:[NSUUID.UUID.UUIDString stringByAppendingString:@".part"]];
+        @try{losslessCameraCopy(temporary,adjusted,@{(__bridge id)kCGImageDestinationMergeMetadata:@YES,(__bridge id)kCGImageDestinationOrientation:@(info.exifOrientation)},task);[NSFileManager.defaultManager removeItemAtPath:temporary error:nil];if(![NSFileManager.defaultManager moveItemAtPath:adjusted toPath:temporary error:nil])fail(@"无法保留机内方向。");}@finally{[NSFileManager.defaultManager removeItemAtPath:adjusted error:nil];}
+      }
+      check(task);if(![sourceSha isEqual:hashFile(path,task)])fail(@"RAW 原文件已变化。");
+      [NSFileManager.defaultManager removeItemAtPath:target error:nil];if(![NSFileManager.defaultManager moveItemAtPath:temporary toPath:target error:nil])fail(@"无法保存机内 JPEG。");
+      record=@{@"model":@"camera-original-jpeg-v1",@"sourceSha":sourceSha,@"jpegSha":hashFile(target,task)};
+      if(![[NSJSONSerialization dataWithJSONObject:record options:0 error:nil] writeToFile:receipt options:NSDataWritingAtomic error:nil])fail(@"无法保存机内效果记录。");
+    }@finally{[NSFileManager.defaultManager removeItemAtPath:temporary error:nil];}
+  }
+  NSString *marker=[index stringByAppendingPathComponent:[record[@"jpegSha"] stringByAppendingString:@".txt"]];
+  if(![[marker stringByResolvingSymlinksInPath] isEqual:marker]||![@"camera-original-jpeg-v1" writeToFile:marker atomically:YES encoding:NSUTF8StringEncoding error:nil])fail(@"无法登记机内效果底图。");
+  check(task);if(![sourceSha isEqual:hashFile(path,task)])fail(@"RAW 原文件已变化。");return target;
 }
 - (HueviaRaster *)raw:(NSString *)path owner:(NSString *)owner settings:(CcHueviaNcpRawDevelopmentSettings *)controls task:(HueviaTask *)task status:(NSString **)status {
   return [self raw:path owner:owner settings:controls reference:nil task:task status:status];
 }
 - (HueviaRaster *)raw:(NSString *)path owner:(NSString *)owner settings:(CcHueviaNcpRawDevelopmentSettings *)controls reference:(CcHueviaSharedSharedRawReference_Reference *)reference task:(HueviaTask *)task status:(NSString **)status {
+  if(!controls){*status=@"CAMERA_ORIGINAL";return compose(load([self cameraOriginalPath:path task:task],_root,0),CcHueviaNcpPhotoGeometry_get_NONE(),_root,task);}
   NSData *scope=[owner dataUsingEncoding:NSUTF8StringEncoding];unsigned char digest[CC_SHA256_DIGEST_LENGTH];CC_SHA256(scope.bytes,CC_LONG(scope.length),digest);NSMutableString *scopeHash=[NSMutableString string];for(unsigned char b:digest)[scopeHash appendFormat:@"%02x",b];
   NSString *sourceHash=hashFile(path,task),*directory=[[_root stringByAppendingPathComponent:@"raw-development"] stringByAppendingPathComponent:scopeHash];
   if(reference)[reference verifySourceWithNSString:sourceHash];
   if(![NSFileManager.defaultManager createDirectoryAtPath:directory withIntermediateDirectories:YES attributes:nil error:nil])fail(@"无法创建 RAW 显影目录。");
-  NSString *identity=hashText([NSString stringWithFormat:@"%@-%@-%s-raw-safe-highlights-ev-v3-camera-jpeg-white-v2-%@",sourceHash,[controls identity],HueviaRawVersion(),reference?reference->sha256_:@"embedded"]),*cached=[directory stringByAppendingPathComponent:[identity stringByAppendingString:@".png"]],*receipt=[directory stringByAppendingPathComponent:[identity stringByAppendingString:@".json"]];
+  NSString *identity=hashText([NSString stringWithFormat:@"%@-%@-%s-raw-safe-highlights-ev-v3-camera-jpeg-monotone-tone-white-v3-%@",sourceHash,[controls identity],HueviaRawVersion(),reference?reference->sha256_:@"embedded"]),*cached=[directory stringByAppendingPathComponent:[identity stringByAppendingString:@".png"]],*receipt=[directory stringByAppendingPathComponent:[identity stringByAppendingString:@".json"]];
   if([NSFileManager.defaultManager fileExistsAtPath:cached]){@try{
     NSDictionary *attrs=[NSFileManager.defaultManager attributesOfItemAtPath:receipt error:nil];if([attrs[NSFileSize] unsignedLongLongValue]>4096)fail(@"RAW 缓存记录无效。");
     NSData *data=[NSData dataWithContentsOfFile:receipt];NSDictionary *record=data?[NSJSONSerialization JSONObjectWithData:data options:0 error:nil]:nil;
@@ -236,8 +468,8 @@ int rawProgress(void *context,double value){HueviaTask *task=(__bridge HueviaTas
         base=[[HueviaRaster alloc] initWithWidth:info.width height:info.height root:_root];HueviaRawSettings neutralSettings={0,5500,0,0,2,3};
         if(HueviaRawDevelop(path.fileSystemRepresentation,&neutralSettings,base.pixels,base.pixelWidth,base.pixelHeight,rawProgress,(__bridge void *)task,error,sizeof(error)))fail([NSString stringWithUTF8String:error]);
       }
-      HueviaRaster *reference=analysis(compose(decode(source,_root,640),CcHueviaNcpPhotoGeometry_get_NONE(),_root,task),_root),*neutral=analysis(base,_root);base=nil;
-      CcHueviaNcpRawJpegColorMatch_Fit *fit=[CcHueviaNcpRawJpegColorMatch fitWithIntArray:pixels(neutral) withInt:neutral.pixelWidth withInt:neutral.pixelHeight withIntArray:pixels(reference) withInt:reference.pixelWidth withInt:reference.pixelHeight withJavaUtilFunctionBooleanSupplier:task];
+      HueviaRaster *jpegAnalysis=analysis(compose(decode(source,_root,640),CcHueviaNcpPhotoGeometry_get_NONE(),_root,task),_root),*neutral=analysis(base,_root);base=nil;
+      CcHueviaNcpRawJpegColorMatch_Fit *fit=[CcHueviaNcpRawJpegColorMatch fitWithIntArray:pixels(neutral) withInt:neutral.pixelWidth withInt:neutral.pixelHeight withIntArray:pixels(jpegAnalysis) withInt:jpegAnalysis.pixelWidth withInt:jpegAnalysis.pixelHeight withJavaUtilFunctionBooleanSupplier:task];
       *status=reference?(fit->accepted_?@"EXTERNAL_MATCHED":[@"EXTERNAL_" stringByAppendingString:fit->reason_]):fit->reason_;
       if(fit->accepted_){for(int y=0;y<raster.pixelHeight;y++){if((y&31)==0)check(task);for(int x=0;x<raster.pixelWidth;x++){size_t i=size_t(y)*raster.pixelWidth+x;raster.pixels[i]=uint32_t([fit applyArgbWithInt:int32_t(raster.pixels[i])]);}}}
     }@catch(JavaIoInterruptedIOException *cancelled){@throw cancelled;}@catch(id unusable){*status=reference?@"EXTERNAL_UNRELIABLE_FIT":@"UNRELIABLE_FIT";}@finally{CFRelease(source);}}
@@ -417,15 +649,24 @@ int rawProgress(void *context,double value){HueviaTask *task=(__bridge HueviaTas
       return @{@"path":target,@"sourceSha":sha,@"width":@(outputOrientation>=5?small.pixelHeight:small.pixelWidth),@"height":@(outputOrientation>=5?small.pixelWidth:small.pixelHeight),@"embeddedPreview":@(usedEmbedded)};
     }@finally{[files removeItemAtPath:temporary error:nil];}
   }
+  if([operation isEqualToString:@"media.photoDetails"]){
+    NSString *owner=p[@"owner"]?:@"";
+    if(![owner isKindOfClass:NSString.class]||owner.length>64)fail(@"照片信息账号数据无效。");
+    [_runtime guardOwnerWithNSString:owner];
+    NSDictionary *details=photoDetails(path,metadata,raw);
+    check(task);[_runtime guardOwnerWithNSString:owner];
+    return details;
+  }
   if([operation isEqualToString:@"media.info"]){
-    if(raw){HueviaRawInfo info;char error[1024];if(HueviaRawInspect(path.fileSystemRepresentation,&info,error,sizeof(error)))fail([NSString stringWithUTF8String:error]);return @{@"width":@(info.width),@"height":@(info.height),@"raw":@YES,@"make":[NSString stringWithUTF8String:info.make]?:@"",@"model":[NSString stringWithUTF8String:info.model]?:@""};}
-    int width=[metadata[(__bridge id)kCGImagePropertyPixelWidth] intValue],height=[metadata[(__bridge id)kCGImagePropertyPixelHeight] intValue],orientation=[metadata[(__bridge id)kCGImagePropertyOrientation] intValue];if(orientation<1||orientation>8)orientation=1;validSize(width,height);return @{@"width":@(width),@"height":@(height),@"raw":@NO,@"orientation":@(orientation)};
+    id hasLocation=metadata?@(exportGPS(metadata)!=nil):NSNull.null;
+    if(raw){HueviaRawInfo info;char error[1024];if(HueviaRawInspect(path.fileSystemRepresentation,&info,error,sizeof(error)))fail([NSString stringWithUTF8String:error]);return @{@"width":@(info.width),@"height":@(info.height),@"raw":@YES,@"make":[NSString stringWithUTF8String:info.make]?:@"",@"model":[NSString stringWithUTF8String:info.model]?:@"",@"hasLocation":hasLocation};}
+    int width=[metadata[(__bridge id)kCGImagePropertyPixelWidth] intValue],height=[metadata[(__bridge id)kCGImagePropertyPixelHeight] intValue],orientation=[metadata[(__bridge id)kCGImagePropertyOrientation] intValue];if(orientation<1||orientation>8)orientation=1;validSize(width,height);return @{@"width":@(width),@"height":@(height),@"raw":@NO,@"orientation":@(orientation),@"hasLocation":hasLocation};
   }
   if([operation isEqualToString:@"media.borderInfo"]){
     NSString *owner=p[@"owner"]?:@"";if(![owner isKindOfClass:NSString.class]||owner.length>64)fail(@"编辑账号数据无效。");[_runtime guardOwnerWithNSString:owner];
     CcHueviaSharedSharedCaptureInfo *capture=[[CcHueviaSharedSharedCaptureInfo alloc] initWithNSString:json(captureData(metadata))];NSMutableArray *fields=[NSMutableArray array];
     for(int i=0;i<5;i++)[fields addObject:[capture fieldWithCcHueviaNcpPhotoBorder:CcHueviaNcpPhotoBorder_get_NONE() withInt:i]];
-    check(task);[_runtime guardOwnerWithNSString:owner];return @{@"brand":capture->brand_,@"model":capture->model_,@"fields":fields};
+    check(task);[_runtime guardOwnerWithNSString:owner];return @{@"brand":capture->brand_,@"model":capture->model_,@"fields":fields,@"lens":capture->lens_};
   }
   if([operation isEqualToString:@"media.rawReferenceInfo"]){
     if(!raw)fail(@"请选择 RAW 原文件。");NSString *owner=p[@"owner"]?:@"";if(![owner isKindOfClass:NSString.class]||owner.length>64)fail(@"编辑账号数据无效。");[_runtime guardOwnerWithNSString:owner];
@@ -439,7 +680,9 @@ int rawProgress(void *context,double value){HueviaTask *task=(__bridge HueviaTas
   if([operation isEqualToString:@"media.rawPreview"]||[operation isEqualToString:@"media.rawDevelop"]||[operation isEqualToString:@"media.rawDetail"]){
     if(!raw||![p[@"settings"] isKindOfClass:NSDictionary.class])fail(@"RAW 显影请求无效。");
     NSString *owner=p[@"owner"]?:@"";if(![owner isKindOfClass:NSString.class]||owner.length>64)fail(@"编辑账号数据无效。");[_runtime guardOwnerWithNSString:owner];
-    CcHueviaNcpRawDevelopmentSettings *controls=[CcHueviaSharedSharedRawSettings parseWithNSString:json(p[@"settings"])];NSString *status=@"",*sourceSha=hashFile(path,task);
+    BOOL referenceRaw=[CcHueviaSharedSharedReferenceRaw selectedWithNSString:json(p[@"settings"])];
+    BOOL cameraOriginal=referenceRaw||[CcHueviaSharedSharedRawAppearance originalWithNSString:json(p[@"settings"])];
+    CcHueviaNcpRawDevelopmentSettings *controls=cameraOriginal?nil:[CcHueviaSharedSharedRawSettings parseWithNSString:json(p[@"settings"])];NSString *status=referenceRaw?@"RAW_CAMERA_REFERENCE":(cameraOriginal?@"CAMERA_ORIGINAL":@""),*sourceSha=hashFile(path,task);
     BOOL rawDetail=[operation isEqualToString:@"media.rawDetail"];
     if(rawDetail){if(![p[@"expectedSourceSha"] isKindOfClass:NSString.class]||![sourceSha isEqual:p[@"expectedSourceSha"]])fail(@"RAW 原图已变化，请重新打开照片。");[_runtime validateSourceWithNSString:path withNSString:sourceSha];}
     CcHueviaAlbumPhotoEditStore_Draft *rawRecipe=nil;
@@ -452,11 +695,34 @@ int rawProgress(void *context,double value){HueviaTask *task=(__bridge HueviaTas
         if(![rawRecipe->sourceSha_ isEqual:sourceSha])fail(@"RAW 原图已变化。");
       }
     }
-    CcHueviaSharedSharedRawReference_Reference *reference=[controls->colorMode_ ordinal]==0&&p[@"reference"]?[CcHueviaSharedSharedRawReference resolveWithJavaIoFile:[_runtime root] withNSString:json(p[@"reference"]) withJavaUtilFunctionBooleanSupplier:task]:nil;
-    HueviaRaster *working=[self raw:path owner:owner settings:controls reference:reference task:task status:&status];BOOL preview=[operation isEqualToString:@"media.rawPreview"];
+    NSString *cameraPath=cameraOriginal?[self cameraOriginalPath:path task:task]:nil;BOOL preview=[operation isEqualToString:@"media.rawPreview"];
+    NSDictionary *cameraProperties=cameraOriginal?properties(cameraPath):nil;
+    int cameraOrientation=[cameraProperties[(__bridge id)kCGImagePropertyOrientation] intValue];
+    int cameraWidth=[cameraProperties[(__bridge id)kCGImagePropertyPixelWidth] intValue],cameraHeight=[cameraProperties[(__bridge id)kCGImagePropertyPixelHeight] intValue];
+    int displayWidth=cameraOrientation>=5?cameraHeight:cameraWidth,displayHeight=cameraOrientation>=5?cameraWidth:cameraHeight;
+    if(cameraOriginal&&!preview&&!rawRecipe){
+      NSString *directory=[_root stringByAppendingPathComponent:rawDetail?@"previews":@"raw-editor"];
+      if(![NSFileManager.defaultManager createDirectoryAtPath:directory withIntermediateDirectories:YES attributes:nil error:nil])fail(@"无法创建机内效果编辑目录。");
+      NSString *target=[directory stringByAppendingPathComponent:[NSUUID.UUID.UUIDString stringByAppendingString:@".jpg"]];BOOL complete=NO;
+      @try{
+        check(task);
+        if(referenceRaw)[CcHueviaSharedSharedReferenceRaw createWithJavaIoFile:[_runtime root] withJavaIoFile:[[JavaIoFile alloc] initWithNSString:path] withJavaIoFile:[[JavaIoFile alloc] initWithNSString:cameraPath] withJavaIoFile:[[JavaIoFile alloc] initWithNSString:target] withJavaUtilFunctionBooleanSupplier:task];
+        else if(![NSFileManager.defaultManager copyItemAtPath:cameraPath toPath:target error:nil])fail(@"无法复制机内 JPEG。");
+        [_runtime guardOwnerWithNSString:owner];[_runtime validateSourceWithNSString:path withNSString:sourceSha];check(task);
+        NSMutableDictionary *result=[@{@"path":target,@"width":@(displayWidth),@"height":@(displayHeight),@"sourceWidth":@(displayWidth),@"sourceHeight":@(displayHeight),@"sourceSha":sourceSha,@"settings":@{@"appearance":@"CAMERA_ORIGINAL",@"appearanceVersion":@1},@"rawColorStatus":@"CAMERA_ORIGINAL",@"editingBase":@"CAMERA_JPEG",@"cameraJpegSha":hashFile(cameraPath,task)} mutableCopy];
+        if(referenceRaw){result[@"settings"]=@{@"appearance":@"RAW_CAMERA_REFERENCE",@"appearanceVersion":@1};result[@"rawColorStatus"]=@"RAW_CAMERA_REFERENCE";result[@"editingBase"]=@"RAW_LINEAR_16";}
+        if(rawDetail){result[@"detailToken"]=[_detailTiles rememberWithNSString:path withNSString:owner withNSString:sourceSha withNSString:target withInt:displayWidth withInt:displayHeight withJavaUtilFunctionBooleanSupplier:task];result[@"temporary"]=@YES;result[@"fullResolution"]=@YES;}
+        [task acceptWithDouble:1];check(task);complete=YES;return result;
+      }@finally{if(!complete)[NSFileManager.defaultManager removeItemAtPath:target error:nil];}
+    }
+    CcHueviaSharedSharedRawReference_Reference *reference=!cameraOriginal&&[controls->colorMode_ ordinal]==0&&p[@"reference"]?[CcHueviaSharedSharedRawReference resolveWithJavaIoFile:[_runtime root] withNSString:json(p[@"reference"]) withJavaUtilFunctionBooleanSupplier:task]:nil;
+    HueviaRaster *working=cameraOriginal?load(cameraPath,_root,preview?1280:0):[self raw:path owner:owner settings:controls reference:reference task:task status:&status];
+    if(cameraOriginal&&!referenceRaw)working=compose(working,CcHueviaNcpPhotoGeometry_get_NONE(),_root,task);
+    if(referenceRaw&&rawRecipe)[self applyReferenceRaw:json(@{@"raw":path,@"rawSha":sourceSha}) reference:cameraPath working:working draft:rawRecipe task:task];
+    if(referenceRaw&&!rawRecipe)working=compose(working,CcHueviaNcpPhotoGeometry_get_NONE(),_root,task);
     if(preview){double scale=std::min(1.0,1280.0/std::max(working.pixelWidth,working.pixelHeight));working=scaled(working,std::max(1,int(std::lround(working.pixelWidth*scale))),std::max(1,int(std::lround(working.pixelHeight*scale))),_root);}
     if(rawRecipe){
-      id<CcHueviaNcpPresetPreviewProfile> profile=[rawRecipe profile];
+      id<CcHueviaNcpPresetPreviewProfile> profile=referenceRaw?[[CcHueviaSharedSharedReferenceRaw remainingWithCcHueviaAlbumPhotoEditStore_Draft:rawRecipe] profile]:[rawRecipe profile];
       [profile renderPixelsWithCcHueviaNcpSpatialPreviewFilter_Pixels:working withJavaUtilFunctionBooleanSupplier:task withJavaUtilFunctionDoubleConsumer:task];check(task);
       working=compose(working,rawRecipe->geometry_,_root,task);
       working=[HueviaFrames apply:working border:rawRecipe->border_ capture:[[CcHueviaSharedSharedCaptureInfo alloc] initWithNSString:json(captureData(metadata))] root:_root task:task];
@@ -464,10 +730,12 @@ int rawProgress(void *context,double value){HueviaTask *task=(__bridge HueviaTas
       working=scaled(working,full->width_,full->height_,_root);check(task);
     }else if(rawDetail)working=compose(working,CcHueviaNcpPhotoGeometry_get_NONE(),_root,task);
     NSString *directory=[_root stringByAppendingPathComponent:preview||rawDetail?@"previews":@"raw-editor"];if(![NSFileManager.defaultManager createDirectoryAtPath:directory withIntermediateDirectories:YES attributes:nil error:nil])fail(@"无法创建 RAW 编辑目录。");
-    NSString *name=NSUUID.UUID.UUIDString,*temporary=[directory stringByAppendingPathComponent:[name stringByAppendingString:@".part"]],*target=[directory stringByAppendingPathComponent:[name stringByAppendingString:@".jpg"]];
+    NSString *name=NSUUID.UUID.UUIDString,*temporary=[directory stringByAppendingPathComponent:[name stringByAppendingString:@".part"]],*target=[directory stringByAppendingPathComponent:[name stringByAppendingString:cameraOriginal&&preview?@".png":@".jpg"]];
     BOOL complete=NO;
-    @try{encode(working,temporary,NO,safeMetadata(metadata,working.pixelWidth,working.pixelHeight,rawRecipe?.95:(preview?.98:1.0)));check(task);[_runtime guardOwnerWithNSString:owner];[_runtime validateSourceWithNSString:path withNSString:sourceSha];if(![NSFileManager.defaultManager moveItemAtPath:temporary toPath:target error:nil])fail(@"无法保存 RAW 编辑副本。");
-      NSDictionary *settings=[NSJSONSerialization JSONObjectWithData:[[CcHueviaSharedSharedRawSettings jsonWithCcHueviaNcpRawDevelopmentSettings:controls] dataUsingEncoding:NSUTF8StringEncoding] options:0 error:nil];NSMutableDictionary *value=[@{@"path":target,@"width":@(working.pixelWidth),@"height":@(working.pixelHeight),@"sourceSha":sourceSha,@"settings":settings,@"rawColorStatus":status} mutableCopy];
+    @try{encode(working,temporary,cameraOriginal&&preview,safeMetadata(metadata,working.pixelWidth,working.pixelHeight,rawRecipe?.95:(preview?.98:1.0)));check(task);[_runtime guardOwnerWithNSString:owner];[_runtime validateSourceWithNSString:path withNSString:sourceSha];if(![NSFileManager.defaultManager moveItemAtPath:temporary toPath:target error:nil])fail(@"无法保存 RAW 编辑副本。");
+      NSDictionary *settings=cameraOriginal?@{@"appearance":@"CAMERA_ORIGINAL",@"appearanceVersion":@1}:[NSJSONSerialization JSONObjectWithData:[[CcHueviaSharedSharedRawAppearance rawSettingsWithNSString:[CcHueviaSharedSharedRawSettings jsonWithCcHueviaNcpRawDevelopmentSettings:controls]] dataUsingEncoding:NSUTF8StringEncoding] options:0 error:nil];NSMutableDictionary *value=[@{@"path":target,@"width":@(working.pixelWidth),@"height":@(working.pixelHeight),@"sourceSha":sourceSha,@"settings":settings,@"rawColorStatus":status} mutableCopy];
+      if(cameraOriginal){value[@"sourceWidth"]=@(displayWidth);value[@"sourceHeight"]=@(displayHeight);value[@"editingBase"]=@"CAMERA_JPEG";value[@"cameraJpegSha"]=hashFile(cameraPath,task);}
+      if(referenceRaw){value[@"settings"]=@{@"appearance":@"RAW_CAMERA_REFERENCE",@"appearanceVersion":@1};value[@"rawColorStatus"]=@"RAW_CAMERA_REFERENCE";value[@"editingBase"]=@"RAW_LINEAR_16";}
       if(rawDetail){value[@"detailToken"]=[_detailTiles rememberWithNSString:path withNSString:owner withNSString:sourceSha withNSString:target withInt:working.pixelWidth withInt:working.pixelHeight withJavaUtilFunctionBooleanSupplier:task];value[@"temporary"]=@YES;value[@"fullResolution"]=@YES;}
       [task acceptWithDouble:1];[_runtime guardOwnerWithNSString:owner];check(task);complete=YES;return value;
     }@finally{[NSFileManager.defaultManager removeItemAtPath:temporary error:nil];if(rawDetail&&!complete)[NSFileManager.defaultManager removeItemAtPath:target error:nil];}
@@ -484,7 +752,7 @@ int rawProgress(void *context,double value){HueviaTask *task=(__bridge HueviaTas
     NSString *regionId=p[@"regionId"]?:@"";if(![regionId isKindOfClass:NSString.class]||regionId.length>64)fail(@"局部区域标识无效。");
     CcHueviaNcpAdjustmentRegion *region=nil;
     if(regionId.length){if(![p[@"recipe"] isKindOfClass:NSDictionary.class])fail(@"编辑设置无效。");region=[_runtime cleanupRegionWithNSString:path withNSString:owner withNSString:json(p[@"recipe"]) withNSString:regionId];}
-    HueviaRaster *source=raw?[self raw:path owner:owner settings:[CcHueviaSharedSharedRawSettings parseWithNSString:@"{}"] task:task status:&status]:load(path,_root,0);
+    HueviaRaster *source=raw?[self raw:path owner:owner settings:nil task:task status:&status]:load(path,_root,0);
     int sample=1;while((std::max(source.pixelWidth,source.pixelHeight)+sample-1)/sample>512)sample*=2;
     HueviaRaster *small=scaled(source,(source.pixelWidth+sample-1)/sample,(source.pixelHeight+sample-1)/sample,_root);
     HueviaRaster *overview=compose(small,CcHueviaNcpPhotoGeometry_get_NONE(),_root,task);
@@ -511,19 +779,45 @@ int rawProgress(void *context,double value){HueviaTask *task=(__bridge HueviaTas
   CcHueviaAlbumPhotoEditStore_Draft *frozen=originalView?[_runtime originalViewWithNSString:path withNSString:owner]:(localView||detailLocal)?[_runtime localViewWithNSString:path withNSString:owner withNSString:json(p[@"recipe"])]:(reviewView||snapshot||detail)?[_runtime reviewViewWithNSString:path withNSString:owner withNSString:json(p[@"recipe"])]:[_runtime freezeEditWithNSString:path withNSString:owner withNSString:json(p[@"recipe"])];
   if((snapshot||detail)&&![frozen->sourceSha_ isEqual:p[@"expectedSourceSha"]])fail(@"原图与打开导出设置时不同，请重新打开照片。");
   if(!preview)[_runtime validateSourceWithNSString:path withNSString:frozen->sourceSha_];
-  NSString *colorStatus=@"";HueviaRaster *working=raw?[self raw:path owner:owner settings:[CcHueviaSharedSharedRawSettings parseWithNSString:@"{}"] task:task status:&colorStatus]:load(path,_root,preview?previewEdge:0);
+  NSString *colorStatus=@"";HueviaRaster *working=raw?[self raw:path owner:owner settings:nil task:task status:&colorStatus]:load(path,_root,preview?previewEdge:0);
+  if(raw){NSMutableDictionary *actual=[metadata mutableCopy];actual[(__bridge id)kCGImagePropertyPixelWidth]=@(working.pixelWidth);actual[(__bridge id)kCGImagePropertyPixelHeight]=@(working.pixelHeight);actual[(__bridge id)kCGImagePropertyOrientation]=@1;metadata=actual;}
   if(raw&&preview){double scale=std::min(1.0,previewEdge/(double)std::max(working.pixelWidth,working.pixelHeight));working=scaled(working,std::max(1,int(std::lround(working.pixelWidth*scale))),std::max(1,int(std::lround(working.pixelHeight*scale))),_root);}
   id<CcHueviaNcpPresetPreviewProfile> profile=[frozen profile];
+  NSString *referenceRawLink=[CcHueviaSharedSharedReferenceRaw lookupWithJavaIoFile:[_runtime root] withNSString:frozen->sourceSha_ withJavaUtilFunctionBooleanSupplier:task];
+  id<CcHueviaNcpPresetPreviewProfile> renderProfile=profile;
+  if(referenceRawLink.length){[self applyReferenceRaw:referenceRawLink reference:path working:working draft:frozen task:task];renderProfile=[[CcHueviaSharedSharedReferenceRaw remainingWithCcHueviaAlbumPhotoEditStore_Draft:frozen] profile];}
   int fullWidth=[metadata[(__bridge id)kCGImagePropertyPixelWidth] intValue],fullHeight=[metadata[(__bridge id)kCGImagePropertyPixelHeight] intValue];
   int exif=[metadata[(__bridge id)kCGImagePropertyOrientation] intValue];if(exif<1||exif>8)exif=1;
   CcHueviaNcpPhotoGeometry_Plan *fullPlan=[frozen->geometry_ planWithInt:(fullWidth>0?fullWidth:working.pixelWidth) withInt:(fullHeight>0?fullHeight:working.pixelHeight) withInt:exif];
   CcHueviaNcpPhotoGeometry_Plan *uncomposed=[CcHueviaNcpPhotoGeometry_get_NONE() planWithInt:(fullWidth>0?fullWidth:working.pixelWidth) withInt:(fullHeight>0?fullHeight:working.pixelHeight) withInt:exif];
-  [profile renderPixelsWithCcHueviaNcpSpatialPreviewFilter_Pixels:working withJavaUtilFunctionBooleanSupplier:task withJavaUtilFunctionDoubleConsumer:task];
+  [renderProfile renderPixelsWithCcHueviaNcpSpatialPreviewFilter_Pixels:working withJavaUtilFunctionBooleanSupplier:task withJavaUtilFunctionDoubleConsumer:task];
   check(task);working=compose(working,frozen->geometry_,_root,task);
   working=[HueviaFrames apply:working border:frozen->border_ capture:[[CcHueviaSharedSharedCaptureInfo alloc] initWithNSString:json(captureData(metadata))] root:_root task:task];
   CcHueviaAlbumPhotoExportSpec *spec=detail?[CcHueviaAlbumPhotoExportSpec full]:(preview||[p[@"size"] isEqual:@"share"]?[CcHueviaAlbumPhotoExportSpec share]:[CcHueviaAlbumPhotoExportSpec full]);
   if(!preview&&!detail&&[p[@"size"] isEqual:@"custom"]){if(![p[@"longEdge"] isKindOfClass:NSNumber.class]||![p[@"quality"] isKindOfClass:NSNumber.class])fail(@"自定义导出设置无效。");spec=[CcHueviaAlbumPhotoExportSpec customWithInt:[p[@"longEdge"] intValue] withInt:[p[@"quality"] intValue]];}
   CcHueviaAlbumPhotoExportSpec_Resolved *resolved=[spec resolveWithInt:working.pixelWidth withInt:working.pixelHeight];working=scaled(working,resolved->width_,resolved->height_,_root);check(task);
+  NSMutableDictionary *exportMetadata=preview&&previewEdge<=256
+    ?[@{(__bridge id)kCGImageDestinationLossyCompressionQuality:@(resolved->quality_/100.0),(__bridge id)kCGImagePropertyOrientation:@1,(__bridge id)kCGImageDestinationEmbedThumbnail:@NO} mutableCopy]
+    :[safeMetadata(metadata,working.pixelWidth,working.pixelHeight,resolved->quality_/100.0) mutableCopy];
+  NSString *locationSHA=@"";NSDictionary *cameraGPS=nil;
+  if(!preview&&!detail&&![p[@"preserveLocation"] isEqual:@NO]){
+    NSDictionary *gps=exportGPS(metadata);
+    if(gps)locationSHA=frozen->sourceSha_;
+    else if([p[@"locationSource"] isKindOfClass:NSDictionary.class]){
+      NSDictionary *linked=p[@"locationSource"];
+      if(![linked[@"path"] isKindOfClass:NSString.class]||![linked[@"sha256"] isKindOfClass:NSString.class])fail(@"位置来源文件校验无效。");
+      NSString *original=[[_runtime exportLocationSourceWithNSString:linked[@"path"] withNSString:linked[@"sha256"]] getPath];
+      if(original)gps=exportGPS(properties(original));
+      if(gps)locationSHA=linked[@"sha256"];
+    }
+    if(gps){exportMetadata[(id)kCGImagePropertyGPSDictionary]=gps;cameraGPS=gps;}
+  }
+  NSString *cameraCopySource=path;
+  BOOL cameraFull=!p[@"size"]||[p[@"size"] isEqual:@"full"]||[p[@"size"] isEqual:@""];
+  BOOL cameraPass=!raw&&!preview&&!detail&&cameraFull&&[CcHueviaSharedSharedRawAppearance unchangedWithCcHueviaAlbumPhotoEditStore_Draft:frozen]
+    &&[self cameraOriginalRegistered:frozen->sourceSha_ task:task];
+  NSString *exportSpec=cameraPass?[CcHueviaSharedSharedRawAppearance exportSpecWithInt:working.pixelWidth withInt:working.pixelHeight withNSString:locationSHA]:[CcHueviaSharedSharedExportModel specificationWithNSString:[resolved identity] withNSString:locationSHA];
+  NSString *exportModel=cameraPass?[CcHueviaSharedSharedRawAppearance exportModelWithCcHueviaNcpPresetPreviewProfile:profile withNSString:exportSpec]:[CcHueviaSharedSharedExportModel ofWithCcHueviaNcpPresetPreviewProfile:profile withCcHueviaAlbumPhotoExportSpec_Resolved:resolved withNSString:exportSpec];
   NSString *directory=[_root stringByAppendingPathComponent:preview||detail?@"previews":@"exports"];if(![NSFileManager.defaultManager createDirectoryAtPath:directory withIntermediateDirectories:YES attributes:nil error:nil])fail(@"无法创建照片导出目录。");
   NSString *name=NSUUID.UUID.UUIDString,*temporary=[directory stringByAppendingPathComponent:[name stringByAppendingString:@".part"]],*target=[directory stringByAppendingPathComponent:[name stringByAppendingString:@".jpg"]];
   if(detail){
@@ -549,25 +843,27 @@ int rawProgress(void *context,double value){HueviaTask *task=(__bridge HueviaTas
   }
   if(paired){
     [self closeExportPreview];HueviaExportSession *session=[HueviaExportSession new];session.identifier=NSUUID.UUID.UUIDString;session.owner=owner;session.source=path;session.draft=frozen;
+    if(referenceRawLink.length){NSDictionary *link=[NSJSONSerialization JSONObjectWithData:[referenceRawLink dataUsingEncoding:NSUTF8StringEncoding] options:0 error:nil];session.rawSource=link[@"raw"];session.rawAttributes=[NSFileManager.defaultManager attributesOfItemAtPath:session.rawSource error:nil];}
     session.snapshot=snapshot;session.folder=[[_root stringByAppendingPathComponent:@"previews"] stringByAppendingPathComponent:[@"export-" stringByAppendingString:session.identifier]];
     if(![[session.folder stringByResolvingSymlinksInPath] isEqual:session.folder])fail(@"成品预览目录不可用。");
     if(![NSFileManager.defaultManager createDirectoryAtPath:session.folder withIntermediateDirectories:YES attributes:nil error:nil])fail(@"无法创建成品预览目录。");
     session.jpeg=[session.folder stringByAppendingPathComponent:@"encoded.jpg"];session.reference=[session.folder stringByAppendingPathComponent:@"reference.png"];
     @try{
       encode(working,session.reference,YES,@{});check(task);
-      encode(working,session.jpeg,NO,safeMetadata(metadata,working.pixelWidth,working.pixelHeight,resolved->quality_/100.0));check(task);
+      if(cameraPass)cameraExportCopy(cameraCopySource,session.jpeg,cameraGPS,task);else encode(working,session.jpeg,NO,exportMetadata);check(task);
+      if(locationSHA.length&&!exportGPS(properties(session.jpeg)))fail(@"导出文件的位置未能通过校验。");
       [_runtime guardOwnerWithNSString:owner];[_runtime validateSourceWithNSString:path withNSString:frozen->sourceSha_];
       session.before=working;session.after=load(session.jpeg,_root,0);session.sourceAttributes=[NSFileManager.defaultManager attributesOfItemAtPath:path error:nil];
       if(session.before.pixelWidth!=session.after.pixelWidth||session.before.pixelHeight!=session.after.pixelHeight)fail(@"成品与编码前尺寸不符。");
-      session.model=[CcHueviaSharedSharedExportModel ofWithCcHueviaNcpPresetPreviewProfile:profile withCcHueviaAlbumPhotoExportSpec_Resolved:resolved];session.spec=[resolved identity];
+      session.model=exportModel;session.spec=exportSpec;
       double overviewScale=std::min(1.0,256.0/std::max(working.pixelWidth,working.pixelHeight));
       int ow=std::max(1,(int)std::round(working.pixelWidth*overviewScale)),oh=std::max(1,(int)std::round(working.pixelHeight*overviewScale));
       NSString *overview=[self exportFrame:session.after width:ow height:oh scale:std::min(ow/(double)working.pixelWidth,oh/(double)working.pixelHeight) cx:working.pixelWidth/2.0 cy:working.pixelHeight/2.0 folder:session.folder task:task];
       _exportSession=session;return @{@"id":session.identifier,@"width":@(working.pixelWidth),@"height":@(working.pixelHeight),@"overview":overview,@"bytes":[NSFileManager.defaultManager attributesOfItemAtPath:session.jpeg error:nil][NSFileSize]?:@0,@"quality":@(resolved->quality_),@"sha256":hashFile(session.jpeg,task),@"exportSpec":session.spec};
     }@catch(id error){if(_exportSession==session)_exportSession=nil;[NSFileManager.defaultManager removeItemAtPath:session.folder error:nil];@throw error;}
   }
-  @try{encode(working,temporary,NO,safeMetadata(metadata,working.pixelWidth,working.pixelHeight,resolved->quality_/100.0));check(task);[_runtime guardOwnerWithNSString:owner];if(!preview)[_runtime validateSourceWithNSString:path withNSString:frozen->sourceSha_];if(![NSFileManager.defaultManager moveItemAtPath:temporary toPath:target error:nil])fail(@"无法保存效果图。");}@finally{[NSFileManager.defaultManager removeItemAtPath:temporary error:nil];}
-  [task acceptWithDouble:1];NSDictionary *attributes=[NSFileManager.defaultManager attributesOfItemAtPath:target error:nil];NSDictionary *result=@{@"path":target,@"width":@(working.pixelWidth),@"height":@(working.pixelHeight),@"geometryWidth":@(fullPlan->width_),@"geometryHeight":@(fullPlan->height_),@"bytes":attributes[NSFileSize]?:@0,@"preview":@(preview),@"model":preview?[profile modelVersion]:[CcHueviaSharedSharedExportModel ofWithCcHueviaNcpPresetPreviewProfile:profile withCcHueviaAlbumPhotoExportSpec_Resolved:resolved],@"exportSpec":preview?@"":[resolved identity],@"rawColorStatus":colorStatus};
+  @try{if(cameraPass)cameraExportCopy(cameraCopySource,temporary,cameraGPS,task);else encode(working,temporary,NO,exportMetadata);check(task);if(locationSHA.length&&!exportGPS(properties(temporary)))fail(@"导出文件的位置未能通过校验。");[_runtime guardOwnerWithNSString:owner];if(!preview)[_runtime validateSourceWithNSString:path withNSString:frozen->sourceSha_];if(![NSFileManager.defaultManager moveItemAtPath:temporary toPath:target error:nil])fail(@"无法保存效果图。");}@finally{[NSFileManager.defaultManager removeItemAtPath:temporary error:nil];}
+  [task acceptWithDouble:1];NSDictionary *attributes=[NSFileManager.defaultManager attributesOfItemAtPath:target error:nil];NSDictionary *result=@{@"path":target,@"width":@(working.pixelWidth),@"height":@(working.pixelHeight),@"geometryWidth":@(fullPlan->width_),@"geometryHeight":@(fullPlan->height_),@"bytes":attributes[NSFileSize]?:@0,@"preview":@(preview),@"model":preview?[profile modelVersion]:exportModel,@"exportSpec":preview?@"":exportSpec,@"rawColorStatus":colorStatus};
   if(!preview){@try{NSString *saved=[_runtime commitVersionWithNSString:path withNSString:owner withCcHueviaAlbumPhotoEditStore_Draft:frozen withNSString:target withNSString:json(result) withJavaUtilFunctionBooleanSupplier:task];if(!snapshot)[_runtime markEditExportedWithNSString:owner withCcHueviaAlbumPhotoEditStore_Draft:frozen];return [NSJSONSerialization JSONObjectWithData:[saved dataUsingEncoding:NSUTF8StringEncoding] options:0 error:nil];}@finally{[NSFileManager.defaultManager removeItemAtPath:target error:nil];}}
   NSMutableDictionary *withSource=[result mutableCopy];withSource[@"sourceWidth"]=@(uncomposed->width_);withSource[@"sourceHeight"]=@(uncomposed->height_);return withSource;
 }

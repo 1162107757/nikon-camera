@@ -1,0 +1,15 @@
+{
+  "apk": "D:\\dev\\ai-project\\nikon-camera\\.tooling\\palette233\\cross-platform\\app\\build\\app\\outputs\\apk\\release\\app-release.apk",
+  "bytes": 53526326,
+  "sha256": "e774a7907244b30d2d4c6d18e39f2fb8448db6c3da5a167cfce5b8d9ea94099a",
+  "abi": "arm64-v8a",
+  "mode": "release",
+  "nativeLibraries": 8,
+  "verified": true,
+  "rawJniCallbacksPreserved": true,
+  "rawJniInfoConstructorPreserved": true,
+  "rawThumbnailCallbacksPreserved": true,
+  "liteRtReflectedFactoryPreserved": true,
+  "r8MappingSha256": "c4ba9304a524268616c8afa4424669285495f6133bcc0ca9866148229afd3251",
+  "preserved232NativeAssets": 49
+}

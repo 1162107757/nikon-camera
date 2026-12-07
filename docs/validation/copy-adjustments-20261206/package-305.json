@@ -1,0 +1,100 @@
+{
+  "apk": "D:\\dev\\ai-project\\nikon-camera\\.tooling\\b305\\src\\cross-platform\\app\\build\\app\\outputs\\apk\\release\\app-release.apk",
+  "bytes": 55116383,
+  "sha256": "0a32ce93fddead6702be488ede726e5f0b24a1099af0ed109589fd084bdd3939",
+  "abi": "arm64-v8a",
+  "mode": "release",
+  "nativeLibraries": 8,
+  "verified": true,
+  "rawJniCallbacksPreserved": true,
+  "rawJniInfoConstructorPreserved": true,
+  "rawThumbnailCallbacksPreserved": true,
+  "liteRtReflectedFactoryPreserved": true,
+  "r8MappingSha256": "f6d9f4b367c40bad90231d299be4ed4a8290bb5d5a03b442dcf29350e1e6a8b1",
+  "versionName": "0.31.59-test",
+  "versionCode": 305,
+  "packageName": "cc.huevia.next",
+  "signerSha256": "76398947a8b493df81ebf2e90ad7b62e3eefee5fcf6cf865feaaa9bef8127b75",
+  "aligned16KiB": true,
+  "copyUiAotMarkers": [
+    "copy-target-",
+    "预设与强度",
+    "同步预设与强度，保留目标照片的构图、边框与局部编辑。"
+  ],
+  "copyBackendDexMarkers": [
+    "请选择是否复制预设与强度。",
+    "来源照片没有可复制的预设。"
+  ],
+  "retained304Assets": 62,
+  "generatedAssetsChanged": [
+    "assets/dexopt/baseline.prof"
+  ],
+  "retained304NativeLibraries": [
+    "lib/arm64-v8a/libc++_shared.so",
+    "lib/arm64-v8a/libdartjni.so",
+    "lib/arm64-v8a/libdatastore_shared_counter.so",
+    "lib/arm64-v8a/libflutter.so",
+    "lib/arm64-v8a/libhuevia_raw.so",
+    "lib/arm64-v8a/libraw.so",
+    "lib/arm64-v8a/libtensorflowlite_jni.so"
+  ],
+  "nativeBuildIdOnlyChanged": [
+    "lib/arm64-v8a/libdartjni.so"
+  ],
+  "artifact": "D:\\dev\\ai-project\\nikon-camera\\dist\\Huevia-0.31.59-test-305-android-arm64.apk",
+  "source": {
+    "base": "fa58c2f481c187e5c3f30632fdffb1de1740bb20",
+    "testedBaseline": 304,
+    "copyAdjustmentsIncluded": true,
+    "copyChanges": {
+      "cross-platform/app/lib/copy_adjustments.dart": "0224bc717595fee7f980d7a62fb9abe1c562de3578daa16cfd1c4441887d8645",
+      "cross-platform/app/lib/photo_grid.dart": "d5118a5b3a7eeae62447f28dcf6a3ff762795adf82a7cb943518234b28a071a9",
+      "cross-platform/core/java/cc/huevia/shared/SharedRuntime.java": "f4540fabf1f6bd310cb52f24d9e0d4cad559e393d00ba4283f59c1f1b6d37f06",
+      "cross-platform/core/overrides/cc/huevia/album/PhotoAdjustmentCopy.java": "f118941e45b8c00de0b488774b9871534c06fffae27e3efd899f110a02e8c044",
+      "cross-platform/app/test/copy_adjustments_test.dart": "6c167daff2c9bb5ca6a079e71daa5e218815ae62f6b64b8da32be1ad5de0c761",
+      "cross-platform/core/test/cc/huevia/shared/CopyBoundaryTest.java": "c15979d9100b6fc0a34802fec7e391c8105be7bbd325a7a90209dea4428594ea",
+      "cross-platform/app/integration_test/copy_adjustments_native_test.dart": "046b2727417aaba7cfb49a381b34ebf04d12bd76e05e6824cc4923307d33496e",
+      "cross-platform/app/test_driver/copy_adjustments_driver.dart": "d6c4d8773cd53a6a0f9bd763e7f19376bb767d53ac2b0d89e7bded1d0850dd94"
+    },
+    "layoutChanges": [
+      "lib/editor_filter_dock.dart",
+      "lib/legacy_editor.dart",
+      "test/editor_filter_dock_test.dart"
+    ],
+    "version": "0.31.59-test",
+    "build": 305,
+    "changes": {
+      "lib/camera.dart": "8da2386fcd61c17e60437fe622b4889bcdf221c3d3a1412d1b3064c439286a90",
+      "lib/camera_grid.dart": "35d1cbd467dfd324235125e42689f6805bb667b9895a3e7be4c81678c28b6739",
+      "lib/camera_previews.dart": "31301eff9e1c047e4640fbafb75063b2cdcd09a6f2e208fd0c4316a08a34430b",
+      "lib/domain.dart": "0ba343b2c5b111be92dcfc5afcfdb60040466f32f319c6621db15a37d8a6b20c",
+      "lib/editor.dart": "a2d7e12ddae707495ffb87c4f488895f6f5c64a8811afde8d9ce05e8adbac5ba",
+      "lib/editor_adjustment_slider.dart": "04cad0b4086cfa23cdd580425b654a7d8804003a1bff78b9d4055f33b283fbc4",
+      "lib/editor_workbench_adjustments.dart": "b35fe4710aac88f4e3d278d77d2258f473986dcc16ed3208446e082aec88a333",
+      "lib/editor_filter_dock.dart": "2f6be460143568e975bf872c5afb8849c89eceba3bfc9a45a195796ded3d163d",
+      "lib/legacy_editor.dart": "c0793abade6c8bde01afb5b1fc193ec2d9e0e1614b1472f07aa8c6f2e87e0d78",
+      "lib/local_editor.dart": "f31720a340e58b9d553efc2927624659ebd9de0161721af9074bd5850cd2bcdc",
+      "test/camera_grid_previews_test.dart": "dede5b6dbc602fc1257000ff747ff565db9de7f8ee1c83bf0606a4954ccc6f5f",
+      "test/camera_previews_test.dart": "5e2983bd19c400ae3573eeca57135029f3079aa58033c96fdc20d701dd31723a",
+      "test/camera_hotspot_test.dart": "8b046b8ec386be26ef01848c89d043d21d69299df7d3b7c62267ff8ddc8def17",
+      "test/editor_workbench_test.dart": "92889a469c6699cf020b13dda11b67f36045e294f1668f712840af2ac7669183",
+      "test/local_editor_test.dart": "23abfa4aafc38064f87df171db46a6750cb445db2987a0afcdf7cd0d8e379c50",
+      "test/editor_filter_dock_test.dart": "b333fead85e9fdc88e4b85e88b0235e3b0ef5907d4cfeb98cdf4b8e71f539fd3",
+      "lib/copy_adjustments.dart": "0224bc717595fee7f980d7a62fb9abe1c562de3578daa16cfd1c4441887d8645",
+      "lib/photo_grid.dart": "d5118a5b3a7eeae62447f28dcf6a3ff762795adf82a7cb943518234b28a071a9",
+      "test/copy_adjustments_test.dart": "6c167daff2c9bb5ca6a079e71daa5e218815ae62f6b64b8da32be1ad5de0c761",
+      "integration_test/copy_adjustments_native_test.dart": "046b2727417aaba7cfb49a381b34ebf04d12bd76e05e6824cc4923307d33496e",
+      "test_driver/copy_adjustments_driver.dart": "d6c4d8773cd53a6a0f9bd763e7f19376bb767d53ac2b0d89e7bded1d0850dd94"
+    },
+    "coreChanges": {
+      "cross-platform/core/java/cc/huevia/shared/SharedCamera.java": "83354ef977fe393e931f4d493b46e51de4be45958b3060e345804b1e74b2d47d",
+      "cross-platform/core/java/cc/huevia/shared/SharedCameraPreviews.java": "42bc03f0b637a738e07f75a6261f431bc212990cacf65695febc02ca791ee856",
+      "cross-platform/core/overrides/cc/huevia/album/PtpIpClient.java": "88430d7c5958d2207ff1792bec601e4ffc2fe739835bee0aad6e1e340cbaa3a3",
+      "cross-platform/core/test/cc/huevia/shared/CameraSessionBoundaryTest.java": "2705168d1b5500cfef90d2d5052a1da1158f4d88a24e314a9aa9201352bfb065",
+      "cross-platform/core/java/cc/huevia/shared/SharedRuntime.java": "f4540fabf1f6bd310cb52f24d9e0d4cad559e393d00ba4283f59c1f1b6d37f06",
+      "cross-platform/core/overrides/cc/huevia/album/PhotoAdjustmentCopy.java": "f118941e45b8c00de0b488774b9871534c06fffae27e3efd899f110a02e8c044",
+      "cross-platform/core/test/cc/huevia/shared/CopyBoundaryTest.java": "c15979d9100b6fc0a34802fec7e391c8105be7bbd325a7a90209dea4428594ea"
+    }
+  },
+  "published": false
+}

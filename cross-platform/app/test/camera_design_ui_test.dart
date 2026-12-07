@@ -113,10 +113,27 @@ void main() {
       expect(find.text('相机工具'), findsNothing);
       expect(find.text('0'), findsNothing);
       await tester.tap(find.byTooltip('相机工具'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 70));
+      final growingPanel = find
+          .ancestor(
+            of: find.byKey(const Key('sync-tools-panel')),
+            matching: find.byType(ScaleTransition),
+          )
+          .first;
+      expect(
+        tester.widget<ScaleTransition>(growingPanel).scale.value,
+        inExclusiveRange(.92, 1),
+      );
       await tester.pumpAndSettle();
       expect(find.text('下载队列'), findsOneWidget);
       expect(find.text('遥控拍照'), findsOneWidget);
       expect(find.text('相机预设槽位'), findsOneWidget);
+      await tester.tapAt(const Offset(40, 40));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('相机工具'), findsOneWidget);
+      await tester.tap(find.byTooltip('相机工具'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('遥控拍照'));
       await tester.pumpAndSettle();
       expect(remoteOpened, 1);

@@ -67,18 +67,28 @@ final class SharedVersions {
         validateSpec(details);
         String model=SharedRuntime.text(details,"model",256),spec=SharedRuntime.text(details,"exportSpec",128);
         String full=draft.profile().modelVersion()+":full-jpeg95-srgb-v1",custom="export-jpeg-v1:"+PhotoEditStore.hash((full+"\n"+spec).getBytes(StandardCharsets.UTF_8));
-        if(!(model.equals(full)&&spec.contains(":q95:")||model.equals(custom)))throw new IOException("成品效果模型与配方或编码规格不符。");
+        boolean camera=spec.startsWith("camera-jpeg-v1:")&&SharedRawAppearance.unchanged(draft)
+                &&model.equals(SharedRawAppearance.exportModel(draft.profile(),spec));
+        if(spec.startsWith("camera-jpeg-v1:")?!camera:!(model.equals(full)&&spec.contains(":q95:")||model.equals(custom)))throw new IOException("成品效果模型与配方或编码规格不符。");
     }
     private static void validateSpec(Map<String,Object> details)throws IOException{
         String spec=SharedRuntime.text(details,"exportSpec",128);
         int width=SharedRuntime.integer(details,"width",0),height=SharedRuntime.integer(details,"height",0);
-        if(width<1||height<1||width>65535||height>65535||(long)width*height>100_000_000||!spec.matches("jpeg-srgb-v1:"+width+"x"+height+":q(7[0-9]|8[0-9]|9[0-9]|100):capture-no-gps-v1"))throw new IOException("成品编码规格无效。");
+        String metadata="capture-(no-gps-v1|gps-v[12]-[a-f0-9]{64})";
+        boolean known=spec.matches("jpeg-srgb-v1:"+width+"x"+height+":q(7[0-9]|8[0-9]|9[0-9]|100):"+metadata)
+                ||spec.matches("camera-jpeg-v1:"+width+"x"+height+":original:"+metadata);
+        if(width<1||height<1||width>65535||height>65535||(long)width*height>100_000_000||!known)throw new IOException("成品编码规格无效。");
     }
     Map<String,Object> commit(File source,String owner,PhotoEditStore.Draft frozen,File rendered,Map<String,Object> details,BooleanSupplier cancel)throws IOException{
         check(cancel);checked(source);checked(rendered);
         if(!rendered.toPath().startsWith(new File(root,"exports").toPath())||!rendered.isFile()||rendered.length()<4||rendered.length()>512L*1024*1024)throw new IOException("成品输出文件无效。");
         String model=SharedRuntime.text(details,"model",256),spec=SharedRuntime.text(details,"exportSpec",128),effectKey=key(frozen,model),id=versionKey(frozen,model,spec);
         validate(frozen,details);int width=SharedRuntime.integer(details,"width",0),height=SharedRuntime.integer(details,"height",0);
+        if(spec.startsWith("camera-jpeg-v1:")){
+            File marker=checked(new File(root,"camera-jpeg-index/"+frozen.sourceSha+".txt"));
+            if(!marker.isFile()||marker.length()>128||!SharedRawAppearance.MODEL.equals(new String(Files.readAllBytes(marker.toPath()),StandardCharsets.UTF_8)))
+                throw new IOException("机内 JPEG 编辑底图记录缺失，请从 RAW 原文件重新打开。");
+        }
         if(!frozen.sourceSha.equals(hash(source,cancel)))throw new IOException("原文件已变化，未保存成品版本。");
         File target=version(owner,id);
         if(target.exists()){

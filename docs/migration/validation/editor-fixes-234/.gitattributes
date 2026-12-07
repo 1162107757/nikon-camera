@@ -1,0 +1,4 @@
+*.png binary
+*.log -text
+*.txt -text
+*.json -text

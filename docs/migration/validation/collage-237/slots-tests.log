@@ -1,0 +1,14 @@
+00:00 +0: loading D:/dev/ai-project/nikon-camera/cross-platform/app/test/camera_slots_ui_test.dart
+00:00 +0: verified deletion stays on the nine-slot grid and permits another separately confirmed deletion
+00:01 +1: delete readback uncertainty retains reconciliation and never automatically reopens for another mutation
+00:01 +2: failed refresh after a confirmed deletion stays on grid and read-only reconnect can recover
+00:01 +3: NP3 omitted parameters stay informative and allow explicit import
+00:01 +4: Embedded import stays reachable in landscape with doubled system text
+00:02 +5: C1-C9 are three columns; selection and canceled deletion never mutate the camera
+00:02 +6: Import confirms target 209 exactly once and only actual verified readback produces the success page
+00:02 +7: resultUnknown never displays readback success or retries the mutation
+00:02 +8: rejected never displays readback success or retries the mutation
+00:02 +9: Preset readback and uncertain camera parameters have separate outcomes and manual confirmation
+00:03 +10: A late execute result cannot replace a new account or close a different session
+00:03 +11: Optional Kelvin and exposure choices are forwarded to the same guarded slot plan
+00:03 +12: All tests passed!

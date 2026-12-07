@@ -1,0 +1,11 @@
+{
+  "platform": "ios",
+  "versionCode": 269,
+  "downloadUrl": "https://huevia.cc/preset-library/ios/releases/9f4b6a5d-3058-4042-bfd0-984fe8b48ae9/file",
+  "bytes": 65759393,
+  "sha256": "8a87271ebf19e4c6e3ddfe79eb8e8011b9cb0d96db39a3177e670882474c4110",
+  "elapsedSeconds": 34.55,
+  "verifiedAt": "2026-11-29T15:26:28.122405+00:00",
+  "method": "sequential urllib full-response SHA-256",
+  "passed": true
+}

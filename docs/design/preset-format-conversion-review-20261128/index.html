@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Huevia · 预设格式转换设计稿</title>
+<style>
+  :root {
+    color-scheme: light;
+    --surface: #fafaf8;
+    --ink: #262320;
+    --muted: #706a63;
+    --panel: #efede9;
+    --stroke: #e4dfd8;
+    --accent: #a9402b;
+    --selected: #f9e9df;
+    --green: #33634d;
+    font-family: 'Microsoft YaHei UI', 'PingFang SC', system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #eeece7; color: var(--ink); }
+  button, input { font: inherit; }
+  button { cursor: pointer; }
+  button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+  h1, h2, h3, h4, p, figure { margin: 0; }
+  svg { width: 23px; height: 23px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.65; }
+  img { display: block; width: 100%; height: 100%; object-fit: cover; }
+  .board { max-width: 1256px; margin: auto; padding: 31px 42px 31px; }
+  .board-head { padding: 0 0 22px; display: flex; align-items: end; justify-content: space-between; gap: 12px 28px; flex-wrap: wrap; }
+  .brand { display: block; margin-bottom: 7px; font: 650 15px/1.1 'Segoe UI', sans-serif; letter-spacing: .04em; color: var(--accent); }
+  .board-head h1 { font-size: 33px; letter-spacing: -.025em; line-height: 1.25; }
+  .board-head p { color: #57514a; font: 600 14px/1.5 'Segoe UI', 'Microsoft YaHei UI', sans-serif; }
+  .flow { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 22px; }
+  .step { display: flex; gap: 10px; align-items: center; padding: 0 3px 11px; font-size: 15px; font-weight: 700; }
+  .step span { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; background: #dedad1; font: 650 12px/1 'Segoe UI', sans-serif; }
+  .phone { height: 746px; display: flex; flex-direction: column; overflow: hidden; border-radius: 34px; background: var(--surface); border: 1px solid #d8d3cb; box-shadow: 0 1px 4px #483b2e12, 0 15px 34px #483b2e17; }
+  .status { height: 43px; padding: 0 24px; display: flex; align-items: center; justify-content: space-between; font: 700 13px/1 'Segoe UI', sans-serif; }
+  .indicators { display: flex; align-items: center; gap: 5px; }
+  .indicators svg { width: 17px; height: 16px; stroke-width: 1.9; }
+  .indicators svg:last-child { width: 23px; }
+  .nav { min-height: 47px; display: grid; grid-template-columns: 40px 1fr 40px; align-items: center; padding: 0 13px; }
+  .nav h2 { font-size: 18px; text-align: center; }
+  .icon-button { border: 0; background: none; color: inherit; padding: 6px; display: grid; place-items: center; }
+  .content { padding: 5px 17px 0; flex: 1; }
+  .detail-preview { aspect-ratio: 1.25; position: relative; overflow: hidden; border-radius: 24px; --split: 51%; isolation: isolate; }
+  .detail-preview img { position: absolute; inset: 0; object-position: 57% 50%; }
+  .detail-preview .graded { filter: contrast(1.15) saturate(.85) hue-rotate(10deg); clip-path: inset(0 0 0 var(--split)); }
+  .detail-preview .plain { filter: sepia(.17) saturate(.62) contrast(.88) brightness(1.07); }
+  .split-line { position: absolute; height: 100%; width: 2px; left: var(--split); top: 0; background: #fff; transform: translateX(-50%); box-shadow: 0 0 6px #0008; }
+  .handle { position: absolute; width: 41px; height: 41px; top: 50%; left: 50%; transform: translate(-50%, -50%); border: 1px solid #ffffffb0; border-radius: 50%; background: #1f2424e8; color: white; display: grid; place-items: center; }
+  .handle svg { width: 21px; height: 21px; }
+  .side-label { position: absolute; border-radius: 20px; padding: 5px 9px; color: white; background: #181918c9; font-size: 11px; }
+  .side-label.before { left: 12px; top: 12px; }
+  .side-label.after { right: 12px; bottom: 12px; }
+  .slider { position: absolute; inset: 0; margin: 0 12px; width: calc(100% - 24px); height: 100%; opacity: 0; cursor: ew-resize; touch-action: pan-y; }
+  .detail-preview:focus-within .handle { outline: 2px solid #fff; outline-offset: 3px; }
+  .title-row { margin-top: 17px; display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+  .title-row h3 { font-size: 24px; line-height: 1.3; letter-spacing: -.035em; }
+  .tag { color: #5e564e; font: 690 11px/1 'Segoe UI', sans-serif; letter-spacing: .025em; background: #eae6df; border: 1px solid #e3ded5; padding: 6px 8px; border-radius: 7px; white-space: nowrap; }
+  .meta { margin-top: 6px; color: var(--muted); font-size: 12px; line-height: 1.45; }
+  .machine { font: 600 12px/1.45 'Consolas', monospace; }
+  .description { margin: 12px 0 16px; color: #57514b; font-size: 13px; line-height: 1.5; }
+  .convert-entry { width: 100%; display: grid; grid-template-columns: 36px 1fr 17px; gap: 10px; align-items: center; text-align: left; padding: 12px; border-radius: 17px; border: 1px solid #e9d4c8; background: #f8eee7; color: var(--ink); }
+  .convert-entry strong { display: block; font-size: 14px; margin-bottom: 4px; }
+  .convert-entry small { color: #76584d; font-size: 11px; }
+  .entry-icon { width: 36px; height: 36px; display: grid; place-items: center; background: #efdbce; border-radius: 10px; color: #8b3d2b; }
+  .convert-entry > svg { width: 17px; color: #76584d; }
+  .import-info { margin-top: 15px; padding: 12px 0 0; border-top: 1px solid var(--stroke); }
+  .import-info b { font-size: 13px; }
+  .import-info p { margin-top: 4px; color: var(--muted); font-size: 11px; }
+  .foot { flex-shrink: 0; margin-top: auto; padding: 10px 17px 0; }
+  .primary, .secondary-button { display: block; width: 100%; min-height: 45px; padding: 10px 14px; border-radius: 25px; font-size: 15px; font-weight: 700; }
+  .primary { color: white; background: var(--accent); border: 1px solid var(--accent); }
+  .secondary-button { background: none; color: #3b332d; border: 1px solid #d9d1c8; }
+  .foot .secondary-button { margin-top: 9px; }
+  .foot p { margin-top: 8px; color: var(--muted); text-align: center; font-size: 11px; }
+  .gesture { width: 112px; height: 4px; border-radius: 3px; background: #292622; opacity: .72; margin: 12px auto 10px; }
+  .source { min-width: 0; display: flex; align-items: center; gap: 11px; padding: 10px; border-radius: 15px; background: var(--panel); }
+  .source img { width: 56px; height: 53px; border-radius: 8px; }
+  .source .format { margin-left: auto; }
+  .source strong { display: block; margin-top: 3px; font-size: 14px; }
+  .source small { color: var(--muted); font-size: 11px; }
+  .format-label { display: flex; justify-content: space-between; align-items: baseline; margin: 18px 0 8px; }
+  .format-label h3, .changes h3 { font-size: 15px; }
+  .format-label small { font-size: 11px; color: var(--muted); }
+  .formats { display: flex; gap: 8px; }
+  .format-option { display: flex; align-items: center; justify-content: space-between; flex: 1; min-height: 50px; padding: 0 12px; color: var(--ink); background: #fff; border: 1px solid var(--stroke); border-radius: 13px; font: 660 18px/1 'Segoe UI', sans-serif; }
+  .format-option[aria-pressed="true"] { color: #8e3626; border: 1.5px solid #b65740; background: var(--selected); }
+  .format-option svg { width: 17px; height: 17px; visibility: hidden; }
+  .format-option[aria-pressed="true"] svg { visibility: visible; }
+  .changes { margin-top: 20px; }
+  .notice { color: #7f3c2a; border-radius: 11px; padding: 9px 10px; margin: 8px 0 9px; font-size: 12px; line-height: 1.45; background: #f6e8df; }
+  .notice b { display: block; margin-bottom: 2px; }
+  table { border-spacing: 0; border: 1px solid var(--stroke); border-radius: 11px; width: 100%; overflow: hidden; font-size: 12px; text-align: left; }
+  th, td { padding: 8px 10px; border-bottom: 1px solid var(--stroke); }
+  th { background: var(--panel); font-size: 11px; color: #665e55; font-weight: 700; }
+  th:last-child, td:last-child { text-align: right; white-space: nowrap; }
+  tr:last-child td { border: 0; }
+  td.kept { color: var(--green); font-weight: 700; }
+  td.approx { color: #825314; font-weight: 700; }
+  td.omit { color: #963f30; font-weight: 700; }
+  .name-line { margin: 13px 0 0; color: var(--muted); display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 12px; }
+  .name-line .machine { color: var(--ink); }
+  .result { padding-top: 24px; }
+  .file-card { border-radius: 19px; overflow: hidden; border: 1px solid var(--stroke); background: #fff; }
+  .file-photo { height: 151px; position: relative; overflow: hidden; }
+  .file-photo img { object-position: 61% 43%; }
+  .file-photo .tag { position: absolute; right: 12px; bottom: 12px; background: #faf5ed; }
+  .file-data { padding: 13px; }
+  .file-data h3 { font-size: 16px; margin-bottom: 6px; overflow-wrap: anywhere; }
+  .file-data p { font-size: 11px; color: var(--muted); }
+  .file-data p + p { margin-top: 4px; }
+  .file-data .machine { color: var(--ink); }
+  .result-summary { display: flex; gap: 10px; align-items: flex-start; padding: 14px 0; margin-top: 6px; }
+  .result-summary svg { color: var(--green); width: 19px; height: 19px; flex: none; }
+  .result-summary b { font-size: 13px; }
+  .result-summary p { color: var(--muted); font-size: 12px; margin-top: 4px; line-height: 1.5; }
+  .review-note { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 4px 12px; margin: 16px 3px 0; color: #635b52; font-size: 12px; }
+  @media (max-width: 1050px) { .board { padding-inline: 18px; } .flow { gap: 12px; } }
+  @media (max-width: 900px) {
+    .flow { grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr)); gap: 22px; }
+    .phone { max-width: 430px; margin-inline: auto; }
+  }
+</style>
+</head>
+<body>
+<svg aria-hidden="true" style="display:none" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="back" viewBox="0 0 24 24"><path d="m14 5-7 7 7 7M7 12h13"/></symbol>
+  <symbol id="next" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+  <symbol id="swap" viewBox="0 0 24 24"><path d="M3 8h17m-4-4 4 4-4 4M21 16H4m4-4-4 4 4 4"/></symbol>
+  <symbol id="drag" viewBox="0 0 24 24"><path d="m8 8-4 4 4 4m8-8 4 4-4 4"/></symbol>
+  <symbol id="check" viewBox="0 0 24 24"><path d="m5 12 4 4 10-9"/></symbol>
+  <symbol id="signal" viewBox="0 0 24 24"><path d="M4 19v-4m5 4v-7m5 7V9m5 10V5"/></symbol>
+  <symbol id="wifi" viewBox="0 0 24 24"><path d="M3 8a14 14 0 0 1 18 0M6 12a9 9 0 0 1 12 0m-9 4a4 4 0 0 1 6 0m-3 4h.01"/></symbol>
+  <symbol id="battery" viewBox="0 0 28 18"><rect x="2" y="4" width="22" height="10" rx="2"/><path d="M27 7v4"/><rect fill="currentColor" stroke="none" x="4" y="6" width="16" height="6" rx="1"/></symbol>
+  <symbol id="more" viewBox="0 0 24 24"><path d="M5 12h.01m7 0h.01m7 0h.01" stroke-width="3"/></symbol>
+</svg>
+<main class="board">
+  <header class="board-head">
+    <div><span class="brand">Huevia</span><h1>预设格式转换</h1></div>
+    <p>NCP　↔　NP2　↔　NP3 <span style="font-weight:400">　·　任意两种格式互转</span></p>
+  </header>
+  <div class="flow">
+    <section>
+      <h2 class="step"><span>1</span>预设详情</h2>
+      <div class="phone">
+        <div class="status"><time>9:41</time><div class="indicators"></div></div>
+        <header class="nav"><button class="icon-button" aria-label="返回"><svg><use href="#back"/></svg></button><h2>预设详情</h2><button class="icon-button" aria-label="更多"><svg><use href="#more"/></svg></button></header>
+        <div class="content">
+          <figure class="detail-preview">
+            <img class="plain" src="../camera-connection-sync-review/assets/rainy-tokyo.jpg" alt="同一张街巷样片的原图与预设效果">
+            <img class="graded" src="../camera-connection-sync-review/assets/rainy-tokyo.jpg" alt="">
+            <div class="split-line" aria-hidden="true"><div class="handle"><svg><use href="#drag"/></svg></div></div>
+            <span class="side-label before">原图</span><span class="side-label after">预设效果</span>
+            <input class="slider" type="range" min="8" max="92" value="51" aria-label="左右拖动对比原图和预设效果">
+          </figure>
+          <div class="title-row"><h3>夜雨街巷</h3><span class="tag">NP3</span></div>
+          <p class="meta">机内名称　<span class="machine">NIGHT RAIN</span></p>
+          <p class="description">压低暗部饱和度，保留街灯的暖色。</p>
+          <button class="convert-entry" id="open-convert">
+            <span class="entry-icon"><svg><use href="#swap"/></svg></span>
+            <span><strong>转换格式</strong><small>可转为 NCP 或 NP2</small></span>
+            <svg><use href="#next"/></svg>
+          </button>
+          <div class="import-info"><b>相机兼容导入</b><p>导入前检查相机能力与槽位</p></div>
+        </div>
+        <footer class="foot"><button class="primary">导入相机</button><div class="gesture"></div></footer>
+      </div>
+    </section>
+    <section id="convert">
+      <h2 class="step"><span>2</span>选择格式并核对参数</h2>
+      <div class="phone">
+        <div class="status"><time>9:41</time><div class="indicators"></div></div>
+        <header class="nav"><button class="icon-button" aria-label="返回"><svg><use href="#back"/></svg></button><h2>转换格式</h2><span></span></header>
+        <div class="content">
+          <div class="source">
+            <img src="../camera-connection-sync-review/assets/rainy-tokyo.jpg" alt="">
+            <div><small>源预设</small><strong>夜雨街巷</strong></div><span class="tag format">NP3</span>
+          </div>
+          <div class="format-label"><h3>目标格式</h3></div>
+          <div class="formats" aria-label="选择目标格式">
+            <button class="format-option" aria-pressed="true" data-format="NCP">NCP<svg><use href="#check"/></svg></button>
+            <button class="format-option" aria-pressed="false" data-format="NP2">NP2<svg><use href="#check"/></svg></button>
+          </div>
+          <section class="changes" aria-label="转换参数">
+            <h3>转换参数</h3>
+            <p class="notice"><b>2 项参数将省略</b>其余兼容参数可继续转换。</p>
+            <table>
+              <thead><tr><th scope="col">参数</th><th scope="col">转换结果</th></tr></thead>
+              <tbody>
+                <tr><td>色调曲线</td><td class="kept">保留</td></tr>
+                <tr><td>饱和度、色相</td><td class="approx">近似转换</td></tr>
+                <tr><td>色彩混合器</td><td class="omit">省略</td></tr>
+                <tr><td>分区调色</td><td class="omit">省略</td></tr>
+              </tbody>
+            </table>
+          </section>
+          <p class="name-line">输出机内名称 <span class="machine">NIGHT RAIN</span></p>
+        </div>
+        <footer class="foot"><button class="primary" id="start-convert">转换为 NCP</button><p>生成新文件，保留源预设</p><div class="gesture"></div></footer>
+      </div>
+    </section>
+    <section id="result">
+      <h2 class="step"><span>3</span>保存转换结果</h2>
+      <div class="phone">
+        <div class="status"><time>9:41</time><div class="indicators"></div></div>
+        <header class="nav"><button class="icon-button" aria-label="返回"><svg><use href="#back"/></svg></button><h2>转换完成</h2><span></span></header>
+        <div class="content result">
+          <div class="file-card">
+            <div class="file-photo"><img src="../camera-connection-sync-review/assets/rainy-tokyo.jpg" alt="源预设样片"><span class="tag" id="file-format">NCP</span></div>
+            <div class="file-data">
+              <h3 id="filename">夜雨街巷.NCP</h3>
+              <p>机内名称　<span class="machine">NIGHT RAIN</span></p>
+              <p>源文件　夜雨街巷.NP3</p>
+            </div>
+          </div>
+          <div class="result-summary"><svg><use href="#check"/></svg><div><b id="source-and-result">已生成 NP3 → NCP 转换副本</b><p>色彩混合器、分区调色已省略。</p></div></div>
+        </div>
+        <footer class="foot"><button class="primary">保存文件</button><button class="secondary-button">加入我的预设</button><div class="gesture"></div></footer>
+      </div>
+    </section>
+  </div>
+  <footer class="review-note"><span>审核稿 · 以 NP3 转 NCP 为例</span><span>样片、参数及转换结果为演示</span></footer>
+</main>
+<script>
+  document.querySelectorAll('.indicators').forEach((element) => {
+    element.innerHTML = ['signal', 'wifi', 'battery'].map((id) => `<svg aria-hidden="true"><use href="#${id}"/></svg>`).join('');
+  });
+  const slider = document.querySelector('.slider');
+  slider.addEventListener('input', () => slider.parentElement.style.setProperty('--split', `${slider.value}%`));
+  const formats = document.querySelectorAll('.format-option');
+  formats.forEach((button) => button.addEventListener('click', () => {
+    const format = button.dataset.format;
+    formats.forEach((option) => option.setAttribute('aria-pressed', String(option === button)));
+    document.getElementById('start-convert').textContent = `转换为 ${format}`;
+    document.getElementById('file-format').textContent = format;
+    document.getElementById('filename').textContent = `夜雨街巷.${format}`;
+    document.getElementById('source-and-result').textContent = `已生成 NP3 → ${format} 转换副本`;
+  }));
+  document.getElementById('open-convert').addEventListener('click', () => document.getElementById('convert').scrollIntoView({block: 'nearest'}));
+  document.getElementById('start-convert').addEventListener('click', () => document.getElementById('result').scrollIntoView({block: 'nearest'}));
+</script>
+</body>
+</html>

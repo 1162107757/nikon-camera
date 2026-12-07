@@ -11,6 +11,8 @@ int HueviaRawDevelop(const char *path,const HueviaRawSettings *settings,uint32_t
 const char *HueviaRawVersion(void);
 int HueviaRawEmbeddedJpeg(const char *path,uint8_t **bytes,int *length);
 int HueviaRawThumbnail(const char *path,int edge,uint32_t **pixels,int *width,int *height,HueviaRawProgress progress,void *context,char *error,int capacity);
+int HueviaRawReferencePrepare(const char *path,const char *cache,HueviaRawProgress progress,void *context,char *error,int capacity);
+int HueviaRawReferenceRender(const char *cache,const uint32_t *calibration,int calibrationWidth,int calibrationHeight,uint32_t *output,int width,int height,int referenceWidth,int referenceHeight,const int *controls,HueviaRawProgress progress,void *context,char *error,int capacity);
 #ifdef __cplusplus
 }
 #endif

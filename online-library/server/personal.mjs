@@ -1,11 +1,28 @@
 import {ServiceError} from './cloudbase.mjs';
 import {sha256} from './auth.mjs';
-import {validatePresetFile} from './validation.mjs';
+import {validatePrivatePresetFile} from './private-preset-validation.mjs';
 const fail=(status,code,message)=>{throw new ServiceError(status,code,message);};
 const text=(value,max,required=false)=>{
  if(typeof value!=='string'||/[\x00-\x1f\x7f-\x9f]/u.test(value)||[...value].length>max||required&&!value.trim())fail(400,'INVALID_PRESET','预设信息无效。');
  return value.normalize('NFC').trim();
 };
+async function compatibleList(store,owner,after,np2){
+ if(np2)return store.personal('list',owner,null,{after});
+ const visible=[];let cursor=after;
+ // Older clients stop pagination at fewer than 100 rows. Scan past unsupported
+ // NP2 rows so they neither fail decoding nor hide later NCP/NP3 records.
+ for(let page=0;page<201;page++){
+  const result=await store.personal('list',owner,null,{after:cursor}),rows=result.items;
+  if(!Array.isArray(rows)||rows.length>100)fail(503,'INVALID_PRESET_LIST','云端预设列表暂时无法读取。');
+  for(const row of rows){
+   if(typeof row.sha256!=='string'||!/^[a-f0-9]{64}$/.test(row.sha256)||row.sha256<=cursor)fail(503,'INVALID_PRESET_LIST','云端预设列表顺序无效。');
+   cursor=row.sha256;if(row.fileFormat!=='NP2')visible.push(row);
+   if(visible.length===100)return{items:visible};
+  }
+  if(rows.length<100)return{items:visible};
+ }
+ fail(503,'INVALID_PRESET_LIST','云端预设分页过多，请稍后重试。');
+}
 export function createPersonalRoutes({store,storage,publicBaseUrl,abuseService}){
  return {async publicRoute(req,res,{path,url,json,readJson}){
   if(!path.startsWith('/personal/'))return false;
@@ -22,7 +39,7 @@ export function createPersonalRoutes({store,storage,publicBaseUrl,abuseService})
   if(path==='/personal/presets'&&req.method==='GET'){
    const after=url.searchParams.get('after')||'';
    if(after&&!/^[a-f0-9]{64}$/.test(after))fail(400,'INVALID_PRESET','分页标识无效。');
-   json(res,await store.personal('list',owner,null,{after}));return true;
+   json(res,await compatibleList(store,owner,after,url.searchParams.get('np2')==='1'));return true;
   }
   const match=/^\/personal\/presets\/([a-f0-9]{64})$/.exec(path);
   if(!match)fail(404,'NOT_FOUND','预设不存在。');
@@ -37,7 +54,7 @@ export function createPersonalRoutes({store,storage,publicBaseUrl,abuseService})
   if(req.method==='DELETE'){json(res,await store.personal('delete',owner,hash,{expectedRevision:body.expectedRevision}));return true;}
   if(req.method!=='PUT')fail(405,'METHOD_NOT_ALLOWED','操作不支持。');
   if(typeof body.fileBase64!=='string'||body.fileBase64.length>1398104||!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(body.fileBase64))fail(400,'INVALID_FILE','预设文件不完整。');
-  const data=Buffer.from(body.fileBase64,'base64'),details=validatePresetFile(data);
+  const data=Buffer.from(body.fileBase64,'base64'),details=validatePrivatePresetFile(data);
   if(sha256(data)!==hash||data.toString('base64')!==body.fileBase64)fail(400,'INVALID_FILE','预设文件校验不一致。');
   const metadata={displayName:text(body.displayName,240,true),originalFileName:text(body.originalFileName,240,true),category:text(body.category,24),description:text(body.description,2000),
    fileFormat:details.fileFormat,ncpVersion:details.ncpVersion,byteLength:data.length};

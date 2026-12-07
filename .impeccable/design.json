@@ -2279,6 +2279,37 @@
       "designWorldSha256": "3257e70b6c05f01f7881134300c6f67e67aeff8bc83c361d5b894c12791a4a23",
       "designWorldUnchanged": true,
       "published": false
+    },
+    "nativePhotoTools230": {
+      "mode": "operate",
+      "platform": "android",
+      "versionCode": 230,
+      "surfaceBrief": ".impeccable/surfaces/native-photo-tools.md",
+      "targets": [
+        "cross-platform/app/lib/photo_collage.dart",
+        "cross-platform/app/lib/light_workspace.dart",
+        "cross-platform/app/lib/border_panel.dart",
+        "cross-platform/app/lib/camera.dart",
+        "cross-platform/app/lib/legacy_photos.dart",
+        "cross-platform/app/lib/album_batch.dart"
+      ],
+      "material": "Reuse the incumbent paper/charcoal homes, independent dark photo editor, Chinese UI, HuePalette and existing controls. No new global tokens or identity replacement.",
+      "collage": "Album menu or 2–9 selected photos; horizontal, vertical or grid layout, numbered long-press ordering, removal, gap 0–40 and white/black background. Grid defaults to complete-image display; switching it off uses centered cover crop. Shared preview/output geometry, independent editable PNG, maximum edge 4096 and 12MP output; source decoding has a pixel budget divided by source count.",
+      "busyExit": "Back and explicit cancel remain available while preparing/saving. Cancel invalidates work and the owned native job; account/operation guards reject late source, render, import and post-cleanup navigation results.",
+      "light": "Soft, side, spot and shadow reuse source-coordinate local masks. Tap photo to position; adjust intensity, direction or range, and warmth. Preserve reset, compare-before-entry, cancel, apply readiness and preview retry in the dark editor.",
+      "lens": "Opt-in lens output uses manual text or source EXIF fallback. Scrollable metadata, two-line row text and a separate 48x48dp checkbox target. Template thumbnails are render-only previews, without edit or metadata persistence.",
+      "disconnect": "Confirmation describes active receive-task effects and retains received photos; acceptance is bound to the camera session present when the dialog opened.",
+      "evidence": {
+        "captureDirectory": ".impeccable/review/features-six",
+        "captureCount": 9,
+        "captureKind": "Actual Android fixture renders with synthetic photos at 1.3 text; phone/tablet collage, light, lens and lens-off, plus phone busy collage.",
+        "webDetectorRun": false,
+        "finishReview": ".impeccable/review/features-six/verdict.md",
+        "finishDisposition": "ship",
+        "finishScope": "The scored collage busy Back/cancellation fix only; no whole-surface, hardware or integrated iOS certification."
+      },
+      "limitations": "Local release 230 only, unpublished. Integrated iOS was not built and a physical camera was not tested. The wider device run retained its 74-pass/one-startup-timing-failure result; a focused 10-test/three-widget-scenario rerun closed that case without recertifying the wider suite.",
+      "published": false
     }
   },
   "components": [

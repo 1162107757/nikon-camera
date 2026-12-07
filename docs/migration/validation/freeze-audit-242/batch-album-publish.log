@@ -1,0 +1,6 @@
+00:00 +0: loading D:/dev/ai-project/nikon-camera/cross-platform/app/test/batch_album_publish_test.dart
+00:00 +0: a restarted album batch preserves publication identity and completed receipts
+00:00 +1: a restarted folder batch preserves publication identity and completed receipts
+00:00 +2: a restarted legacy album batch preserves publication identity and completed receipts
+00:00 +3: a restarted selected phone album batch preserves publication identity and completed receipts
+00:00 +4: All tests passed!

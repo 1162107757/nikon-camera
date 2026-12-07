@@ -5,7 +5,9 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import 'domain.dart';
+import 'preset_display_name.dart';
 import 'project_presets_model.dart';
+import 'photo_swipe_surface.dart';
 import 'camera_live_card.dart';
 import 'theme.dart';
 import 'versions.dart';
@@ -16,11 +18,19 @@ class ProjectPresetsPage extends StatefulWidget {
     super.key,
     required this.state,
     this.embedded = false,
+    this.cameraActionsEnabled = true,
+    this.nikonSendQueue = false,
     this.onConnect,
+    this.initialProjectId = '',
+    this.onProjectSelected,
   });
   final AppState state;
   final bool embedded;
+  final bool cameraActionsEnabled;
+  final bool nikonSendQueue;
   final Future<bool> Function()? onConnect;
+  final String initialProjectId;
+  final void Function(String owner, String projectId)? onProjectSelected;
   @override
   State<ProjectPresetsPage> createState() => _ProjectPresetsPageState();
 }
@@ -31,8 +41,16 @@ class _ProjectPresetsPageState extends State<ProjectPresetsPage> {
   @override
   void initState() {
     super.initState();
+    model.selected = widget.initialProjectId;
+    model.addListener(reportSelection);
     widget.state.cameraLive.addListener(liveChanged);
     unawaited(model.refresh());
+  }
+
+  void reportSelection() {
+    if (model.current && !model.busy && model.error == null) {
+      widget.onProjectSelected?.call(model.owner, model.selected);
+    }
   }
 
   @override
@@ -163,6 +181,26 @@ class _ProjectPresetsPageState extends State<ProjectPresetsPage> {
   Widget controls() {
     final project = model.project, p = HuePalette.of(context);
     final presetId = project?['presetId'] as String? ?? '';
+    final options = <DropdownMenuItem<String>>[
+      const DropdownMenuItem(value: '', child: Text('不使用默认预设')),
+      if (presetId.isNotEmpty &&
+          !widget.state.presets.any((preset) => preset.id == presetId))
+        DropdownMenuItem(
+          value: presetId,
+          child: PresetDisplayName(
+            state: widget.state,
+            title: project?['presetName'] as String? ?? '默认预设',
+            titleSuffix: ' · 项目快照',
+            presetId: presetId,
+            projectId: model.selected,
+          ),
+        ),
+      for (final preset in widget.state.presets)
+        DropdownMenuItem(
+          value: preset.id,
+          child: PresetDisplayName(state: widget.state, preset: preset),
+        ),
+    ];
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
       child: Column(
@@ -242,31 +280,13 @@ class _ProjectPresetsPageState extends State<ProjectPresetsPage> {
               key: ValueKey('default-${model.selected}-$presetId'),
               initialValue: presetId,
               isExpanded: true,
+              itemHeight: widget.state.showPresetCameraNames
+                  ? null
+                  : kMinInteractiveDimension,
               decoration: const InputDecoration(labelText: '项目默认预设'),
-              items: [
-                DropdownMenuItem(value: '', child: const Text('不使用默认预设')),
-                if (presetId.isNotEmpty &&
-                    !widget.state.presets.any(
-                      (preset) => preset.id == presetId,
-                    ))
-                  DropdownMenuItem(
-                    value: presetId,
-                    child: Text(
-                      '${project?['presetName']} · 项目快照',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                for (final preset in widget.state.presets)
-                  DropdownMenuItem(
-                    value: preset.id,
-                    child: Text(
-                      preset.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-              ],
+              items: options,
+              selectedItemBuilder: (_) =>
+                  selectedPresetDropdownItems(options, presetId),
               onChanged: model.busy
                   ? null
                   : (id) {
@@ -279,7 +299,9 @@ class _ProjectPresetsPageState extends State<ProjectPresetsPage> {
               projectId: model.selected,
               projectName: project?['name'] as String? ?? '',
               hasPreset: presetId.isNotEmpty,
-              enabled: !model.busy && !model.invalid,
+              nikonSendQueue: widget.nikonSendQueue,
+              enabled:
+                  widget.cameraActionsEnabled && !model.busy && !model.invalid,
               onConnect: widget.onConnect,
             ),
             const SizedBox(height: 8),
@@ -304,7 +326,13 @@ class _ProjectPresetsPageState extends State<ProjectPresetsPage> {
           ],
           if (model.phase.isNotEmpty) ...[
             const SizedBox(height: 12),
-            Text(model.phase),
+            PresetDisplayName(
+              state: model.state,
+              title: model.phase,
+              presetId: model.activePresetId,
+              projectId: model.selected,
+              maxLines: null,
+            ),
             const SizedBox(height: 8),
             LinearProgressIndicator(value: model.progress),
           ],
@@ -354,9 +382,26 @@ class _ProjectPresetsPageState extends State<ProjectPresetsPage> {
                     onTap: () => hueRootPage<void>(
                       context,
                       MaterialPageRoute(
-                        builder: (_) => _ProjectOriginalPage(
-                          state: widget.state,
-                          photo: photo,
+                        builder: (_) => PhotoSequence<Json>(
+                          items: model.photos,
+                          initial: photo,
+                          idOf: (entry) => entry['path'],
+                          builder: (item, previous, next) => ListenableBuilder(
+                            listenable: widget.state,
+                            builder: (_, _) => !model.current
+                                ? Scaffold(
+                                    appBar: AppBar(),
+                                    body: const Center(
+                                      child: Text('账号已改变，请返回项目。'),
+                                    ),
+                                  )
+                                : _ProjectOriginalPage(
+                                    state: widget.state,
+                                    photo: item,
+                                    onPrevious: previous,
+                                    onNext: next,
+                                  ),
+                          ),
                         ),
                       ),
                     ),
@@ -471,10 +516,24 @@ class _ProjectTasksPage extends StatelessWidget {
         await hueRootPage<void>(
           context,
           MaterialPageRoute(
-            builder: (_) => VersionPreviewPage(
-              core: model.state.core,
-              owner: model.owner,
-              version: version,
+            builder: (_) => PhotoSequence<Json>(
+              items: model.tasks
+                  .where((entry) => entry['status'] == 'saved')
+                  .toList(),
+              initial: task,
+              idOf: (entry) => entry['key'],
+              builder: (entry, previous, next) => VersionPreviewPage(
+                core: model.state.core,
+                owner: model.owner,
+                state: model.state,
+                isCurrent: () => !model.invalid,
+                version: entry['key'] == task['key'] ? version : entry,
+                resolve: entry['key'] == task['key']
+                    ? null
+                    : () => model.result(entry),
+                onPrevious: previous,
+                onNext: next,
+              ),
             ),
           ),
         );
@@ -509,8 +568,14 @@ class _ProjectTasksPage extends StatelessWidget {
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
               ),
-              subtitle: Text(
-                '${task['presetName']} · $label${status == 'error' ? '\n${task['error']}' : ''}',
+              subtitle: PresetDisplayName(
+                state: model.state,
+                title: task['presetName'] as String? ?? '',
+                titleSuffix:
+                    ' · $label${status == 'error' ? '\n${task['error']}' : ''}',
+                presetId: task['presetId'] as String? ?? '',
+                projectId: model.selected,
+                maxLines: null,
               ),
               trailing: status == 'saved'
                   ? const Icon(Icons.chevron_right)
@@ -527,16 +592,24 @@ class _ProjectTasksPage extends StatelessWidget {
 }
 
 class _ProjectOriginalPage extends StatelessWidget {
-  const _ProjectOriginalPage({required this.state, required this.photo});
+  const _ProjectOriginalPage({
+    required this.state,
+    required this.photo,
+    this.onPrevious,
+    this.onNext,
+  });
   final AppState state;
   final Json photo;
+  final VoidCallback? onPrevious, onNext;
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('项目原图')),
     body: Column(
       children: [
         Expanded(
-          child: InteractiveViewer(
+          child: SwipeZoomImage(
+            onPrevious: onPrevious,
+            onNext: onNext,
             child: Center(
               child: Image.file(
                 File(photo['path'] as String),

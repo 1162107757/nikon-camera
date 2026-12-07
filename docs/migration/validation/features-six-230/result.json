@@ -1,0 +1,51 @@
+{
+  "version": "0.31.0-dev",
+  "build": 230,
+  "published": false,
+  "platforms": {
+    "android": {
+      "file": "huevia-0.31.0-dev-230-android-arm64.apk",
+      "abi": "arm64-v8a",
+      "mode": "release",
+      "bytes": 53526314,
+      "sha256": "d9f71ece2806c684906905fe73664f9360bc1eb0a8cd87cd57940407eced0145",
+      "rawJniR8Verified": true
+    },
+    "ios": {
+      "integratedBuildVerified": false,
+      "artifact": null
+    }
+  },
+  "sourceInputs": {
+    "file": "SOURCE-INPUTS.json",
+    "sha256": "d7e3c06bf55882ad84db7e426c193cf06bcd4730cbc4854fc8c8f994e3baa886",
+    "workingTree": true
+  },
+  "verification": {
+    "flutterAnalyze": "passed",
+    "sharedBoundaryChecks": 2003,
+    "atmosphereChecks": 6,
+    "productionUsbChecks": 41,
+    "deviceFinal": {
+      "fullPhotoPipeline": "passed",
+      "captures": 9,
+      "combinedRun": {
+        "passed": 74,
+        "failed": 1,
+        "failure": "Initial test-page Android startup timing in cancellation fixture; fixed with initial-root settling."
+      },
+      "focusedRerun": {
+        "status": "passed",
+        "flutterTests": 10,
+        "registeredWidgetScenarios": 3,
+        "coverage": "Delayed source Back, delayed full-size save Back, late import guards, geometry, actual composition pixels and light settings."
+      },
+      "scopeNote": "No claim that the combined suite was rerun entirely green. Post-cleanup navigation guard reviewed and final release compiled."
+    },
+    "physicalCamera": "not-tested",
+    "uiReview": {
+      "disposition": "ship",
+      "scope": "Single P2 cancellation/back finding resolved; nine recaptures checked."
+    }
+  }
+}

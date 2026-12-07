@@ -118,7 +118,10 @@ class CameraConnectionProtection extends ChangeNotifier
       actors.remove(actor);
     }
     if (!native) return;
-    await _refresh('set', {'active': actors.isNotEmpty});
+    await _refresh('set', {
+      'active': actors.isNotEmpty,
+      if (actor == 'cameraLocation') 'locationConnected': active,
+    });
   }
 
   Future<void> openBatterySettings() async {
@@ -154,6 +157,7 @@ class CameraConnectionProtection extends ChangeNotifier
       unawaited(
         invoke('set', {
           'active': false,
+          'locationConnected': false,
         }).catchError((Object _) => <String, dynamic>{}),
       );
     }
@@ -212,7 +216,7 @@ class _ConnectionProtectionPageState extends State<ConnectionProtectionPage> {
             subtitle: Text(
               widget.state.core.platform == 'ios'
                   ? '使用系统允许的有限后台时间，到期自动暂停。回到应用后核对相机并继续。'
-                  : '接收时显示持续通知并保持设备连接。可在通知中停止；系统终止后从保存的队列恢复。',
+                  : '手机热点连接默认启用保护。可在此处关闭，也可从「相机连接保护」通知中停止。',
             ),
             value: protection.enabled,
             onChanged: busy || !protection.available ? null : enable,
@@ -223,7 +227,7 @@ class _ConnectionProtectionPageState extends State<ConnectionProtectionPage> {
                 ? protection.limited
                       ? '系统已授予本次收尾时间'
                       : '后台连接保护正在运行'
-                : '当前未执行后台接收',
+                : '后台连接保护未运行',
           ),
           if (protection.warning != null)
             Text(

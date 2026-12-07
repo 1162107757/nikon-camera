@@ -1,3 +1,4 @@
+import { mountAppUsage } from './app-usage.js';
 /** The host supplies its authenticated, CSRF-protected api.request function. */
 export function mountReleases(container, { api, onError = () => {} } = {}) {
   if (typeof api?.request !== 'function') throw new Error('版本模块需要 api.request。');
@@ -19,7 +20,7 @@ export function mountReleases(container, { api, onError = () => {} } = {}) {
   heading.append(headingCopy, uploadButton); shell.append(heading);
   const platformTabs = node('div', 'release-platforms');platformTabs.setAttribute('role','group');platformTabs.setAttribute('aria-label','应用平台');
   for (const [key, config] of Object.entries(platforms)) {
-    const tab = button(config.label, () => {if(busy || activePlatform === key)return;activePlatform=key;uploadForm.reset();updatePlatform();refresh();}, 'release-platform');
+    const tab = button(config.label, () => {if(busy || activePlatform === key)return;activePlatform=key;uploadForm.reset();updatePlatform();refresh();usage.setPlatform(key);}, 'release-platform');
     tab.dataset.releasePlatform=key;platformTabs.append(tab);
   }
   shell.append(platformTabs);
@@ -37,6 +38,8 @@ export function mountReleases(container, { api, onError = () => {} } = {}) {
   const toolbar=node('div','release-toolbar'), downloadLink=node('a','','打开下载页');downloadLink.target='_blank';downloadLink.rel='noopener';
   toolbar.append(node('p','muted','上架后的安装包不可覆盖。撤回会立即停止新的下载。'),downloadLink);shell.append(toolbar);
   const list=node('div','release-list'); shell.append(list);container.replaceChildren(shell);
+  const usageContainer=node('div');shell.insertBefore(usageContainer,toolbar);
+  const usage = mountAppUsage(usageContainer, { request, platform: activePlatform, onError: report });
   function report(err){if(destroyed)return;error.hidden=false;error.textContent=err.message||'操作未完成，请重试。';onError(err);}
   function updatePlatform(){
     const config=platforms[activePlatform];
@@ -131,5 +134,5 @@ export function mountReleases(container, { api, onError = () => {} } = {}) {
     dialog.addEventListener('close',()=>dialog.remove(),{once:true});shell.append(dialog);dialog.showModal();close.focus();
   }
   updatePlatform();refresh();
-  return {refresh,destroy(){destroyed=true;controller.abort();for(const dialog of shell.querySelectorAll('dialog'))dialog.close();shell.remove();}};
+  return {refresh,destroy(){destroyed=true;controller.abort();usage.destroy();for(const dialog of shell.querySelectorAll('dialog'))dialog.close();shell.remove();}};
 }

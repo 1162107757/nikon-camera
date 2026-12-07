@@ -3,6 +3,8 @@ export class ServiceError extends Error {
 }
 
 const databaseErrors = {
+  SUPPORT_CHANNEL_UNAVAILABLE: [409, 'SUPPORT_CHANNEL_UNAVAILABLE', '该收款方式暂不可用，请重新打开支持开发页面。'],
+  FEEDBACK_REQUEST_CONFLICT: [409, 'FEEDBACK_REQUEST_CONFLICT', '这次反馈的内容已修改，请作为新的反馈提交。'],
   LOGIN_FAILED: [401, 'LOGIN_FAILED', '账号或密码不正确。'],
   LOGIN_REQUIRED: [401, 'LOGIN_REQUIRED', '登录已失效，请重新登录。'],
   PASSWORD_CONFLICT: [409, 'PASSWORD_CONFLICT', '密码已被修改，请重新登录后再试。'],
@@ -83,6 +85,17 @@ export class CloudBaseStore {
   }
   rest(path, options) { return this.request(`/v1/rdb/rest/${path}`, options); }
   rpc(name, body) { return this.rest(`rpc/${name}`, { method: 'POST', body }); }
+  async supportSettings(fields = '*') {
+    const rows = await this.rest(`nikon_support_settings?singleton=eq.true&select=${fields}`);
+    if (!rows[0]) throw new ServiceError(503, 'SUPPORT_NOT_CONFIGURED', '支持开发设置尚未初始化。');
+    return rows[0];
+  }
+  async saveSupportSettings(revision, values) {
+    const rows = await this.rest(`nikon_support_settings?singleton=eq.true&revision=eq.${revision}`, {
+      method: 'PATCH', body: values, headers: { Prefer: 'return=representation' },
+    });
+    return rows[0] ?? null;
+  }
   async findAdmin(username) {
     const rows = await this.rest(`nikon_admins?username=eq.${encodeURIComponent(username)}&select=username,password_hash,disabled&limit=1`);
     return rows[0] || null;

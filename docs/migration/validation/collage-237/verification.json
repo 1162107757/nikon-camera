@@ -1,0 +1,40 @@
+{
+  "version": 237,
+  "apk": {
+    "packageName": "cc.huevia.next",
+    "versionCode": 237,
+    "versionName": "0.31.0-dev",
+    "signerSha256": "76398947a8b493df81ebf2e90ad7b62e3eefee5fcf6cf865feaaa9bef8127b75",
+    "byteLength": 53739302,
+    "sha256": "26faf244662f7272a5ebf802f61ac8c249b511afc72d951dc5f0960b26e5e40a",
+    "abis": [
+      "arm64-v8a"
+    ],
+    "requestsReadMediaVideo": false
+  },
+  "validation": {
+    "platform": "Android 12 API31 x86_64 emulator",
+    "nativePipelineScenariosPassed": 32,
+    "flutterReportedPassedIncludingTearDown": 40,
+    "slotsUiTestsPassed": 12,
+    "galleryUiTestsPassed": 11,
+    "analyze": "11 files, no issues",
+    "rawJniAfterR8": "verified",
+    "images": "project JPG fixtures; controlled album rows",
+    "slots": "controlled protocol fixtures; no physical camera test",
+    "ios": "shared Flutter and PhotoKit source changes only; no Apple build or runtime"
+  },
+  "changes": {
+    "collage": "reference black editor, eight ratios, 19 four-photo layouts, templates, long stitching, filters, adjustments, text and frozen source rendering",
+    "gallery": "all/image/live/raw only; no video request or listing; legacy video preference restores all",
+    "slots": "verified deletion stays on grid and acquires a fresh read/confirmation session; uncertain outcomes keep reconciliation"
+  },
+  "review": {
+    "F1": "resolved",
+    "F2": "resolved",
+    "disposition": "ship",
+    "scope": "F1/F2 and direct regressions"
+  },
+  "appOnlineReleasePublished": false,
+  "backendChangedThisVersion": false
+}
