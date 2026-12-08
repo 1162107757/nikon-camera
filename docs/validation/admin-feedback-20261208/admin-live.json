@@ -1,0 +1,32 @@
+{
+  "passed": true,
+  "origin": "https://admin.huevia.cc",
+  "checkedAt": "2026-12-08T14:03:20.614Z",
+  "checks": [
+    "feedbackNavigation",
+    "feedbackEntryAndRoute",
+    "feedbackListAndDiagnostics",
+    "feedbackStyles",
+    "adminAuthenticationRequired",
+    "appFeedbackRoute"
+  ],
+  "assets": {
+    "/preset-library/admin/": {
+      "bytes": 4254,
+      "sha256": "156e41f570a68ff24efd47b7453b59ed6ecdf8d7ec47d709082bd41cb5e26dec"
+    },
+    "/preset-library/admin/app.js": {
+      "bytes": 52056,
+      "sha256": "8853b6f3ee8f1acff203f29cfc69575d94c51ad52ce490b57d2858495d514f75"
+    },
+    "/preset-library/admin/support-records.js": {
+      "bytes": 6190,
+      "sha256": "65259b2d264b07d50bbca348b3d28924e184d1071fd54d8b01c6f2c3a6fed260"
+    },
+    "/preset-library/admin/support.css": {
+      "bytes": 3770,
+      "sha256": "13d33af0f5c7592b17ef05c3a873faad0cce56a010a84dab4afa306d1f0189c4"
+    }
+  },
+  "feedbackCreated": false
+}

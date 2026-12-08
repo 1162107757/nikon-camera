@@ -4,6 +4,12 @@
 
 这套后台用于上传 NCP 与样片、编辑预设草稿和分类、查看版本、上架和下架，以及管理普通 App 用户。Android App 继续读取现有 HTTPS 目录格式，无需接入 CloudBase SDK，也无需把云端凭据放入 App。
 
+### App 问题反馈
+
+管理员登录后，在左侧「问题反馈」查看 App 提交的内容、联系方式和时间；带附件的记录可下载诊断报告。列表支持刷新、分页，诊断文件仅在点击下载时读取。入口：<https://admin.huevia.cc/preset-library/admin/#feedback>。
+
+部署后台时，应同时验证 HTML 导航、主入口路由和反馈模块。运行 `node scripts/verify-feedback-live.mjs` 对正式后台做只读验收，可以检出模块已上传、入口却遗漏的情况。此脚本使用最终后台域名；官网旧后台地址会跳转，需单独验证跳转目标。2026-12-08 的补部署、数据及附件核对、代理刷新与回退记录见[后台反馈部署验收](../docs/validation/admin-feedback-20261208/README.md)。
+
 ### App 支持开发
 
 先应用 [028-support-settings.sql](database/028-support-settings.sql)，再部署管理后台和服务端。后台的「支持开发」可以分别维护微信、支付宝二维码，保存草稿后通过「发布配置」更新 App。请在发布前用对应 App 扫码核对收款方。展示默认关闭，开启后进入「设置 → 关于 Huevia → 支持开发」即可查看。

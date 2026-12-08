@@ -1,0 +1,21 @@
+{
+  "passed": true,
+  "checkedAt": "2026-12-08T14:08:58.152Z",
+  "checks": [
+    {
+      "route": "/preset-library/admin/",
+      "status": 302,
+      "location": "https://admin.huevia.cc/preset-library/admin/"
+    },
+    {
+      "route": "/preset-library/catalog.json",
+      "status": 200
+    },
+    {
+      "route": "/preset-library/app/feedback",
+      "status": 400,
+      "errorCode": "INVALID_FEEDBACK"
+    }
+  ],
+  "feedbackCreated": false
+}

@@ -1,0 +1,14 @@
+{
+  "sha256": "3a3088b9bf66ad86eb1d82f68a811c833d3eff863171b35ff39621a5115ffd04",
+  "bytes": 17749,
+  "candidate": "huevia-self-hosted:feedback-admin-3a3088b9bf66ad86",
+  "prior": "huevia-self-hosted:support-inbox-36498e0d559c75d5",
+  "priorId": "sha256:8691c77241f01294d074e38d9054e15b6d4b93d36be96328e0d29398adba1421",
+  "remoteStage": "/opt/huevia-production/.feedback-admin-3a3088b9bf66ad86",
+  "files": {
+    "admin/index.html": "156e41f570a68ff24efd47b7453b59ed6ecdf8d7ec47d709082bd41cb5e26dec",
+    "admin/app.js": "8853b6f3ee8f1acff203f29cfc69575d94c51ad52ce490b57d2858495d514f75",
+    "admin/support.css": "13d33af0f5c7592b17ef05c3a873faad0cce56a010a84dab4afa306d1f0189c4",
+    "Dockerfile": "9f5e727909ac1eece46421594cbf7f903fc436f3328bd2f1a513d7f8e3813660"
+  }
+}
