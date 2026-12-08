@@ -1,0 +1,112 @@
+00:00 +0: loading D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_deep_audit_test.dart
+00:00 +0: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_deep_audit_test.dart: culling can send all photos to the accessible review list
+00:04 +1: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_deep_audit_test.dart: low match strength smoothly blends exposure white balance curves HSL and palette
+00:04 +2: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_deep_audit_test.dart: zero matching preserves an existing preset without unpacking reference bytes
+00:04 +3: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_deep_audit_test.dart: reopening an automatic region preserves mask adjustments amount and name
+00:05 +4: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_deep_audit_test.dart: rapidly hiding a risk overlay cannot display a late decoded mask
+00:05 +5: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_deep_audit_test.dart: recipe import prevents overlapping loads and resets busy after native errors
+00:05 +6: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_deep_audit_test.dart: a malformed capture job cannot block later output or import later manual edits
+00:05 +7: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_deep_audit_test.dart: capture import cannot register output after account change and notices are isolated
+00:05 +8: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_deep_audit_test.dart: identical capture output keeps the source name and does not annotate it as its own copy
+00:05 +9: loading D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_workflows_test.dart
+00:05 +9: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_workflows_test.dart: saved capture format restores once and preserves later manual choices
+00:05 +10: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_workflows_test.dart: repeated group matching does not stack; undo preserves newer edits and refreshes previews
+00:05 +11: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_workflows_test.dart: real pixel statistics distinguish sharp edges and clipping
+00:05 +12: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_workflows_test.dart: same reference adapts exposure in opposite directions without changing RAW metadata or geometry
+00:05 +13: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_workflows_test.dart: zero strength and disabled white balance preserve current settings
+00:05 +13 -1: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_workflows_test.dart: zero strength and disabled white balance preserve current settings [E]
+  RangeError (length): Invalid value: Valid value range is empty: 0
+  dart:core                                     List.[]
+  package:huevia/workflow_analysis.dart 289:16  new _WorkflowCurve
+  package:huevia/workflow_analysis.dart 268:47  _mixCurves.<fn>
+  dart:core                                     new _GrowableList.generate
+  package:huevia/workflow_analysis.dart 258:15  _mixCurves
+  package:huevia/workflow_analysis.dart 188:24  toneMatchRecipe
+  test\creative_workflows_test.dart 181:19      main.<fn>
+
+00:05 +13 -1: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_workflows_test.dart: protection keeps other hue channels and does not mutate input
+00:05 +14 -1: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_workflows_test.dart: capture plan rejects file traversal and unsupported options
+00:05 +15 -1: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_workflows_test.dart: extreme brightness compensation stays within native tenths-of-EV limits
+00:05 +15 -2: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_workflows_test.dart: extreme brightness compensation stays within native tenths-of-EV limits [E]
+  Expected: <30>
+    Actual: <23>
+
+  package:matcher                                     expect
+  package:flutter_test/src/widget_tester.dart 473:18  expect
+  test\creative_workflows_test.dart 233:7             main.<fn>
+
+00:05 +15 -2: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_workflows_test.dart: PNG recipe payload round trips and detects tampering or stripped metadata
+00:05 +16 -2: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_workflows_test.dart: owner scoped settings serialize parallel updates and isolate guest
+00:05 +17 -2: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_workflows_test.dart: capture scheme fields remain usable on a narrow phone
+00:07 +18 -2: loading D:/dev/ai-project/nikon-camera/cross-platform/app/test/batch_export_test.dart
+00:18 +18 -2: D:/dev/ai-project/nikon-camera/cross-platform/app/test/batch_export_test.dart: Batch freezes every recipe before export and retains per-photo adjustments
+00:18 +19 -2: D:/dev/ai-project/nikon-camera/cross-platform/app/test/batch_export_test.dart: A new current-effect export snapshots fresh edits after the previous export completed
+00:18 +20 -2: D:/dev/ai-project/nikon-camera/cross-platform/app/test/batch_export_test.dart: Current-effect export cannot silently replace the selected photos with a unified preset
+00:18 +21 -2: D:/dev/ai-project/nikon-camera/cross-platform/app/test/batch_export_test.dart: RAW current-effect export reuses the existing developed photo and its saved adjustments
+00:18 +22 -2: D:/dev/ai-project/nikon-camera/cross-platform/app/test/batch_export_test.dart: Batch retries failures without repeating completed outputs or changing frozen settings
+00:18 +23 -2: D:/dev/ai-project/nikon-camera/cross-platform/app/test/batch_export_test.dart: Cancellation keeps completed outputs and resumes only remaining photos
+00:19 +24 -2: D:/dev/ai-project/nikon-camera/cross-platform/app/test/batch_export_test.dart: Changing account prevents remaining exports and all later retries
+00:19 +25 -2: D:/dev/ai-project/nikon-camera/cross-platform/app/test/batch_export_test.dart: Batch refuses duplicate sources and an unbounded selection
+00:19 +26 -2: D:/dev/ai-project/nikon-camera/cross-platform/app/test/batch_export_test.dart: Batch RAW preparation carries the persisted JPEG reference into the current private root
+00:19 +27 -2: D:/dev/ai-project/nikon-camera/cross-platform/app/test/batch_export_test.dart: Album selection groups photos and opens a full-page batch with fixed actions at (Size(375.0, 812.0), 1.0)
+00:21 +28 -2: D:/dev/ai-project/nikon-camera/cross-platform/app/test/batch_export_test.dart: Album selection groups photos and opens a full-page batch with fixed actions at (Size(375.0, 812.0), 1.0)
+00:21 +29 -2: D:/dev/ai-project/nikon-camera/cross-platform/app/test/batch_export_test.dart: Album selection groups photos and opens a full-page batch with fixed actions at (Size(375.0, 812.0), 1.0)
+00:21 +30 -2: D:/dev/ai-project/nikon-camera/cross-platform/app/test/batch_export_test.dart: Album selection groups photos and opens a full-page batch with fixed actions at (Size(375.0, 812.0), 1.0)
+00:21 +31 -2: D:/dev/ai-project/nikon-camera/cross-platform/app/test/batch_export_test.dart: Album selection groups photos and opens a full-page batch with fixed actions at (Size(375.0, 812.0), 1.0)
+00:21 +32 -2: D:/dev/ai-project/nikon-camera/cross-platform/app/test/batch_export_test.dart: Album selection groups photos and opens a full-page batch with fixed actions at (Size(375.0, 812.0), 1.0)
+00:21 +33 -2: D:/dev/ai-project/nikon-camera/cross-platform/app/test/batch_export_test.dart: Album selection groups photos and opens a full-page batch with fixed actions at (Size(375.0, 812.0), 1.0)
+00:21 +34 -2: D:/dev/ai-project/nikon-camera/cross-platform/app/test/batch_export_test.dart: Album selection groups photos and opens a full-page batch with fixed actions at (Size(375.0, 812.0), 1.0)
+00:21 +35 -2: D:/dev/ai-project/nikon-camera/cross-platform/app/test/batch_export_test.dart: Album selection groups photos and opens a full-page batch with fixed actions at (Size(375.0, 812.0), 1.0)
+00:21 +36 -2: D:/dev/ai-project/nikon-camera/cross-platform/app/test/batch_export_test.dart: Album selection groups photos and opens a full-page batch with fixed actions at (Size(375.0, 812.0), 1.0)
+00:21 +37 -2: D:/dev/ai-project/nikon-camera/cross-platform/app/test/batch_export_test.dart: Album selection groups photos and opens a full-page batch with fixed actions at (Size(375.0, 812.0), 1.0)
+00:21 +38 -2: D:/dev/ai-project/nikon-camera/cross-platform/app/test/batch_export_test.dart: Album selection groups photos and opens a full-page batch with fixed actions at (Size(375.0, 812.0), 1.0)
+00:21 +39 -2: D:/dev/ai-project/nikon-camera/cross-platform/app/test/batch_export_test.dart: Album selection groups photos and opens a full-page batch with fixed actions at (Size(375.0, 812.0), 1.0)
+00:21 +40 -2: D:/dev/ai-project/nikon-camera/cross-platform/app/test/batch_export_test.dart: Album selection groups photos and opens a full-page batch with fixed actions at (Size(375.0, 812.0), 1.0)
+00:21 +41 -2: D:/dev/ai-project/nikon-camera/cross-platform/app/test/batch_export_test.dart: Album selection groups photos and opens a full-page batch with fixed actions at (Size(375.0, 812.0), 1.0)
+00:21 +42 -2: D:/dev/ai-project/nikon-camera/cross-platform/app/test/batch_export_test.dart: Album selection groups photos and opens a full-page batch with fixed actions at (Size(375.0, 812.0), 1.0)
+00:21 +43 -2: D:/dev/ai-project/nikon-camera/cross-platform/app/test/batch_export_test.dart: Album selection groups photos and opens a full-page batch with fixed actions at (Size(375.0, 812.0), 1.0)
+00:21 +44 -2: D:/dev/ai-project/nikon-camera/cross-platform/app/test/batch_export_test.dart: Album selection groups photos and opens a full-page batch with fixed actions at (Size(375.0, 812.0), 1.0)
+00:21 +45 -2: D:/dev/ai-project/nikon-camera/cross-platform/app/test/batch_export_test.dart: Album selection groups photos and opens a full-page batch with fixed actions at (Size(375.0, 812.0), 1.0)
+00:21 +46 -2: D:/dev/ai-project/nikon-camera/cross-platform/app/test/batch_export_test.dart: Album selection groups photos and opens a full-page batch with fixed actions at (Size(375.0, 812.0), 1.0)
+00:21 +47 -2: D:/dev/ai-project/nikon-camera/cross-platform/app/test/batch_export_test.dart: Album selection groups photos and opens a full-page batch with fixed actions at (Size(375.0, 812.0), 1.0)
+00:21 +48 -2: D:/dev/ai-project/nikon-camera/cross-platform/app/test/batch_export_test.dart: Album selection groups photos and opens a full-page batch with fixed actions at (Size(375.0, 812.0), 1.0)
+00:21 +49 -2: D:/dev/ai-project/nikon-camera/cross-platform/app/test/batch_export_test.dart: Album selection groups photos and opens a full-page batch with fixed actions at (Size(375.0, 812.0), 1.0)
+00:21 +50 -2: D:/dev/ai-project/nikon-camera/cross-platform/app/test/batch_export_test.dart: Album selection groups photos and opens a full-page batch with fixed actions at (Size(375.0, 812.0), 1.0)
+00:21 +51 -2: D:/dev/ai-project/nikon-camera/cross-platform/app/test/batch_export_test.dart: Album selection groups photos and opens a full-page batch with fixed actions at (Size(375.0, 812.0), 1.0)
+00:21 +52 -2: D:/dev/ai-project/nikon-camera/cross-platform/app/test/batch_export_test.dart: Album selection groups photos and opens a full-page batch with fixed actions at (Size(375.0, 812.0), 1.0)
+00:21 +53 -2: D:/dev/ai-project/nikon-camera/cross-platform/app/test/batch_export_test.dart: Album selection groups photos and opens a full-page batch with fixed actions at (Size(375.0, 812.0), 1.0)
+00:21 +54 -2: D:/dev/ai-project/nikon-camera/cross-platform/app/test/batch_export_test.dart: Album selection groups photos and opens a full-page batch with fixed actions at (Size(375.0, 812.0), 1.0)
+00:21 +55 -2: D:/dev/ai-project/nikon-camera/cross-platform/app/test/batch_export_test.dart: Album selection groups photos and opens a full-page batch with fixed actions at (Size(375.0, 812.0), 1.0)
+00:21 +56 -2: D:/dev/ai-project/nikon-camera/cross-platform/app/test/batch_export_test.dart: Album selection groups photos and opens a full-page batch with fixed actions at (Size(375.0, 812.0), 1.0)
+00:21 +57 -2: D:/dev/ai-project/nikon-camera/cross-platform/app/test/batch_export_test.dart: Album selection groups photos and opens a full-page batch with fixed actions at (Size(375.0, 812.0), 1.0)
+00:21 +58 -2: D:/dev/ai-project/nikon-camera/cross-platform/app/test/batch_export_test.dart: Album selection groups photos and opens a full-page batch with fixed actions at (Size(375.0, 812.0), 1.0)
+00:21 +59 -2: D:/dev/ai-project/nikon-camera/cross-platform/app/test/batch_export_test.dart: Album selection groups photos and opens a full-page batch with fixed actions at (Size(375.0, 812.0), 1.0)
+00:21 +60 -2: D:/dev/ai-project/nikon-camera/cross-platform/app/test/batch_export_test.dart: Album selection groups photos and opens a full-page batch with fixed actions at (Size(375.0, 812.0), 1.0)
+00:21 +61 -2: D:/dev/ai-project/nikon-camera/cross-platform/app/test/batch_export_test.dart: Album selection groups photos and opens a full-page batch with fixed actions at (Size(375.0, 812.0), 1.0)
+00:21 +62 -2: D:/dev/ai-project/nikon-camera/cross-platform/app/test/batch_export_test.dart: Album selection groups photos and opens a full-page batch with fixed actions at (Size(375.0, 812.0), 1.0)
+00:21 +63 -2: D:/dev/ai-project/nikon-camera/cross-platform/app/test/batch_export_test.dart: Album selection groups photos and opens a full-page batch with fixed actions at (Size(375.0, 812.0), 1.0)
+00:21 +64 -2: D:/dev/ai-project/nikon-camera/cross-platform/app/test/batch_export_test.dart: Album selection groups photos and opens a full-page batch with fixed actions at (Size(375.0, 812.0), 1.0)
+00:21 +65 -2: D:/dev/ai-project/nikon-camera/cross-platform/app/test/batch_export_test.dart: Album selection groups photos and opens a full-page batch with fixed actions at (Size(375.0, 812.0), 1.0)
+00:21 +66 -2: D:/dev/ai-project/nikon-camera/cross-platform/app/test/batch_export_test.dart: Album selection groups photos and opens a full-page batch with fixed actions at (Size(375.0, 812.0), 1.0)
+00:21 +67 -2: D:/dev/ai-project/nikon-camera/cross-platform/app/test/batch_export_test.dart: Album selection groups photos and opens a full-page batch with fixed actions at (Size(375.0, 812.0), 1.0)
+00:21 +68 -2: D:/dev/ai-project/nikon-camera/cross-platform/app/test/batch_export_test.dart: Album selection groups photos and opens a full-page batch with fixed actions at (Size(375.0, 812.0), 1.0)
+00:21 +69 -2: D:/dev/ai-project/nikon-camera/cross-platform/app/test/batch_export_test.dart: Album selection groups photos and opens a full-page batch with fixed actions at (Size(375.0, 812.0), 1.0)
+00:21 +70 -2: D:/dev/ai-project/nikon-camera/cross-platform/app/test/batch_export_test.dart: Album selection groups photos and opens a full-page batch with fixed actions at (Size(375.0, 812.0), 1.0)
+00:22 +71 -2: D:/dev/ai-project/nikon-camera/cross-platform/app/test/batch_export_test.dart: Album selection groups photos and opens a full-page batch with fixed actions at (Size(375.0, 812.0), 1.0)
+00:22 +72 -2: D:/dev/ai-project/nikon-camera/cross-platform/app/test/batch_export_test.dart: Album selection groups photos and opens a full-page batch with fixed actions at (Size(375.0, 812.0), 1.0)
+00:22 +73 -2: D:/dev/ai-project/nikon-camera/cross-platform/app/test/batch_export_test.dart: Album selection groups photos and opens a full-page batch with fixed actions at (Size(375.0, 812.0), 1.0)
+00:23 +74 -2: D:/dev/ai-project/nikon-camera/cross-platform/app/test/batch_export_test.dart: Album selection groups photos and opens a full-page batch with fixed actions at (Size(375.0, 812.0), 1.0)
+00:23 +74 -2: D:/dev/ai-project/nikon-camera/cross-platform/app/test/batch_export_test.dart: Album selection groups photos and opens a full-page batch with fixed actions at (Size(375.0, 812.0), 1.0) - did not complete [E]
+00:23 +74 -2: D:/dev/ai-project/nikon-camera/cross-platform/app/test/batch_export_test.dart: Album selection groups photos and opens a full-page batch with fixed actions at (Size(375.0, 812.0), 2.0) - did not complete [E]
+00:23 +74 -2: D:/dev/ai-project/nikon-camera/cross-platform/app/test/batch_export_test.dart: Album selection groups photos and opens a full-page batch with fixed actions at (Size(812.0, 375.0), 2.0) - did not complete [E]
+00:23 +74 -2: D:/dev/ai-project/nikon-camera/cross-platform/app/test/camera_live_test.dart: Foreground camera live Starting without a default preset remains available - did not complete [E]
+00:23 +74 -2: D:/dev/ai-project/nikon-camera/cross-platform/app/test/camera_live_test.dart: Foreground camera live Disconnected live capture offers reconnection without discarding its journal - did not complete [E]
+00:23 +74 -2: D:/dev/ai-project/nikon-camera/cross-platform/app/test/camera_live_test.dart: Foreground camera live Live reception card fits a narrow screen with large text and exposes stop - did not complete [E]
+00:23 +74 -2: Some tests failed.
+
+Failing tests:
+  D:/dev/ai-project/nikon-camera/cross-platform/app/test/batch_export_test.dart: Album selection groups photos and opens a full-page batch with fixed actions at (Size(375.0, 812.0), 1.0) (did not complete)
+  D:/dev/ai-project/nikon-camera/cross-platform/app/test/batch_export_test.dart: Album selection groups photos and opens a full-page batch with fixed actions at (Size(375.0, 812.0), 2.0) (did not complete)
+  D:/dev/ai-project/nikon-camera/cross-platform/app/test/batch_export_test.dart: Album selection groups photos and opens a full-page batch with fixed actions at (Size(812.0, 375.0), 2.0) (did not complete)
+  D:/dev/ai-project/nikon-camera/cross-platform/app/test/camera_live_test.dart: Foreground camera live Disconnected live capture offers reconnection without discarding its journal (did not complete)
+  ... and 4 more

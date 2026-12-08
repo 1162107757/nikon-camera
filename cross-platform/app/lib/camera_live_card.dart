@@ -869,6 +869,21 @@ class _CameraLivePanelState extends State<CameraLivePanel> {
               ),
               const SizedBox(height: 12),
               preview(live, photo, current, height),
+              ValueListenableBuilder<String>(
+                valueListenable: capturePlanNotice(widget.state),
+                builder: (_, notice, _) => notice.isEmpty
+                    ? const SizedBox.shrink()
+                    : Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: Text(
+                          notice,
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: palette.secondary,
+                          ),
+                        ),
+                      ),
+              ),
               if (live.active || photo != null) ...[
                 const SizedBox(height: 8),
                 action(live),

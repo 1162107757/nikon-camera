@@ -150,7 +150,8 @@ Json toneMatchRecipe(
   final amount = options.amount.clamp(0, 100) / 100;
   if (amount == 0) return next;
   final original = List<int>.from(next['values'] as List),
-      source = List<int>.from(base['values'] as List);
+      source = List<int>.from(base['values'] as List),
+      starting = List<int>.from(next['values'] as List);
   if (original.length != 17 || source.length != 17) {
     throw const AppFailure('调色参数不完整。');
   }
@@ -162,8 +163,6 @@ Json toneMatchRecipe(
       'curves',
       'hsl',
       'palette',
-      'cleanup',
-      'cleanupData',
     ]) {
       if (base.containsKey(key)) {
         next[key] = base[key];
@@ -179,34 +178,68 @@ Json toneMatchRecipe(
       original[i] = (original[i] * (1 - amount) + source[i] * amount).round();
     }
     next['strength'] = ((base['strength'] as num? ?? 100) * amount).round();
+    if (amount < 1) {
+      final hslA = List<int>.from(target['hsl'] as List? ?? List.filled(24, 0)),
+          hslB = List<int>.from(base['hsl'] as List? ?? List.filled(24, 0));
+      if (hslA.length != 24 || hslB.length != 24) {
+        throw const AppFailure('HSL 参数不完整。');
+      }
+      next['hsl'] = List.generate(
+        24,
+        (i) => _mixValue(hslA[i], hslB[i], amount),
+      );
+      next['curves'] = _mixCurves(target['curves'], base['curves'], amount);
+      final a = target['palette'] is Map
+              ? object(target['palette'])
+              : <String, dynamic>{},
+          b = base['palette'] is Map
+              ? object(base['palette'])
+              : <String, dynamic>{};
+      next['palette'] = {
+        for (final key in ['color', 'tone', 'amount'])
+          key: _mixValue(
+            (a[key] as num?)?.toInt() ?? (key == 'amount' ? 100 : 0),
+            (b[key] as num?)?.toInt() ?? (key == 'amount' ? 100 : 0),
+            amount,
+          ),
+      };
+    }
   }
   if (options.exposure) {
     // The shared renderer stores exposure in tenths of one EV, bounded to ±3 EV.
     final delta = (math.log((ref.luma + 8) / (sample.luma + 8)) / math.ln2 * 10)
         .clamp(-20, 20);
-    original[1] = (source[1] + delta * amount).round().clamp(-30, 30);
+    original[1] = _mixValue(
+      starting[1],
+      (source[1] + delta).round().clamp(-30, 30),
+      amount,
+    );
   }
   if (options.whiteBalance) {
-    original[7] =
-        (source[7] +
-                (ref.redGreen -
-                        sample.redGreen -
-                        ref.blueGreen +
-                        sample.blueGreen) *
-                    70 *
-                    amount)
-            .round()
-            .clamp(-100, 100);
-    original[8] =
-        (source[8] +
-                (ref.redGreen -
-                        sample.redGreen +
-                        ref.blueGreen -
-                        sample.blueGreen) *
-                    35 *
-                    amount)
-            .round()
-            .clamp(-100, 100);
+    original[7] = _mixValue(
+      starting[7],
+      (source[7] +
+              (ref.redGreen -
+                      sample.redGreen -
+                      ref.blueGreen +
+                      sample.blueGreen) *
+                  70)
+          .round()
+          .clamp(-100, 100),
+      amount,
+    ).clamp(-100, 100);
+    original[8] = _mixValue(
+      starting[8],
+      (source[8] +
+              (ref.redGreen -
+                      sample.redGreen +
+                      ref.blueGreen -
+                      sample.blueGreen) *
+                  35)
+          .round()
+          .clamp(-100, 100),
+      amount,
+    ).clamp(-100, 100);
   }
   if (options.skin && sample.skinSaturation > .38) {
     original[9] = math
@@ -218,6 +251,90 @@ Json toneMatchRecipe(
   }
   next['values'] = original;
   return next;
+}
+
+int _mixValue(int a, int b, double amount) => (a + (b - a) * amount).round();
+
+List<List<int>> _mixCurves(Object? left, Object? right, double amount) {
+  final a = _readCurves(left), b = _readCurves(right);
+  return List.generate(4, (channel) {
+    final x = List<int>.from(a[channel] as List),
+        y = List<int>.from(b[channel] as List);
+    var positions = <int>{
+      for (var i = 0; i < x.length; i += 2) x[i],
+      for (var i = 0; i < y.length; i += 2) y[i],
+    }.toList()..sort();
+    if (positions.length > 12) {
+      positions = List.generate(12, (i) => (255 * i / 11).round());
+    }
+    final first = _WorkflowCurve(x), second = _WorkflowCurve(y);
+    return [
+      for (final at in positions) ...[
+        at,
+        (first.value(at) * (1 - amount) + second.value(at) * amount)
+            .round()
+            .clamp(0, 255),
+      ],
+    ];
+  });
+}
+
+List<List<int>> _readCurves(Object? value) {
+  if (value == null) return List.generate(4, (_) => [0, 0, 255, 255]);
+  if (value is! List || value.length != 4) throw const AppFailure('曲线通道不完整。');
+  return value.map((row) {
+    if (row is! List ||
+        row.length < 4 ||
+        row.length > 24 ||
+        row.length.isOdd ||
+        row.any((x) => x is! int || x < 0 || x > 255)) {
+      throw const AppFailure('曲线控制点无效。');
+    }
+    final points = List<int>.from(row);
+    if (points.first != 0 || points[points.length - 2] != 255) {
+      throw const AppFailure('曲线端点无效。');
+    }
+    for (var i = 2; i < points.length; i += 2) {
+      if (points[i] <= points[i - 2]) throw const AppFailure('曲线控制点无效。');
+    }
+    return points;
+  }).toList();
+}
+
+/// Same shape-preserving cubic interpolation as PhotoCurves and CurveControl.
+class _WorkflowCurve {
+  _WorkflowCurve(this.points) {
+    final n = points.length ~/ 2;
+    for (var i = 0; i < n - 1; i++) {
+      h.add((points[(i + 1) * 2] - points[i * 2]).toDouble());
+      d.add((points[(i + 1) * 2 + 1] - points[i * 2 + 1]) / h.last);
+    }
+    m = List.filled(n, 0.0)
+      ..[0] = d[0]
+      ..[n - 1] = d[n - 2];
+    for (var i = 1; i < n - 1; i++) {
+      if (d[i - 1] * d[i] > 0) {
+        final a = 2 * h[i] + h[i - 1], b = h[i] + 2 * h[i - 1];
+        m[i] = (a + b) / (a / d[i - 1] + b / d[i]);
+      }
+    }
+  }
+  final List<int> points;
+  final h = <double>[], d = <double>[];
+  late final List<double> m;
+  double value(int x) {
+    var part = 0;
+    while (part < points.length ~/ 2 - 2 && x > points[(part + 1) * 2]) {
+      part++;
+    }
+    final t = (x - points[part * 2]) / h[part], t2 = t * t, t3 = t2 * t;
+    return ((2 * t3 - 3 * t2 + 1) * points[part * 2 + 1] +
+            (t3 - 2 * t2 + t) * h[part] * m[part] +
+            (-2 * t3 + 3 * t2) * points[(part + 1) * 2 + 1] +
+            (t3 - t2) * h[part] * m[part + 1])
+        .clamp(0, 255)
+        .toDouble();
+  }
 }
 
 /// Local styles deliberately use the same 17-parameter renderer as ordinary edits.

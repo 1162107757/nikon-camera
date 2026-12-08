@@ -955,6 +955,7 @@ class AppState extends ChangeNotifier {
     XFile selected, {
     String? displayName,
     bool Function()? isCurrent,
+    bool preserveExistingName = false,
   }) => _serialPhotos(() async {
     void checkImport() {
       if (isCurrent != null && !isCurrent()) throw const AppFailure('照片导入已取消。');
@@ -981,7 +982,9 @@ class AppState extends ChangeNotifier {
     final existing = photos.where((photo) => photo.path == path);
     if (existing.isNotEmpty) {
       final current = existing.first;
-      if (displayName == null || current.name == name) return current;
+      if (preserveExistingName || displayName == null || current.name == name) {
+        return current;
+      }
       final renamed = Photo(path, name, current.info);
       final next = photos
           .map((photo) => photo.path == path ? renamed : photo)

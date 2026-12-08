@@ -134,9 +134,7 @@ class EditorCreativeDock extends StatelessWidget {
                         children: [
                           for (final e in workflowRegionLabels.entries)
                             chip(e.value, c.region == e.key, () {
-                              c.region = e.key;
-                              c.message = null;
-                              unawaited(c.updateLocal());
+                              c.selectRegion(e.key);
                             }),
                         ],
                       ),
@@ -152,7 +150,7 @@ class EditorCreativeDock extends StatelessWidget {
                                 color: Colors.white,
                               ),
                               items: [
-                                for (final name in ['温润人像', '柔和胶片', '清透自然'])
+                                for (final name in c.localStyles)
                                   DropdownMenuItem(
                                     value: name,
                                     child: Text(name),

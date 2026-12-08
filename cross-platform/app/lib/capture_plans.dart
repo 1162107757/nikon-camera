@@ -9,11 +9,11 @@ import 'domain.dart';
 import 'theme.dart';
 
 final _planWorkers = Expando<Future<void>>();
-final _planNotices = Expando<ValueNotifier<String>>();
+final _planNotices = Expando<Map<String, ValueNotifier<String>>>();
 final _restoredPlanOwners = Expando<String>();
 final _formatRestores = Expando<Future<void>>();
 ValueNotifier<String> capturePlanNotice(AppState state) =>
-    _planNotices[state] ??= ValueNotifier('');
+    (_planNotices[state] ??= {})[state.signedInOwner] ??= ValueNotifier('');
 
 /// Restore once per account, so subsequent manual format choices remain usable.
 Future<void> restoreCapturePlanFormat(AppState state) {
@@ -89,21 +89,35 @@ Future<void> resumeCapturePlans(AppState state) {
             : <String, dynamic>{};
     for (final entry in jobs.entries) {
       if (!store.current) return;
-      final saved = object(entry.value);
+      final saved = entry.value is Map
+          ? object(entry.value)
+          : <String, dynamic>{};
       if (saved['phase'] == 'complete') continue;
       final original = state.photos
           .where((x) => x.path == entry.key)
           .firstOrNull;
-      if (original == null) continue;
-      final plan = CapturePlan(object(saved['plan']));
-      plan.validate();
-      final session = CreativePhotoSession(state, [
-        {'id': original.path, 'name': original.name},
-      ], phone: false);
+      if (original == null) {
+        await store.update((data) {
+          final all = object(data['captureJobs']);
+          all[entry.key] = {
+            ...saved,
+            'phase': 'failed',
+            'error': '原片已不在应用相册中，无法继续出片。',
+          };
+          data['captureJobs'] = all;
+        });
+        continue;
+      }
+      CreativePhotoSession? session;
       try {
+        final plan = CapturePlan(object(saved['plan']));
+        plan.validate();
+        session = CreativePhotoSession(state, [
+          {'id': original.path, 'name': original.name},
+        ], phone: false);
         capturePlanNotice(state).value = '${plan.name} · 正在处理 ${original.name}';
         final item = session.items.single, photo = await session.ensure(item);
-        var recipe = await session.recipe(item);
+        var recipe = Recipe().data;
         if (plan.preset.isNotEmpty) {
           // This job owns the recipe frozen at receipt time, including a RAW
           // carrier's neutral seed. Do not overwrite an existing editor draft.
@@ -131,17 +145,22 @@ Future<void> resumeCapturePlans(AppState state) {
           'quality': 95,
         });
         session.check();
-        final name =
-            '${plan.prefix.isEmpty ? plan.name : plan.prefix}_${original.id.split('.').first.padRight(8, '0').substring(0, 8)}.jpg';
+        final name = captureOutputName(plan, original.id);
         final result = await state.importPhoto(
           XFile(output['path'] as String),
           displayName: name,
+          isCurrent: () => store.current,
+          preserveExistingName: true,
         );
         session.check();
-        await state.updatePhoto(result, {
-          'capturePlan': plan.name,
-          'captureSource': original.path,
-        });
+        final alreadyOriginal =
+            result.path == original.path || result.path == photo.path;
+        if (!alreadyOriginal) {
+          await state.updatePhoto(result, {
+            'capturePlan': plan.name,
+            'captureSource': original.path,
+          });
+        }
         await store.update((data) {
           final all = object(data['captureJobs']);
           all[entry.key] = {
@@ -153,7 +172,9 @@ Future<void> resumeCapturePlans(AppState state) {
           data['captureJobs'] = all;
         });
         if (store.current) {
-          capturePlanNotice(state).value = '${plan.name} · 成片已保存到应用相册';
+          capturePlanNotice(state).value = alreadyOriginal
+              ? '${plan.name} · 成片与现有照片相同，已保留原片名称'
+              : '${plan.name} · 成片已保存到应用相册';
         }
       } catch (failure) {
         if (store.current) {
@@ -166,7 +187,7 @@ Future<void> resumeCapturePlans(AppState state) {
               '${original.name} 出片未完成，可在拍摄方案中重试：$failure';
         }
       } finally {
-        await session.close();
+        await session?.close();
       }
     }
   });
@@ -178,6 +199,14 @@ Future<void> resumeCapturePlans(AppState state) {
   );
   _planWorkers[state] = settled;
   return settled;
+}
+
+String captureOutputName(CapturePlan plan, String id) {
+  final label = (plan.prefix.isEmpty ? plan.name : plan.prefix).replaceAll(
+    RegExp(r'[\\/:*?"<>|\x00-\x1f]'),
+    '_',
+  );
+  return '${label}_${id.split('.').first.padRight(8, '0').substring(0, 8)}.jpg';
 }
 
 class CapturePlansPage extends StatefulWidget {

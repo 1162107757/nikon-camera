@@ -169,7 +169,7 @@ class _CreativeAlbumPageState extends State<CreativeAlbumPage> {
                 stats[index]!,
                 opts,
               );
-        if (opts.color && index != ref) {
+        if (opts.color && opts.amount > 0 && index != ref) {
           next = await session.matchedRecipe(index, ref, next);
         }
         final a = await session.preview(session.items[index], original);
@@ -202,7 +202,9 @@ class _CreativeAlbumPageState extends State<CreativeAlbumPage> {
         await session.keepPhotos(selected);
         if (current) {
           setState(
-            () => message = '已标星保留 ${selected.length} 张，其余照片标记为待复核，原文件均保留。',
+            () => message = selected.isEmpty
+                ? '全部照片已标记为待复核，原文件均保留。'
+                : '已标星保留 ${selected.length} 张，其余照片标记为待复核，原文件均保留。',
           );
         }
       } else {
@@ -664,15 +666,16 @@ class _CreativeAlbumPageState extends State<CreativeAlbumPage> {
                     applying ||
                         !session.store.current ||
                         stats.isEmpty ||
-                        (!widget.culling && stats.length < 2) ||
-                        widget.culling && selected.isEmpty
+                        (!widget.culling && stats.length < 2)
                     ? null
                     : run,
                 child: Text(
                   applying
                       ? '正在处理 $completed / ${session.items.length - 1}'
                       : widget.culling
-                      ? '保留所选 ${selected.length} 张'
+                      ? selected.isEmpty
+                            ? '全部标记待复核'
+                            : '保留所选 ${selected.length} 张'
                       : '应用到其余 ${math.max(0, session.items.length - 1)} 张',
                 ),
               ),

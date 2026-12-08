@@ -165,10 +165,10 @@ void main() {
         ..setValue(7, 30)
         ..setValue(8, -8);
       reference.data['curves'] = [
-        [0, 10000],
-        [0, 10000],
-        [0, 10000],
-        [0, 10000],
+        [0, 0, 255, 255],
+        [0, 0, 255, 255],
+        [0, 0, 255, 255],
+        [0, 0, 255, 255],
       ];
       final zero = toneMatchRecipe(
         target.data,
@@ -228,7 +228,7 @@ void main() {
         base.data,
         stats(254),
         stats(1),
-        const ToneMatchOptions(),
+        const ToneMatchOptions(amount: 100),
       );
       expect((result['values'] as List)[1], 30);
       final negative = toneMatchRecipe(

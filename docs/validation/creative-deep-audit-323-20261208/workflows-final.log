@@ -1,0 +1,23 @@
+00:00 +0: loading D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_deep_audit_test.dart
+00:00 +0: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_deep_audit_test.dart: culling can send all photos to the accessible review list
+00:04 +1: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_deep_audit_test.dart: low match strength smoothly blends exposure white balance curves HSL and palette
+00:04 +2: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_deep_audit_test.dart: zero matching preserves an existing preset without unpacking reference bytes
+00:04 +3: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_deep_audit_test.dart: reopening an automatic region preserves mask adjustments amount and name
+00:04 +4: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_deep_audit_test.dart: rapidly hiding a risk overlay cannot display a late decoded mask
+00:04 +5: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_deep_audit_test.dart: recipe import prevents overlapping loads and resets busy after native errors
+00:04 +6: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_deep_audit_test.dart: a malformed capture job cannot block later output or import later manual edits
+00:05 +7: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_deep_audit_test.dart: capture import cannot register output after account change and notices are isolated
+00:05 +8: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_deep_audit_test.dart: identical capture output keeps the source name and does not annotate it as its own copy
+00:05 +9: loading D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_workflows_test.dart
+00:05 +9: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_workflows_test.dart: saved capture format restores once and preserves later manual choices
+00:05 +10: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_workflows_test.dart: repeated group matching does not stack; undo preserves newer edits and refreshes previews
+00:05 +11: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_workflows_test.dart: real pixel statistics distinguish sharp edges and clipping
+00:05 +12: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_workflows_test.dart: same reference adapts exposure in opposite directions without changing RAW metadata or geometry
+00:05 +13: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_workflows_test.dart: zero strength and disabled white balance preserve current settings
+00:05 +14: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_workflows_test.dart: protection keeps other hue channels and does not mutate input
+00:05 +15: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_workflows_test.dart: capture plan rejects file traversal and unsupported options
+00:05 +16: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_workflows_test.dart: extreme brightness compensation stays within native tenths-of-EV limits
+00:05 +17: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_workflows_test.dart: PNG recipe payload round trips and detects tampering or stripped metadata
+00:05 +18: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_workflows_test.dart: owner scoped settings serialize parallel updates and isolate guest
+00:05 +19: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_workflows_test.dart: capture scheme fields remain usable on a narrow phone
+00:07 +20: All tests passed!

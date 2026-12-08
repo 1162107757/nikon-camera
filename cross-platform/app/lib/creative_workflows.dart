@@ -313,7 +313,9 @@ class CreativePhotoSession {
         await analyze(items[i]),
         options,
       );
-      if (options.color) next = await matchedRecipe(i, reference, next);
+      if (options.color && options.amount > 0) {
+        next = await matchedRecipe(i, reference, next);
+      }
       check();
       final result = await batch.call('draft.save', {
         'path': photo.path,

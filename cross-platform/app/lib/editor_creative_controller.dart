@@ -54,10 +54,20 @@ class EditorCreativeController extends ChangeNotifier {
   String? error, message, job;
   int revision = 0;
   final masks = <String, String>{}, ids = <String, String>{};
+  final localSettings = <String, Json>{};
+  Json? candidateSettings;
+  static const retainedStyle = '保留当前调节';
+  List<String> get localStyles => [
+    if (localSettings.containsKey(region)) retainedStyle,
+    '温润人像',
+    '柔和胶片',
+    '清透自然',
+  ];
   final applied = <String>{};
   String? candidateId, candidateRegion;
   Timer? healthDebounce;
   int healthRevision = 0;
+  int overlayRevision = 0;
   bool healthAnalyzing = false;
   WorkflowAnalysis? beforeAnalysis, afterAnalysis;
   ui.Image? overlay;
@@ -103,9 +113,13 @@ class EditorCreativeController extends ChangeNotifier {
         for (final value in (local['regions'] as List? ?? []).map(object)) {
           final id = value['id'] as String;
           for (final key in workflowRegionLabels.keys) {
-            if (id.startsWith('auto_${key}_')) ids[key] = id;
+            if (id.startsWith('auto_${key}_')) {
+              ids[key] = id;
+              localSettings[key] = workflowCopy(value);
+            }
           }
         }
+        restoreLocalControls();
         await updateLocal();
       } catch (f) {
         if (current) {
@@ -180,8 +194,9 @@ class EditorCreativeController extends ChangeNotifier {
         busy = true;
         error = null;
         changed();
+        final existing = ids[selected];
         var coverage = masks[selected];
-        if (coverage == null) {
+        if (existing == null && coverage == null) {
           final value = await call('media.retouchAnalyze', {
             'localData': committed['localData'] ?? '',
             'mode': 'selection',
@@ -193,27 +208,30 @@ class EditorCreativeController extends ChangeNotifier {
         final description = await call('local.describe', {
           'localData': committed['localData'] ?? '',
         });
-        final existing = ids[selected],
-            id =
-                existing ??
-                'auto_${selected}_${DateTime.now().microsecondsSinceEpoch}';
+        final id =
+            existing ??
+            'auto_${selected}_${DateTime.now().microsecondsSinceEpoch}';
+        final settings = {
+          'id': id,
+          if (existing == null) 'name': '智能${workflowRegionLabels[selected]}',
+          if (existing == null) 'coverage': coverage,
+          'adjustments': preset == retainedStyle
+              ? workflowCopy(object(localSettings[selected]!['adjustments']))
+              : workflowLocalStyle(preset),
+          'amount': strength / 100,
+        };
         final value = await call('local.change', {
           'localData': description['localData'],
           'expectedSha': description['sha256'],
           'action': existing == null ? 'addRegion' : 'setRegion',
           if (existing != null) 'regionId': id,
-          'value': {
-            'id': id,
-            'name': '智能${workflowRegionLabels[selected]}',
-            'coverage': coverage,
-            'adjustments': workflowLocalStyle(preset),
-            'amount': strength / 100,
-          },
+          'value': settings,
         });
         if (!current) return;
         if (accepted == revision) {
           candidateId = id;
           candidateRegion = selected;
+          candidateSettings = workflowCopy(settings);
           candidate = {...committed, 'localData': value['localData']};
           onPreview(workflowCopy(candidate), value);
         }
@@ -229,10 +247,26 @@ class EditorCreativeController extends ChangeNotifier {
     }
   }
 
+  void restoreLocalControls() {
+    final saved = localSettings[region];
+    style = saved == null ? '温润人像' : retainedStyle;
+    amount = saved == null ? 60 : ((saved['amount'] as num?) ?? 1) * 100;
+  }
+
+  void selectRegion(String value) {
+    region = value;
+    message = null;
+    restoreLocalControls();
+    unawaited(updateLocal());
+  }
+
   void commitLocal() {
     if (busy || !current || error != null || candidateRegion != region) return;
     committed = workflowCopy(candidate);
     if (candidateId != null) ids[region] = candidateId!;
+    if (candidateSettings != null) {
+      localSettings[region] = workflowCopy(candidateSettings!);
+    }
     applied.add(workflowRegionLabels[region]!);
     message = '已应用到${workflowRegionLabels[region]}';
     changed();
@@ -296,6 +330,7 @@ class EditorCreativeController extends ChangeNotifier {
   }
 
   Future<void> showRisk(String selected) async {
+    final revision = ++overlayRevision;
     risk = risk == selected ? '' : selected;
     final old = overlay;
     overlay = null;
@@ -322,7 +357,7 @@ class EditorCreativeController extends ChangeNotifier {
         done.complete,
       );
       final image = await done.future;
-      if (!current) {
+      if (!current || revision != overlayRevision) {
         image.dispose();
         return;
       }
@@ -402,35 +437,56 @@ class EditorCreativeController extends ChangeNotifier {
     return (image: card.path, bundle: file.path);
   }
 
-  Future<void> importCard() async {
-    final file = await openFile(
-      acceptedTypeGroups: [
-        const XTypeGroup(
-          label: 'Huevia 配方卡与配方',
-          extensions: ['png', 'huevia'],
-          mimeTypes: [
-            'image/png',
-            'application/octet-stream',
-            'application/json',
-          ],
-        ),
-      ],
-    );
-    if (file == null) return;
+  Future<void> importCard({XFile? source}) async {
+    if (busy) return;
     check();
-    if (await file.length() > 8 * 1024 * 1024) {
-      throw const AppFailure('请选择小于 8 MB 的配方卡或配方包。');
-    }
-    final bundle = readRecipeCard(await file.readAsBytes());
-    check();
-    final result = await call('recipe.unpack', {
-      'bundle': bundle,
-      'recipe': committed,
-    });
-    candidate = object(result['recipe']);
-    onPreview(workflowCopy(candidate), null);
-    message = '已预览「${result['name']}」，点击应用以保留。';
+    busy = true;
+    error = null;
     changed();
+    try {
+      final file =
+          source ??
+          await openFile(
+            acceptedTypeGroups: [
+              const XTypeGroup(
+                label: 'Huevia 配方卡与配方',
+                extensions: ['png', 'huevia'],
+                mimeTypes: [
+                  'image/png',
+                  'application/octet-stream',
+                  'application/json',
+                ],
+              ),
+            ],
+          );
+      if (file == null) return;
+      check();
+      if (await file.length() > 8 * 1024 * 1024) {
+        throw const AppFailure('请选择小于 8 MB 的配方卡或配方包。');
+      }
+      final bundle = readRecipeCard(await file.readAsBytes());
+      check();
+      final result = await call('recipe.unpack', {
+        'bundle': bundle,
+        'recipe': committed,
+      });
+      candidate = object(result['recipe']);
+      onPreview(workflowCopy(candidate), null);
+      message = '已预览「${result['name']}」，点击应用以保留。';
+      changed();
+    } catch (_) {
+      if (current) {
+        candidate = workflowCopy(committed);
+        message = null;
+        onPreview(workflowCopy(candidate), null);
+      }
+      rethrow;
+    } finally {
+      if (current) {
+        busy = false;
+        changed();
+      }
+    }
   }
 
   @override

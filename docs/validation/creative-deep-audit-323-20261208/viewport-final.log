@@ -1,0 +1,15 @@
+00:00 +0: loading D:/dev/ai-project/nikon-camera/cross-platform/app/test/editing_viewport_hosts_test.dart
+00:00 +0: Embedded crop shows borrowed frame at the existing source focus and cancels without navigation or deleting it
+00:01 +1: Applying a crop that excludes the detail focus returns to a visible photo without fitting the viewport
+00:01 +2: Embedded selection keeps photo bounds and source focus while switching tools and returns the validated result without a route
+00:01 +3: Standalone RAW to editor hands off the actual zoom and source focus
+00:02 +4: Standalone RAW to editor resets an independently changed source
+00:03 +5: Embedded RAW to editor hands off the actual zoom and source focus
+00:03 +6: Embedded RAW to editor resets an independently changed source
+00:04 +7: Embedded RAW keeps its borrowed photo while loading and Back retires a late working-file handoff
+00:04 +8: Embedded legacy local tools preserve the photo plane, accept current localData HD tiles and navigate with two fingers without a stroke
+Legacy viewport phase: initial HD installed
+Legacy viewport phase: two-pointer navigation completed
+Legacy viewport phase: gradient gesture completed
+Legacy viewport phase: changed local HD installed
+00:06 +9: All tests passed!

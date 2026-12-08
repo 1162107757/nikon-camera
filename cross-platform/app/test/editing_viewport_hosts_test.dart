@@ -133,6 +133,8 @@ class _Core extends SelectionCore {
         'path': path,
         'sourceSha': rawSha,
         'settings': payload['settings'],
+        'editingBase': 'RAW_LINEAR_16',
+        'rawColorStatus': 'RAW_CAMERA_REFERENCE',
       };
     }
     if (operation == 'source.inspect') {
@@ -197,6 +199,7 @@ class _RawState extends WorkspaceState {
     XFile selected, {
     String? displayName,
     bool Function()? isCurrent,
+    bool preserveExistingName = false,
   }) async => Photo('${core.root}/working.jpg', displayName ?? 'working.jpg', {
     'raw': false,
     'width': 800,
@@ -722,7 +725,7 @@ void main() {
           );
           expect(viewport.zoom, greaterThan(3));
           final focus = viewport.focus, zoom = viewport.zoom;
-          await tester.tap(find.text('完成显影，继续编辑'));
+          await tester.tap(find.text('保留 RAW，继续编辑'));
           await _until(
             tester,
             () => received != null,
@@ -828,7 +831,7 @@ void main() {
       expect(find.byType(InteractiveViewer), findsOneWidget);
       expect(viewport.focus.dx, closeTo(.62, 1e-6));
       expect(viewport.zoom, 3);
-      await tester.tap(find.text('完成显影，继续编辑'));
+      await tester.tap(find.text('保留 RAW，继续编辑'));
       await _until(
         tester,
         () => core.calls.any((c) => c.$1 == 'media.rawDevelop'),
