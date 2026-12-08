@@ -1,0 +1,24 @@
+00:00 +0: loading D:/dev/ai-project/nikon-camera/.tooling/b325/src/cross-platform/app/test/editor_creative_integration_test.dart
+00:00 +0: D:/dev/ai-project/nikon-camera/.tooling/b325/src/cross-platform/app/test/editor_creative_integration_test.dart: recipe controls open inline and return without reloading or losing zoom
+00:02 +1: D:/dev/ai-project/nikon-camera/.tooling/b325/src/cross-platform/app/test/editor_creative_integration_test.dart: automatic local selection keeps the shared photo and immediate back action
+00:04 +2: D:/dev/ai-project/nikon-camera/.tooling/b325/src/cross-platform/app/test/editor_creative_integration_test.dart: automatic local selection keeps the shared photo and immediate back action
+00:04 +3: D:/dev/ai-project/nikon-camera/.tooling/b325/src/cross-platform/app/test/editor_creative_integration_test.dart: automatic local selection keeps the shared photo and immediate back action
+00:04 +4: D:/dev/ai-project/nikon-camera/.tooling/b325/src/cross-platform/app/test/editor_creative_integration_test.dart: automatic local selection keeps the shared photo and immediate back action
+00:05 +5: D:/dev/ai-project/nikon-camera/.tooling/b325/src/cross-platform/app/test/editor_creative_integration_test.dart: automatic local selection keeps the shared photo and immediate back action
+00:06 +6: D:/dev/ai-project/nikon-camera/.tooling/b325/src/cross-platform/app/test/editor_creative_integration_test.dart: automatic local selection keeps the shared photo and immediate back action
+00:06 +7: D:/dev/ai-project/nikon-camera/.tooling/b325/src/cross-platform/app/test/editor_creative_integration_test.dart: automatic local selection keeps the shared photo and immediate back action
+00:07 +8: D:/dev/ai-project/nikon-camera/.tooling/b325/src/cross-platform/app/test/editor_creative_integration_test.dart: automatic local selection keeps the shared photo and immediate back action
+00:07 +9: D:/dev/ai-project/nikon-camera/.tooling/b325/src/cross-platform/app/test/editor_creative_integration_test.dart: automatic local selection keeps the shared photo and immediate back action
+00:08 +9: D:/dev/ai-project/nikon-camera/.tooling/b325/src/cross-platform/app/test/editing_viewport_hosts_test.dart: Embedded legacy local tools preserve the photo plane, accept current localData HD tiles and navigate with two fingers without a stroke
+Legacy viewport phase: initial HD installed
+Legacy viewport phase: two-pointer navigation completed
+Legacy viewport phase: gradient gesture completed
+Legacy viewport phase: changed local HD installed
+00:09 +10: D:/dev/ai-project/nikon-camera/.tooling/b325/src/cross-platform/app/test/editor_creative_integration_test.dart: automatic local selection keeps the shared photo and immediate back action
+00:09 +10: D:/dev/ai-project/nikon-camera/.tooling/b325/src/cross-platform/app/test/editor_creative_integration_test.dart: automatic local selection keeps the shared photo and immediate back action - did not complete [E]
+00:09 +10: D:/dev/ai-project/nikon-camera/.tooling/b325/src/cross-platform/app/test/editor_creative_integration_test.dart: preset checks identify real clipped pixels and show a zoom-aligned warning - did not complete [E]
+00:09 +10: Some tests failed.
+
+Failing tests:
+  D:/dev/ai-project/nikon-camera/.tooling/b325/src/cross-platform/app/test/editor_creative_integration_test.dart: automatic local selection keeps the shared photo and immediate back action (did not complete)
+  D:/dev/ai-project/nikon-camera/.tooling/b325/src/cross-platform/app/test/editor_creative_integration_test.dart: preset checks identify real clipped pixels and show a zoom-aligned warning (did not complete)

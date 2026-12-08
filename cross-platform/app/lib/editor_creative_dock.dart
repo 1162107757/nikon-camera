@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:share_plus/share_plus.dart';
 
 import 'editor_creative_controller.dart';
+import 'recipe_cards_page.dart';
 
 class EditorCreativeDock extends StatelessWidget {
   const EditorCreativeDock({
@@ -28,7 +29,7 @@ class EditorCreativeDock extends StatelessWidget {
       final send = await showDialog<bool>(
         context: context,
         builder: (dialog) => AlertDialog(
-          title: const Text('调色配方卡'),
+          title: const Text('配方卡已保存到「我的配方卡」'),
           content: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 380, maxHeight: 430),
             child: Image.file(File(files.image), fit: BoxFit.contain),
@@ -348,6 +349,36 @@ class EditorCreativeDock extends StatelessWidget {
                       ),
                       if (c.message != null)
                         action('应用导入的配方', () => onFinish(true)),
+                      TextButton.icon(
+                        onPressed: c.busy
+                            ? null
+                            : () async {
+                                final source = await Navigator.of(context)
+                                    .push<String>(
+                                      MaterialPageRoute(
+                                        builder: (_) => RecipeCardsPage(
+                                          state: c.state,
+                                          choose: true,
+                                        ),
+                                      ),
+                                    );
+                                if (source != null && c.current) {
+                                  try {
+                                    await c.importCard(source: XFile(source));
+                                  } catch (e) {
+                                    if (c.current) {
+                                      c.error = '$e';
+                                      c.changed();
+                                    }
+                                  }
+                                }
+                              },
+                        icon: const Icon(
+                          Icons.collections_bookmark_outlined,
+                          size: 18,
+                        ),
+                        label: const Text('我的配方卡'),
+                      ),
                     ],
                     if (c.error != null)
                       Padding(

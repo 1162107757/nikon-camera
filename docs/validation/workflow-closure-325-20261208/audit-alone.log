@@ -1,0 +1,18 @@
+00:00 +0: loading D:/dev/ai-project/nikon-camera/.tooling/b325/src/cross-platform/app/test/creative_deep_audit_test.dart
+00:00 +0: D:/dev/ai-project/nikon-camera/.tooling/b325/src/cross-platform/app/test/creative_deep_audit_test.dart: culling can send all photos to the accessible review list
+00:04 +1: D:/dev/ai-project/nikon-camera/.tooling/b325/src/cross-platform/app/test/creative_deep_audit_test.dart: low match strength smoothly blends exposure white balance curves HSL and palette
+00:04 +2: D:/dev/ai-project/nikon-camera/.tooling/b325/src/cross-platform/app/test/creative_deep_audit_test.dart: zero matching preserves an existing preset without unpacking reference bytes
+00:04 +3: D:/dev/ai-project/nikon-camera/.tooling/b325/src/cross-platform/app/test/creative_deep_audit_test.dart: reopening an automatic region preserves mask adjustments amount and name
+00:04 +4: D:/dev/ai-project/nikon-camera/.tooling/b325/src/cross-platform/app/test/creative_deep_audit_test.dart: rapidly hiding a risk overlay cannot display a late decoded mask
+00:04 +5: D:/dev/ai-project/nikon-camera/.tooling/b325/src/cross-platform/app/test/creative_deep_audit_test.dart: recipe import prevents overlapping loads and resets busy after native errors
+00:04 +6: D:/dev/ai-project/nikon-camera/.tooling/b325/src/cross-platform/app/test/creative_deep_audit_test.dart: a malformed capture job cannot block later output or import later manual edits
+00:04 +7: D:/dev/ai-project/nikon-camera/.tooling/b325/src/cross-platform/app/test/creative_deep_audit_test.dart: capture import cannot register output after account change and notices are isolated
+00:04 +8: D:/dev/ai-project/nikon-camera/.tooling/b325/src/cross-platform/app/test/creative_deep_audit_test.dart: identical capture output keeps the source name and does not annotate it as its own copy
+00:04 +9: loading D:/dev/ai-project/nikon-camera/.tooling/b325/src/cross-platform/app/test/pending_photo_review_test.dart
+00:05 +9: D:/dev/ai-project/nikon-camera/.tooling/b325/src/cross-platform/app/test/pending_photo_review_test.dart: legacy pending journal completes without modifying original bytes or unrelated records
+00:05 +10: D:/dev/ai-project/nikon-camera/.tooling/b325/src/cross-platform/app/test/pending_photo_review_test.dart: RAW working aliases collapse into the original and clear together after starring
+00:05 +11: D:/dev/ai-project/nikon-camera/.tooling/b325/src/cross-platform/app/test/pending_photo_review_test.dart: native failure retains unfinished records and account switches cannot clear the prior journal
+00:05 +12: D:/dev/ai-project/nikon-camera/.tooling/b325/src/cross-platform/app/test/pending_photo_review_test.dart: review grid supports long press and completion on a compact screen
+00:06 +13: loading D:/dev/ai-project/nikon-camera/.tooling/b325/src/cross-platform/app/test/album_delete_original_test.dart
+00:07 +13: D:/dev/ai-project/nikon-camera/.tooling/b325/src/cross-platform/app/test/album_delete_original_test.dart: iOS application album deletes the photo and repairs its index on retry
+00:09 +14: All tests passed!

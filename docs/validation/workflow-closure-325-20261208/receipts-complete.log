@@ -1,0 +1,14 @@
+00:00 +0: loading D:/dev/ai-project/nikon-camera/.tooling/b325/src/cross-platform/app/test/workflow_receipts_test.dart
+00:00 +0: group match receipt survives closing and a fresh service restores exact previous draft
+00:00 +1: persistent undo skips later edits and is isolated from a different account
+00:00 +2: undo reconciles an interrupted restore without overwriting a newer edit
+00:00 +3: malformed receipt cannot hide other records or escape owner directory
+00:00 +4: cancel a blocked export keeps original and camera; explicit retry uses a new token
+00:00 +5: failed jobs wait for explicit retry and do not rerun merely by opening plans
+00:00 +6: deleting active custom plan stops future auto output but keeps frozen jobs and results
+00:00 +7: removed output can be regenerated while completed existing output cannot duplicate
+00:00 +8: generated card is retained in the library before any share dialog opens
+00:00 +9: card library keeps original PNG recipe, supports rename and scoped deletion
+00:00 +10: phone deletion requires identity equality; changed asset never reaches deletion
+00:00 +11: card management remains usable at narrow width and large text
+00:01 +12: All tests passed!

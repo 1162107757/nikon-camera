@@ -11,6 +11,7 @@ import 'package:path/path.dart' as p;
 import 'creative_workflows.dart';
 import 'domain.dart';
 import 'recipe_card.dart';
+import 'recipe_card_library.dart';
 import 'workflow_analysis.dart';
 
 const workflowRegionLabels = {
@@ -434,7 +435,15 @@ class EditorCreativeController extends ChangeNotifier {
     await card.writeAsBytes(embedRecipeCard(png, bundle), flush: true);
     await file.writeAsString(jsonEncode(bundle), flush: true);
     check();
-    return (image: card.path, bundle: file.path);
+    final library = RecipeCardLibrary(state);
+    final record = await library.add(name, card.path, file.path);
+    check();
+    await card.delete();
+    await file.delete();
+    return (
+      image: library.image(record['id'] as String).path,
+      bundle: library.bundle(record['id'] as String).path,
+    );
   }
 
   Future<void> importCard({XFile? source}) async {

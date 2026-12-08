@@ -13,6 +13,8 @@ class DeleteReviewCore extends HueviaCore {
   final calls = <(String, Json)>[];
   final receipts = <String, Json>{};
   String? failPath;
+  File? phoneOriginal;
+  bool denyPhoneDeletion = false;
   @override
   Future<void> cancel(String jobId) async {}
   @override
@@ -21,6 +23,28 @@ class DeleteReviewCore extends HueviaCore {
     final file = payload['path'] is String
         ? File(payload['path'] as String)
         : null;
+    if (op == 'gallery.access') return {'access': 'full'};
+    if (op == 'gallery.import') {
+      return {'path': '$root/originals/scene.png', 'name': 'phone.png'};
+    }
+    if (op == 'gallery.identity') {
+      return {
+        'sourceSha': sha256
+            .convert(phoneOriginal!.readAsBytesSync())
+            .toString(),
+      };
+    }
+    if (op == 'gallery.delete') {
+      if (denyPhoneDeletion) throw const AppFailure('模拟系统拒绝删除');
+      final id = payload['operationId'] as String;
+      if (receipts.containsKey(id)) return receipts[id]!;
+      expect(
+        p.isWithin(Directory.systemTemp.path, phoneOriginal!.path),
+        isTrue,
+      );
+      await phoneOriginal!.delete();
+      return receipts[id] = {'deleted': true};
+    }
     if (op == 'draft.load') {
       return {
         'sourceSha': sha256.convert(file!.readAsBytesSync()).toString(),
@@ -162,6 +186,118 @@ Future<void> showReview(
 }
 
 void main() {
+  testWidgets(
+    'linked phone source offers a separate scope and cancel preserves every copy',
+    (tester) async {
+      final f = DeleteFixture();
+      await tester.runAsync(
+        () => f.state.linkPhonePhoto(f.state.photos.first, {
+          'id': 'phone-original',
+          'name': 'phone.png',
+        }),
+      );
+      await showReview(tester, f);
+      expect(find.text('选择删除范围'), findsOneWidget);
+      await tester.tap(
+        find
+            .descendant(of: find.byType(AlertDialog), matching: find.text('取消'))
+            .last,
+      );
+      await pumpUntil(
+        tester,
+        () => find.byType(AlertDialog).evaluate().isEmpty,
+      );
+      expect(f.original.existsSync(), isTrue);
+      expect(f.system.existsSync(), isTrue);
+      expect(f.core.calls.where((x) => x.$1.contains('delete')), isEmpty);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 1));
+    },
+  );
+  testWidgets(
+    'system denial keeps phone original app copy and pending review',
+    (tester) async {
+      final f = DeleteFixture();
+      f.system.writeAsBytesSync(f.original.readAsBytesSync());
+      f.core.phoneOriginal = f.system;
+      f.core.denyPhoneDeletion = true;
+      await tester.runAsync(
+        () => f.state.linkPhonePhoto(f.state.photos.first, {
+          'id': 'phone-original',
+          'name': 'phone.png',
+        }),
+      );
+      await showReview(tester, f);
+      await tester.tap(find.text('同时删除手机原片'));
+      await pumpUntil(
+        tester,
+        () => find.textContaining('将删除所选关联').evaluate().isNotEmpty,
+      );
+      await tester.tap(find.widgetWithText(FilledButton, '删除'));
+      await pumpUntil(tester, () => find.text('未完成删除').evaluate().isNotEmpty);
+      await tester.tap(find.text('关闭'));
+      await pumpUntil(
+        tester,
+        () => find.byType(AlertDialog).evaluate().isEmpty,
+      );
+      expect(f.original.existsSync(), isTrue);
+      expect(f.system.existsSync(), isTrue);
+      expect(
+        f.core.calls.where((x) => x.$1.startsWith('album.delete')),
+        isEmpty,
+      );
+      expect(
+        (await tester.runAsync(f.review.load))!.map((x) => x.path),
+        contains(f.original.path),
+      );
+    },
+  );
+  testWidgets(
+    'confirmed system deletion and canceled app cleanup leave an explicit pending copy',
+    (tester) async {
+      final f = DeleteFixture();
+      f.system.writeAsBytesSync(f.original.readAsBytesSync());
+      f.core.phoneOriginal = f.system;
+      await tester.runAsync(
+        () => f.state.linkPhonePhoto(f.state.photos.first, {
+          'id': 'phone-original',
+          'name': 'phone.png',
+        }),
+      );
+      await showReview(tester, f);
+      await tester.tap(find.text('同时删除手机原片'));
+      await pumpUntil(
+        tester,
+        () => find.textContaining('将删除所选关联').evaluate().isNotEmpty,
+      );
+      await tester.tap(find.widgetWithText(FilledButton, '删除'));
+      await pumpUntil(
+        tester,
+        () => find.textContaining('已确认删除 1 张手机原片').evaluate().isNotEmpty,
+      );
+      await tester.tap(
+        find
+            .descendant(of: find.byType(AlertDialog), matching: find.text('取消'))
+            .last,
+      );
+      await pumpUntil(
+        tester,
+        () => find.byType(AlertDialog).evaluate().isEmpty,
+      );
+      expect(f.system.existsSync(), isFalse);
+      expect(f.original.existsSync(), isTrue);
+      expect(
+        f.core.calls.where((x) => x.$1.startsWith('album.delete')),
+        isEmpty,
+      );
+      expect(
+        (await tester.runAsync(f.review.load))!.map((x) => x.path),
+        contains(f.original.path),
+      );
+      expect(f.camera.existsSync(), isTrue);
+      expect(f.version.existsSync(), isTrue);
+    },
+  );
   testWidgets(
     'an older broad deletion journal cannot authorize system or exported-copy deletion',
     (tester) async {

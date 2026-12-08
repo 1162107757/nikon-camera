@@ -1,3 +1,6 @@
+import 'match_history_page.dart';
+import 'widgets.dart';
+
 import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
@@ -679,6 +682,19 @@ class _CreativeAlbumPageState extends State<CreativeAlbumPage> {
                       : '应用到其余 ${math.max(0, session.items.length - 1)} 张',
                 ),
               ),
+              if (!widget.culling)
+                TextButton(
+                  onPressed: applying
+                      ? null
+                      : () => hueRootPage<void>(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) =>
+                                MatchHistoryPage(state: widget.state),
+                          ),
+                        ),
+                  child: const Text('查看同色记录与结果'),
+                ),
               if (!widget.culling && session.receipt.isNotEmpty)
                 TextButton(
                   onPressed: applying

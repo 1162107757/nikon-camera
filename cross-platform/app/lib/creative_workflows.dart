@@ -10,6 +10,7 @@ import 'package:path/path.dart' as p;
 import 'batch_export.dart';
 import 'domain.dart';
 import 'workflow_analysis.dart';
+import 'workflow_archive.dart';
 
 Json workflowCopy(Json data) => object(jsonDecode(jsonEncode(data)));
 
@@ -145,6 +146,7 @@ class CreativePhotoSession {
   final Map<String, Json> _bundles = {};
   final Map<String, Json> _matchBases = {};
   final List<({Photo photo, Json before, Json after})> receipt = [];
+  final List<String> matchOperations = [];
   bool closed = false;
   void check() {
     store.check();
@@ -285,6 +287,14 @@ class CreativePhotoSession {
     }
     final refRecipe = await recipe(items[reference]),
         refStats = await analyze(items[reference]);
+    final history = MatchHistory(state), operation = workflowId();
+    final record = <String, dynamic>{
+      'created': DateTime.now().millisecondsSinceEpoch,
+      'reference': items[reference].row['name'],
+      'photos': <Json>[],
+    };
+    await history.archive.write(operation, record);
+    matchOperations.add(operation);
     var done = 0;
     for (var i = 0; i < items.length; i++) {
       check();
@@ -306,6 +316,12 @@ class CreativePhotoSession {
         _matchBases[photo.path] = workflowCopy(currentRecipe);
       }
       final before = workflowCopy(_matchBases[photo.path]!);
+      final packedBefore = await batch.call('recipe.pack', {
+        'path': photo.path,
+        'owner': owner,
+        'recipe': currentRecipe,
+        'name': '同色前调色',
+      });
       var next = toneMatchRecipe(
         before,
         refRecipe,
@@ -317,6 +333,16 @@ class CreativePhotoSession {
         next = await matchedRecipe(i, reference, next);
       }
       check();
+      final undoRow = <String, dynamic>{
+        'path': photo.path,
+        'name': photo.name,
+        'sourceSha': current['sourceSha'],
+        'before': currentRecipe,
+        'bundle': packedBefore['bundle'],
+        'after': next,
+      };
+      (record['photos'] as List).add(undoRow);
+      await history.archive.write(operation, record);
       final result = await batch.call('draft.save', {
         'path': photo.path,
         'owner': owner,
@@ -326,6 +352,8 @@ class CreativePhotoSession {
       final accepted = result['recipe'] is Map
           ? object(result['recipe'])
           : next;
+      undoRow['after'] = accepted;
+      await history.archive.write(operation, record);
       items[i].recipe = accepted;
       receipt.removeWhere((entry) => entry.photo.path == photo.path);
       receipt.add((photo: photo, before: before, after: accepted));
@@ -334,6 +362,38 @@ class CreativePhotoSession {
   }
 
   Future<int> undoMatch() async {
+    if (matchOperations.isNotEmpty) {
+      final history = MatchHistory(state);
+      final paths = <String>{};
+      for (final id in matchOperations.reversed) {
+        check();
+        final before = await history.archive.read(id);
+        await history.undo(id);
+        final after = await history.archive.read(id);
+        final oldRows = (before['photos'] as List).map(object).toList();
+        for (final row in (after['photos'] as List).map(object)) {
+          if (row['undone'] == true &&
+              !oldRows.any(
+                (old) => old['path'] == row['path'] && old['undone'] == true,
+              )) {
+            paths.add(row['path'] as String);
+          }
+        }
+      }
+      for (final item in items) {
+        if (item.photo != null) {
+          final latest = await batch.call('draft.load', {
+            'path': item.photo!.path,
+            'owner': owner,
+          });
+          item.recipe = object(latest['recipe']);
+        }
+      }
+      receipt.clear();
+      _matchBases.clear();
+      matchOperations.clear();
+      return paths.length;
+    }
     var restored = 0;
     for (final entry in receipt) {
       check();

@@ -1,0 +1,13 @@
+00:00 +0: loading D:/dev/ai-project/nikon-camera/.tooling/b325/src/cross-platform/app/test/pending_photo_review_delete_test.dart
+00:00 +0: linked phone source offers a separate scope and cancel preserves every copy
+00:01 +1: system denial keeps phone original app copy and pending review
+00:02 +2: confirmed system deletion and canceled app cleanup leave an explicit pending copy
+00:03 +3: an older broad deletion journal cannot authorize system or exported-copy deletion
+00:04 +4: frozen RAW deletion includes carriers and repairs pending aliases after partial success
+00:04 +5: deletion cleanup is account scoped and ignores unrelated confirmed paths
+00:04 +6: cancel preserves selection records and every original
+00:04 +7: confirmed deletion removes app photo and review record while preserving all other copies
+00:05 +8: partial RAW deletion can retry its carrier using the same operation identity
+00:07 +9: switching accounts on confirmation disables deletion
+00:07 +10: closing a partial deletion retains its working copy for a later review retry
+00:09 +11: All tests passed!

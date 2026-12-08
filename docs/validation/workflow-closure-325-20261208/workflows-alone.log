@@ -1,0 +1,13 @@
+00:00 +0: loading D:/dev/ai-project/nikon-camera/.tooling/b325/src/cross-platform/app/test/creative_workflows_test.dart
+00:00 +0: saved capture format restores once and preserves later manual choices
+00:00 +1: repeated group matching does not stack; undo preserves newer edits and refreshes previews
+00:00 +2: real pixel statistics distinguish sharp edges and clipping
+00:00 +3: same reference adapts exposure in opposite directions without changing RAW metadata or geometry
+00:00 +4: zero strength and disabled white balance preserve current settings
+00:00 +5: protection keeps other hue channels and does not mutate input
+00:00 +6: capture plan rejects file traversal and unsupported options
+00:00 +7: extreme brightness compensation stays within native tenths-of-EV limits
+00:00 +8: PNG recipe payload round trips and detects tampering or stripped metadata
+00:00 +9: owner scoped settings serialize parallel updates and isolate guest
+00:00 +10: capture scheme fields remain usable on a narrow phone
+00:01 +11: All tests passed!

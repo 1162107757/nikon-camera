@@ -1,3 +1,6 @@
+import 'recipe_cards_page.dart';
+import 'match_history_page.dart';
+
 import 'dart:async';
 import 'dart:io';
 
@@ -970,6 +973,24 @@ class _PhotosPageState extends State<PhotosPage> with WidgetsBindingObserver {
                               ),
                             ),
                           );
+                        } else if (value == 'cards') {
+                          unawaited(
+                            hueRootPage<void>(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => RecipeCardsPage(state: state),
+                              ),
+                            ),
+                          );
+                        } else if (value == 'matchHistory') {
+                          unawaited(
+                            hueRootPage<void>(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => MatchHistoryPage(state: state),
+                              ),
+                            ),
+                          );
                         } else if (value == 'review') {
                           unawaited(
                             hueRootPage<void>(
@@ -1001,6 +1022,14 @@ class _PhotosPageState extends State<PhotosPage> with WidgetsBindingObserver {
                         }
                       },
                       itemBuilder: (_) => [
+                        const PopupMenuItem(
+                          value: 'cards',
+                          child: Text('我的配方卡'),
+                        ),
+                        const PopupMenuItem(
+                          value: 'matchHistory',
+                          child: Text('同色记录'),
+                        ),
                         const PopupMenuItem(
                           value: 'review',
                           child: Text('待复核'),

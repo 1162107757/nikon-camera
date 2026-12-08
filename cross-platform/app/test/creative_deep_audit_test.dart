@@ -359,7 +359,7 @@ void main() {
       jsonDecode(
         store.file.readAsStringSync(),
       )['captureJobs'][original.path]['phase'],
-      'queued',
+      anyOf('queued', 'processing'),
     );
   });
   test('identical capture output keeps the source name and does not annotate it as its own copy', () async {

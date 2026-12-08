@@ -45,6 +45,18 @@ class WorkflowDraftCore extends HueviaCore {
     String? jobId,
   ]) async {
     final path = payload['path'] as String;
+    if (operation == 'recipe.pack') {
+      return {
+        'bundle': {
+          'kind': 'HueviaRecipe',
+          'schema': 1,
+          'recipe': workflowCopy(object(payload['recipe'])),
+        },
+      };
+    }
+    if (operation == 'recipe.unpack') {
+      return {'recipe': workflowCopy(object(payload['recipe']))};
+    }
     if (operation == 'draft.load') {
       return {'recipe': workflowCopy(drafts[path] ?? Recipe().data)};
     }

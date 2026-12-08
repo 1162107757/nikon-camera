@@ -7,11 +7,14 @@ import 'camera_live.dart';
 import 'creative_workflows.dart';
 import 'domain.dart';
 import 'theme.dart';
+import 'workflow_archive.dart';
+import 'capture_jobs_page.dart';
 
 final _planWorkers = Expando<Future<void>>();
 final _planNotices = Expando<Map<String, ValueNotifier<String>>>();
 final _restoredPlanOwners = Expando<String>();
 final _formatRestores = Expando<Future<void>>();
+final _planSessions = Expando<Map<String, CreativePhotoSession>>();
 ValueNotifier<String> capturePlanNotice(AppState state) =>
     (_planNotices[state] ??= {})[state.signedInOwner] ??= ValueNotifier('');
 
@@ -66,7 +69,13 @@ Future<void> rememberCapturePlan(
         : <String, dynamic>{};
     jobs.putIfAbsent(
       photo.path,
-      () => {'photo': photo.toJson(), 'plan': plan.data, 'phase': 'queued'},
+      () => {
+        'photo': photo.toJson(),
+        'plan': workflowCopy(plan.data),
+        'phase': 'queued',
+        'created': DateTime.now().millisecondsSinceEpoch,
+        'token': workflowId(),
+      },
     );
     if (jobs.length > 1000) {
       for (final key in jobs.keys.toList()) {
@@ -75,6 +84,61 @@ Future<void> rememberCapturePlan(
       }
     }
     data['captureJobs'] = jobs;
+  });
+}
+
+Future<void> changeCaptureJob(
+  AppState state,
+  String key, {
+  required bool retry,
+}) async {
+  final store = CreativeStore(state);
+  await store.update((data) {
+    final jobs = object(data['captureJobs'] ?? {});
+    if (jobs[key] is! Map) throw const AppFailure('出片任务已不存在。');
+    final row = object(jobs[key]);
+    if (row['phase'] == 'complete' &&
+        (!retry || state.photos.any((photo) => photo.path == row['output']))) {
+      throw const AppFailure('成片已保存，可直接查看。');
+    }
+    row['phase'] = retry ? 'queued' : 'canceled';
+    row['token'] = workflowId();
+    row.remove('error');
+    row.remove('output');
+    row.remove('version');
+    jobs[key] = row;
+    data['captureJobs'] = jobs;
+  });
+  // This cancellation belongs solely to the export worker, never the camera session.
+  await _planSessions[state]?['${store.owner}|$key']?.batch.cancel();
+  if (retry && store.current) unawaited(resumeCapturePlans(state));
+}
+
+Future<void> retryCapturePlans(AppState state) async {
+  final store = CreativeStore(state);
+  await store.update((data) {
+    final jobs = object(data['captureJobs'] ?? {});
+    for (final key in jobs.keys.toList()) {
+      if (jobs[key] is! Map) continue;
+      final row = object(jobs[key]);
+      if (row['phase'] != 'failed') continue;
+      jobs[key] = {...row, 'phase': 'queued', 'token': workflowId()}
+        ..remove('error');
+    }
+    data['captureJobs'] = jobs;
+  });
+  if (store.current) await resumeCapturePlans(state);
+}
+
+Future<void> deleteCapturePlan(AppState state, String id) async {
+  if (!id.startsWith('saved_')) throw const AppFailure('内置方案不能删除。');
+  await CreativeStore(state).update((data) {
+    data['plans'] = (data['plans'] as List? ?? [])
+        .map(object)
+        .where((row) => row['id'] != id)
+        .toList();
+    if (data['activePlan'] == id) data.remove('activePlan');
+    // Every receipt has its own frozen plan, so existing jobs remain recoverable.
   });
 }
 
@@ -92,13 +156,38 @@ Future<void> resumeCapturePlans(AppState state) {
       final saved = entry.value is Map
           ? object(entry.value)
           : <String, dynamic>{};
-      if (saved['phase'] == 'complete') continue;
+      if (entry.value is! Map) {
+        await store.update((data) {
+          final all = object(data['captureJobs']);
+          if (all[entry.key] is Map) return;
+          all[entry.key] = {'phase': 'failed', 'error': '任务记录损坏，请重新选择原片和方案。'};
+          data['captureJobs'] = all;
+        });
+        continue;
+      }
+      if (['complete', 'canceled', 'failed'].contains(saved['phase'])) continue;
+      final token = saved['token'];
+      Future<bool> currentJob() async {
+        if (!store.current) return false;
+        final latest = object(
+          (await store.read())['captureJobs'] ?? {},
+        )[entry.key];
+        return latest is Map &&
+            latest['token'] == token &&
+            !['canceled', 'complete', 'failed'].contains(latest['phase']);
+      }
+
+      if (!await currentJob()) continue;
       final original = state.photos
           .where((x) => x.path == entry.key)
           .firstOrNull;
       if (original == null) {
         await store.update((data) {
           final all = object(data['captureJobs']);
+          if (all[entry.key] is! Map ||
+              (all[entry.key] as Map)['token'] != token) {
+            return;
+          }
           all[entry.key] = {
             ...saved,
             'phase': 'failed',
@@ -115,8 +204,20 @@ Future<void> resumeCapturePlans(AppState state) {
         session = CreativePhotoSession(state, [
           {'id': original.path, 'name': original.name},
         ], phone: false);
+        (_planSessions[state] ??= {})['${store.owner}|${entry.key}'] = session;
+        await store.update((data) {
+          final all = object(data['captureJobs']);
+          if (all[entry.key] is! Map ||
+              (all[entry.key] as Map)['token'] != token) {
+            return;
+          }
+          all[entry.key] = {...saved, 'phase': 'processing'};
+          data['captureJobs'] = all;
+        });
+        if (!await currentJob()) continue;
         capturePlanNotice(state).value = '${plan.name} · 正在处理 ${original.name}';
         final item = session.items.single, photo = await session.ensure(item);
+        if (!await currentJob()) continue;
         var recipe = Recipe().data;
         if (plan.preset.isNotEmpty) {
           // This job owns the recipe frozen at receipt time, including a RAW
@@ -145,14 +246,16 @@ Future<void> resumeCapturePlans(AppState state) {
           'quality': 95,
         });
         session.check();
+        if (!await currentJob()) continue;
         final name = captureOutputName(plan, original.id);
         final result = await state.importPhoto(
           XFile(output['path'] as String),
           displayName: name,
-          isCurrent: () => store.current,
+          isCurrent: () => store.current && !session!.batch.stopped,
           preserveExistingName: true,
         );
         session.check();
+        if (!await currentJob()) continue;
         final alreadyOriginal =
             result.path == original.path || result.path == photo.path;
         if (!alreadyOriginal) {
@@ -161,25 +264,35 @@ Future<void> resumeCapturePlans(AppState state) {
             'captureSource': original.path,
           });
         }
+        var completed = false;
         await store.update((data) {
           final all = object(data['captureJobs']);
+          if (all[entry.key] is! Map ||
+              (all[entry.key] as Map)['token'] != token) {
+            return;
+          }
           all[entry.key] = {
             ...saved,
             'phase': 'complete',
             'output': result.path,
             'version': output['id'],
           };
+          completed = true;
           data['captureJobs'] = all;
         });
-        if (store.current) {
+        if (store.current && completed) {
           capturePlanNotice(state).value = alreadyOriginal
               ? '${plan.name} · 成片与现有照片相同，已保留原片名称'
               : '${plan.name} · 成片已保存到应用相册';
         }
       } catch (failure) {
-        if (store.current) {
+        if (await currentJob()) {
           await store.update((data) {
             final all = object(data['captureJobs']);
+            if (all[entry.key] is! Map ||
+                (all[entry.key] as Map)['token'] != token) {
+              return;
+            }
             all[entry.key] = {...saved, 'phase': 'failed', 'error': '$failure'};
             data['captureJobs'] = all;
           });
@@ -187,6 +300,7 @@ Future<void> resumeCapturePlans(AppState state) {
               '${original.name} 出片未完成，可在拍摄方案中重试：$failure';
         }
       } finally {
+        _planSessions[state]?.remove('${store.owner}|${entry.key}');
         await session?.close();
       }
     }
@@ -491,6 +605,62 @@ class _CapturePlansPageState extends State<CapturePlansPage> {
                           },
                     child: const Text('停用自动出片方案'),
                   ),
+                if (selected.startsWith('saved_'))
+                  TextButton(
+                    onPressed: busy || !store.current
+                        ? null
+                        : () async {
+                            final yes = await showDialog<bool>(
+                              context: context,
+                              builder: (dialog) => AlertDialog(
+                                title: const Text('删除这个拍摄方案？'),
+                                content: const Text(
+                                  '删除后将停用此方案，已接收的出片任务、原片和成片会保留。',
+                                ),
+                                actions: [
+                                  TextButton(
+                                    onPressed: () =>
+                                        Navigator.pop(dialog, false),
+                                    child: const Text('取消'),
+                                  ),
+                                  FilledButton(
+                                    onPressed: () =>
+                                        Navigator.pop(dialog, true),
+                                    child: const Text('删除方案'),
+                                  ),
+                                ],
+                              ),
+                            );
+                            if (yes != true || !mounted || !store.current) {
+                              return;
+                            }
+                            setState(() => busy = true);
+                            try {
+                              await deleteCapturePlan(widget.state, selected);
+                              await load();
+                              if (mounted) {
+                                setState(() => message = '方案已删除，已有任务和照片已保留。');
+                              }
+                            } catch (e) {
+                              if (mounted) setState(() => error = '$e');
+                            } finally {
+                              if (mounted) setState(() => busy = false);
+                            }
+                          },
+                    child: const Text('删除此方案'),
+                  ),
+                OutlinedButton.icon(
+                  onPressed: busy || !store.current
+                      ? null
+                      : () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) =>
+                                CaptureJobsPage(state: widget.state),
+                          ),
+                        ),
+                  icon: const Icon(Icons.photo_library_outlined),
+                  label: const Text('出片任务与成片记录'),
+                ),
                 const SizedBox(height: 12),
                 ValueListenableBuilder(
                   valueListenable: capturePlanNotice(widget.state),
@@ -498,7 +668,9 @@ class _CapturePlansPageState extends State<CapturePlansPage> {
                       Text(value, style: const TextStyle(fontSize: 12)),
                 ),
                 TextButton(
-                  onPressed: () => unawaited(resumeCapturePlans(widget.state)),
+                  onPressed: busy || !store.current
+                      ? null
+                      : () => unawaited(retryCapturePlans(widget.state)),
                   child: const Text('重试未完成的出片'),
                 ),
               ],

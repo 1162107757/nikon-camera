@@ -19,6 +19,20 @@ class PendingReviewDeletion {
       for (final photo in group) photo.path: photo,
   }.values.toList();
   int get workingCopies => photos.length - groups.length;
+  Map<String, Json> get phoneSources => {
+    for (final photo in photos)
+      for (final raw
+          in (photo.info['gallerySources'] as List? ?? []).whereType<Map>())
+        if (raw['id'] is String && (raw['id'] as String).isNotEmpty)
+          raw['id'] as String: object(raw),
+  };
+  Set<String> phoneIds(List<Photo> group) => {
+    for (final photo in group)
+      for (final raw
+          in (photo.info['gallerySources'] as List? ?? []).whereType<Map>())
+        if (raw['id'] is String && (raw['id'] as String).isNotEmpty)
+          raw['id'] as String,
+  };
 }
 
 class PendingPhotoReview {
@@ -142,6 +156,55 @@ class PendingPhotoReview {
       }
       data['review'] = records;
     });
+  }
+
+  Future<List<Json>> verifiedPhoneSources(
+    PendingReviewDeletion selection,
+  ) async {
+    store.check();
+    var permission = await state.core.call('gallery.access');
+    store.check();
+    if (permission['access'] != 'full' && permission['access'] != 'limited') {
+      permission = await state.core.galleryPermission();
+      store.check();
+    }
+    if (permission['access'] != 'full' && permission['access'] != 'limited') {
+      throw const AppFailure('未获得手机相册访问权限，未删除任何应用内照片。');
+    }
+    final result = <Json>[];
+    for (final source in selection.phoneSources.entries) {
+      // Import primes the native scoped asset catalog after an app restart.
+      await state.core.call('gallery.import', {
+        'id': source.key,
+        'batchSelection': true,
+      });
+      store.check();
+      final actual = await state.core.call('gallery.identity', {
+        'id': source.key,
+      });
+      store.check();
+      final linked = selection.photos
+          .where(
+            (photo) => (photo.info['gallerySources'] as List? ?? [])
+                .whereType<Map>()
+                .any((row) => row['id'] == source.key),
+          )
+          .toList();
+      for (final photo in linked) {
+        final original = this.source(photo.path) ?? photo;
+        final expected = await state.core.call('draft.load', {
+          'path': original.path,
+          'owner': store.owner,
+        });
+        store.check();
+        if (actual['sourceSha'] is! String ||
+            expected['sourceSha'] != actual['sourceSha']) {
+          throw const AppFailure('手机相册原片已变化，已停止删除。可重新选片核对，或选择仅删除应用内照片。');
+        }
+      }
+      result.add({'id': source.key, 'name': source.value['name'] ?? '手机原片'});
+    }
+    return result;
   }
 }
 
@@ -285,16 +348,75 @@ class _PendingPhotoReviewPageState extends State<PendingPhotoReviewPage> {
     try {
       final selection = await review.prepareDeletion(Set.of(selected));
       if (!mounted || !current || selection.photos.isEmpty) return;
-      final count = selection.photos.length, copies = selection.workingCopies;
+      var photos = selection.photos;
+      var phoneDeleted = 0;
+      if (selection.phoneSources.isNotEmpty) {
+        final withPhone = await showDialog<bool>(
+          context: context,
+          builder: (dialog) => AlertDialog(
+            title: const Text('选择删除范围'),
+            content: Text(
+              '所选包含 ${selection.phoneSources.length} 张关联的手机原片。默认只删除 Huevia 内的照片，手机原片和相机原片会保留。\n\n选择同时删除时，将核对手机原片，并由系统再次确认。',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialog),
+                child: const Text('取消'),
+              ),
+              TextButton(
+                onPressed: () => Navigator.pop(dialog, true),
+                child: const Text('同时删除手机原片'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(dialog, false),
+                child: const Text('仅删除应用内照片'),
+              ),
+            ],
+          ),
+        );
+        if (withPhone == null || !mounted || !current) return;
+        if (withPhone) {
+          final rows = await review.verifiedPhoneSources(selection);
+          if (!mounted || !current) return;
+          final removed = <String>{};
+          await showDialog<void>(
+            context: context,
+            barrierDismissible: false,
+            builder: (_) => AlbumDeletePage(
+              state: widget.state,
+              rows: rows,
+              phone: true,
+                scopedPhone: true,
+              onDeleted: removed.addAll,
+              confirmationMessage:
+                  '将删除所选关联的 ${rows.length} 张手机相册原片。此操作不可撤销，随后可继续清理 Huevia 内对应照片。相机中的原片和已导出的成片会保留。',
+            ),
+          );
+          phoneDeleted = removed.length;
+          if (!mounted || !current) return;
+          if (removed.isEmpty) {
+            message = '手机原片未删除，应用内照片和待复核标记均已保留。';
+            return;
+          }
+          photos = [
+            for (final group in selection.groups.values)
+              if (selection.phoneIds(group).difference(removed).isEmpty)
+                ...group,
+          ];
+          message = '已删除 $phoneDeleted 张手机原片，未确认删除的照片继续保留待复核。';
+          if (photos.isEmpty) return;
+        }
+      }
+      final count = photos.length,
+          copies = photos.where((p) => p.info['rawSource'] is String).length;
       await confirmAlbumPhotoDeletion(
         context,
         state: widget.state,
         rows: [
-          for (final photo in selection.photos)
-            {'id': photo.path, 'name': photo.name},
+          for (final photo in photos) {'id': photo.path, 'name': photo.name},
         ],
         confirmationMessage:
-            '将永久删除 $count 张 Huevia 应用相册照片${copies > 0 ? '（含 $copies 张 RAW 显影副本）' : ''}，并移除相应的待复核标记。\n\n手机相册、相机中的原片及已导出的成片会保留。此操作不可撤销。',
+            '将永久删除 $count 张 Huevia 应用相册照片${copies > 0 ? '（含 $copies 张 RAW 显影副本）' : ''}，并移除相应的待复核标记。\n\n${phoneDeleted > 0 ? '已确认删除 $phoneDeleted 张手机原片；其余手机原片' : '手机相册'}、相机中的原片及已导出的成片会保留。此操作不可撤销。',
         onDeleted: (ids) {
           deleted.addAll(ids);
           cleanup = cleanup
@@ -308,7 +430,7 @@ class _PendingPhotoReviewPageState extends State<PendingPhotoReviewPage> {
       if (current && deleted.isNotEmpty) {
         final remaining = count - deleted.length;
         message =
-            '已删除 ${deleted.length} 张应用内照片。${remaining > 0
+            '${phoneDeleted > 0 ? '已删除 $phoneDeleted 张手机原片；' : ''}已删除 ${deleted.length} 张应用内照片。${remaining > 0
                 ? '仍有 $remaining 张未删除，保留待复核。'
                 : cleanupFailure == null
                 ? '对应待复核记录已清除。'

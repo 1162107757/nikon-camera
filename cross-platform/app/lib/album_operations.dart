@@ -44,13 +44,16 @@ class AlbumDeletePage extends StatefulWidget {
     required this.rows,
     required this.phone,
     this.selectionOnly = false,
+    this.scopedPhone = false,
     this.onDeleted,
     this.confirmationMessage,
-  }) : assert(!selectionOnly || !phone);
+  }) : assert(!selectionOnly || !phone),
+       assert(!scopedPhone || phone);
   final AppState state;
   final List<Json> rows;
   final bool phone;
   final bool selectionOnly;
+  final bool scopedPhone;
   final ValueChanged<Set<String>>? onDeleted;
   final String? confirmationMessage;
   @override
@@ -88,7 +91,11 @@ class _AlbumDeletePageState extends State<AlbumDeletePage> {
   late final File journal = File(
     p.join(
       journalDirectory.path,
-      widget.selectionOnly ? 'selection-$journalName' : journalName,
+      widget.scopedPhone
+          ? 'phone-selection-$journalName'
+          : widget.selectionOnly
+          ? 'selection-$journalName'
+          : journalName,
     ),
   );
   int get completed => items.where((i) => i['done'] == true).length;
@@ -133,6 +140,12 @@ class _AlbumDeletePageState extends State<AlbumDeletePage> {
               value['system'] == true)) {
         return;
       }
+      if (widget.scopedPhone &&
+          (value['originals'] == true ||
+              value['versions'] == true ||
+              value['system'] != true)) {
+        return;
+      }
       final saved = (value['items'] as List).map(object).toList();
       if (saved.length != items.length ||
           saved.every((item) => item['done'] == true) ||
@@ -145,9 +158,16 @@ class _AlbumDeletePageState extends State<AlbumDeletePage> {
       for (var i = 0; i < items.length; i++) {
         items[i].addAll(saved[i]);
       }
-      originals = widget.selectionOnly || value['originals'] == true;
-      versions = !widget.selectionOnly && value['versions'] == true;
-      system = !widget.selectionOnly && value['system'] == true;
+      originals =
+          !widget.scopedPhone &&
+          (widget.selectionOnly || value['originals'] == true);
+      versions =
+          !widget.selectionOnly &&
+          !widget.scopedPhone &&
+          value['versions'] == true;
+      system =
+          widget.scopedPhone ||
+          !widget.selectionOnly && value['system'] == true;
       locked = true;
     } catch (_) {
       /* Unreadable records cannot authorize a delete. */
@@ -205,7 +225,7 @@ class _AlbumDeletePageState extends State<AlbumDeletePage> {
 
   Future<void> start() async {
     if (busy || invalid || (!originals && !versions && !system)) return;
-    if (!locked && !widget.selectionOnly) {
+    if (!locked && !widget.selectionOnly && !widget.scopedPhone) {
       final approved = await showDialog<bool>(
         context: context,
         builder: (dialog) => AlertDialog(
@@ -331,7 +351,9 @@ class _AlbumDeletePageState extends State<AlbumDeletePage> {
     } finally {
       if (mounted) {
         setState(() => busy = false);
-        if (widget.selectionOnly && completed == items.length && !invalid) {
+        if ((widget.selectionOnly || widget.scopedPhone) &&
+            completed == items.length &&
+            !invalid) {
           Navigator.of(context).pop();
         }
       }
@@ -413,7 +435,8 @@ class _AlbumDeletePageState extends State<AlbumDeletePage> {
   }
 
   @override
-  Widget build(BuildContext context) => widget.selectionOnly
+  Widget build(BuildContext context) =>
+      widget.selectionOnly || widget.scopedPhone
       ? selectionDialog(context)
       : PopScope(
           canPop: !busy,
