@@ -1,0 +1,14 @@
+{
+  "build": 318,
+  "baseline": 317,
+  "failureBeforeFix": "Unsupported Number type: class java.math.BigDecimal",
+  "realFlutterCodec": true,
+  "flutterJarSha256": "e502aff6eca2f90e05e52a9e23d57953b0614a72bc434eac8a3d251e0199228f",
+  "nativeReceiverSourceSha256": "79bc46ef0d57db2d30d28971e2c5f80c03751ee9caa8ebfd06ca14544a86ca66",
+  "nativeAndCodecAssertions": 55,
+  "sharedImportAssertions": 49,
+  "flutterCases": 6,
+  "deviceTested": false,
+  "iosBuilt": false,
+  "published": false
+}

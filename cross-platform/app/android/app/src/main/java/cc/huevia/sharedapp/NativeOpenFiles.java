@@ -29,7 +29,11 @@ final class NativeOpenFiles {
     void bind(BinaryMessenger messenger){
         channel=new MethodChannel(messenger,"cc.huevia/open-files");
         channel.setMethodCallHandler((call,reply)->{
-            if(call.method.equals("take"))reply.success(pending.pollFirst());else reply.notImplemented();
+            if(!call.method.equals("take")){reply.notImplemented();return;}
+            Map<String,Object> batch=pending.peekFirst();
+            // Encoding is synchronous. Keep the receipt if encoding/delivery throws.
+            reply.success(batch);
+            if(batch!=null)pending.removeFirst();
         });
     }
     void receive(Intent intent){
@@ -85,6 +89,14 @@ final class NativeOpenFiles {
         if(input==null)throw new IOException("文件不可读或访问权限已失效。");
         String root=new File(context.getFilesDir(),"huevia-shared").getCanonicalPath();
         Map<String,Object> receipt=SharedJson.object(SharedImport.copy(input,name,preset,root,closed::get));
+        // The strict JSON parser uses BigDecimal, which StandardMessageCodec
+        // rejects. File size is an exact, bounded integer on the channel.
+        Object bytes=receipt.get("bytes");
+        long size;
+        if(bytes instanceof java.math.BigDecimal)size=((java.math.BigDecimal)bytes).longValueExact();
+        else if(bytes instanceof Integer||bytes instanceof Long)size=((Number)bytes).longValue();
+        else throw new IOException("无法确认文件大小。");
+        receipt.put("bytes",size);
         receipt.put("kind",preset?"preset":"photo");return receipt;
     }
     private static Map<String,Object> error(String message){return new LinkedHashMap<>(Collections.singletonMap("error",message));}
