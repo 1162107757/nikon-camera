@@ -505,65 +505,67 @@ extension _OriginalPortraitWorkspace on _RetouchWorkspaceState {
           ),
         ),
         Positioned.fill(child: brushPreview(patch: true)),
-        if (!workbenchPortraitLayout)
+        if (!workbenchPortraitLayout && !widget.menuLayout)
           Positioned(
             left: 0,
             right: 0,
             bottom: 0,
             height: 48,
-            child: Row(
-              children: [
-                RetouchOriginalUtilityButton(
-                  icon: 'undo',
-                  semanticLabel: '撤销修补',
-                  onPressed: busy || undo.isEmpty
-                      ? null
-                      : () {
-                          cancelPatchStroke();
-                          unawaited(history(false));
-                        },
-                ),
-                RetouchOriginalUtilityButton(
-                  icon: 'redo',
-                  semanticLabel: '重做修补',
-                  onPressed: busy || redo.isEmpty
-                      ? null
-                      : () {
-                          cancelPatchStroke();
-                          unawaited(history(true));
-                        },
-                ),
-                const Spacer(),
-                RetouchOriginalUtilityButton(
-                  icon: 'fit',
-                  semanticLabel: '适应照片',
-                  onPressed: busy
-                      ? null
-                      : () {
-                          cancelPatchStroke();
-                          cancelBrushSizing();
-                          viewport.value = Matrix4.identity();
-                        },
-                ),
-                RetouchOriginalUtilityButton(
-                  icon: 'compare',
-                  semanticLabel: '按住对比进入修补前的照片',
-                  selected: comparing,
-                  onCompare: togglePatchComparison,
-                ),
-              ],
-            ),
+            child: originalPatchUtilities(),
           ),
         if (!workbenchPortraitLayout && (error != null || busy))
           Positioned(
             left: 0,
             right: 0,
-            bottom: 48,
+            bottom: widget.menuLayout ? 0 : 48,
             child: RetouchOriginalStatus(error ?? '正在修补…'),
           ),
       ],
     );
   }
+
+  Widget originalPatchUtilities() => Row(
+    children: [
+      RetouchOriginalUtilityButton(
+        icon: 'undo',
+        semanticLabel: '撤销修补',
+        onPressed: busy || undo.isEmpty
+            ? null
+            : () {
+                cancelPatchStroke();
+                unawaited(history(false));
+              },
+      ),
+      RetouchOriginalUtilityButton(
+        icon: 'redo',
+        semanticLabel: '重做修补',
+        onPressed: busy || redo.isEmpty
+            ? null
+            : () {
+                cancelPatchStroke();
+                unawaited(history(true));
+              },
+      ),
+      const Spacer(),
+      RetouchOriginalUtilityButton(
+        icon: 'fit',
+        semanticLabel: '适应照片',
+        onPressed: busy
+            ? null
+            : () {
+                cancelPatchStroke();
+                cancelBrushSizing();
+                viewport.value = Matrix4.identity();
+              },
+      ),
+      RetouchOriginalUtilityButton(
+        icon: 'compare',
+        semanticLabel: '按住对比进入修补前的照片',
+        selected: comparing,
+        onCompare: togglePatchComparison,
+      ),
+    ],
+  );
 
   void togglePatchComparison(bool value) {
     if (!current || value && busy) return;

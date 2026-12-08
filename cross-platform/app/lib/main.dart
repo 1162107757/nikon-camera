@@ -22,6 +22,7 @@ import 'community_activity.dart';
 import 'app_stability.dart';
 import 'album_batch.dart';
 import 'app_launch_services.dart';
+import 'app_open_files.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -49,10 +50,13 @@ class _HueviaAppState extends State<HueviaApp> with WidgetsBindingObserver {
   static const usbAttachments = MethodChannel('cc.huevia/usb-attachment');
   final rootNavigatorKey = GlobalKey<NavigatorState>();
   bool pendingUsbAttachment = true, openingUsbAttachment = false;
+  AppOpenFiles? openFiles;
   late final launchServices = AppLaunchServices(
     state: widget.state,
     navigatorKey: rootNavigatorKey,
     canPrompt: () =>
+        openFiles?.pending != true &&
+        openFiles?.processing != true &&
         (!Platform.isAndroid ||
             !pendingUsbAttachment && !openingUsbAttachment) &&
         const [
@@ -64,6 +68,7 @@ class _HueviaAppState extends State<HueviaApp> with WidgetsBindingObserver {
   );
   late final GoRouter router = GoRouter(
     navigatorKey: rootNavigatorKey,
+    observers: [OpenFilesNavigationObserver(() => openFiles?.changed())],
     initialLocation: '/presets',
     routes: [
       StatefulShellRoute.indexedStack(
@@ -77,7 +82,11 @@ class _HueviaAppState extends State<HueviaApp> with WidgetsBindingObserver {
             routes: [
               GoRoute(
                 path: '/presets',
-                builder: (_, _) => LibraryPage(state: widget.state),
+                builder: (_, route) => LibraryPage(
+                  state: widget.state,
+                  openPresetId: route.uri.queryParameters['openPreset'] ?? '',
+                  openRequest: route.uri.queryParameters['request'] ?? '',
+                ),
               ),
             ],
           ),
@@ -153,6 +162,7 @@ class _HueviaAppState extends State<HueviaApp> with WidgetsBindingObserver {
   void routeChanged() {
     widget.state.cameraVisible.value =
         router.routeInformationProvider.value.uri.path == '/camera';
+    openFiles?.changed();
   }
 
   void openPendingUsbAttachment() {
@@ -219,6 +229,41 @@ class _HueviaAppState extends State<HueviaApp> with WidgetsBindingObserver {
     super.initState();
     router.routerDelegate.addListener(routeChanged);
     routeChanged();
+    if (Platform.isAndroid || Platform.isIOS) {
+      openFiles = AppOpenFiles(
+        state: widget.state,
+        canOpen: () =>
+            mounted &&
+            rootNavigatorKey.currentState != null &&
+            !rootNavigatorKey.currentState!.canPop() &&
+            !openingUsbAttachment &&
+            const [
+              '/presets',
+              '/photos',
+              '/camera',
+              '/settings',
+              '/profile',
+            ].contains(router.routeInformationProvider.value.uri.path),
+        openPhoto: (photo) => unawaited(router.push<void>('/photo/${photo.id}')),
+        openPreset: (preset, request) => router.go(
+          Uri(
+            path: '/presets',
+            queryParameters: {'openPreset': preset.id, 'request': request},
+          ).toString(),
+        ),
+        message: (text) {
+          final context = rootNavigatorKey.currentContext;
+          if (context != null) {
+            ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+              SnackBar(
+                content: Text(text),
+                duration: const Duration(seconds: 4),
+              ),
+            );
+          }
+        },
+      )..attach();
+    }
     launchServices.attach();
     WidgetsBinding.instance.addObserver(this);
     if (Platform.isAndroid) {
@@ -241,6 +286,7 @@ class _HueviaAppState extends State<HueviaApp> with WidgetsBindingObserver {
       usbAttachments.setMethodCallHandler(null);
     }
     launchServices.dispose();
+    openFiles?.dispose();
     router.routerDelegate.removeListener(routeChanged);
     router.dispose();
     super.dispose();

@@ -204,6 +204,27 @@ class HueviaCore {
     return result;
   }
 
+  /// A system URI has already been streamed into owned storage by the host.
+  /// Validate the receipt before giving its path to any editing operation.
+  Json receivedFile(Json value) {
+    final preset = value['kind'] == 'preset';
+    final path = value['path'], name = value['name'], sha = value['sha256'];
+    if (!{'preset', 'photo'}.contains(value['kind']) ||
+        root.isEmpty ||
+        path is! String ||
+        name is! String ||
+        name.isEmpty ||
+        name.length > 240 ||
+        RegExp(r'[\x00-\x1f\x7f/\\]').hasMatch(name) ||
+        sha is! String ||
+        !RegExp(r'^[0-9a-f]{64}$').hasMatch(sha) ||
+        !p.isWithin(p.join(root, preset ? 'incoming' : 'originals'), path) ||
+        p.basenameWithoutExtension(path) != sha) {
+      throw const AppFailure('外部文件导入结果无效，请重新选择文件。');
+    }
+    return value;
+  }
+
   Future<Json?> pickSubmission({
     required String kind,
     required String owner,
@@ -865,6 +886,41 @@ class AppState extends ChangeNotifier {
     if (!sameOwner()) return null;
     return presets.where((preset) => preset.id == imported.id).firstOrNull ??
         imported;
+  }
+
+  Future<Preset> receivePreset(Json receipt) async {
+    final selected = core.receivedFile(receipt);
+    if (selected['kind'] != 'preset') throw const AppFailure('请选择预设文件。');
+    final owner = session['user']?['id'] as String? ?? '';
+    final revision = _sessionRevision;
+    final result = await core.call('library.import', {
+      'path': selected['path'],
+      'name': selected['name'],
+      'owner': owner,
+    });
+    if (revision != _sessionRevision || session['logoutPending'] == true) {
+      throw const AppFailure('账号已改变，请重新打开预设。');
+    }
+    final record = result['record'];
+    if (record is! Map || record['id'] is! String) {
+      throw const AppFailure('无法确认已导入的预设。');
+    }
+    final preset = Preset(object(record));
+    await refreshLibrary();
+    if (revision != _sessionRevision || session['logoutPending'] == true) {
+      throw const AppFailure('账号已改变，请重新打开预设。');
+    }
+    return preset;
+  }
+
+  Future<Photo> receivePhoto(Json receipt) async {
+    final selected = core.receivedFile(receipt);
+    if (selected['kind'] != 'photo') throw const AppFailure('请选择照片文件。');
+    final path = selected['path'] as String;
+    final existing = photos.where((photo) => photo.path == path).firstOrNull;
+    if (existing != null) return existing;
+    final info = await core.call('media.info', {'path': path});
+    return registerPhoto(path, selected['name'] as String, info);
   }
 
   Future<Photo?> pickPhoto() async {

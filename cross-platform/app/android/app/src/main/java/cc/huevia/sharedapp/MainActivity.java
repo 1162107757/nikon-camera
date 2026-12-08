@@ -55,6 +55,7 @@ public final class MainActivity extends FlutterActivity {
     private NativeUpdates updates;
     private NativeCameraLocation cameraLocation;
     private NativeLegacyFiles legacyFiles;
+    private NativeOpenFiles openFiles;
     private MethodChannel.Result galleryPermission;
     private MethodChannel.Result cameraWifiPermission;
     private static final int CAMERA_WIFI_PERMISSION=49327;
@@ -63,10 +64,13 @@ public final class MainActivity extends FlutterActivity {
     @Override protected void onCreate(Bundle savedState){
         super.onCreate(savedState);
         if(savedState==null)offerUsbAttachment(getIntent(),true);
+        if(savedState==null&&openFiles!=null)openFiles.receive(getIntent());
     }
     @Override public void onNewIntent(Intent intent){
         super.onNewIntent(intent);
+        setIntent(intent);
         offerUsbAttachment(intent,false);
+        if(openFiles!=null)openFiles.receive(intent);
     }
     private void offerUsbAttachment(Intent intent, boolean initial){
         if(usbCamera==null||usbAttachmentChannel==null)return;
@@ -139,6 +143,9 @@ public final class MainActivity extends FlutterActivity {
           }
         }
         messenger=engine.getDartExecutor().getBinaryMessenger();
+        if(prior!=null&&prior!=this)openFiles=prior.openFiles;
+        if(openFiles==null)openFiles=new NativeOpenFiles(getApplicationContext());
+        openFiles.bind(messenger);
         if(photoPrint!=null)photoPrint.closePicker();
         photoPrint=new NativePhotoPrint(this);
         MethodChannel printChannel=new MethodChannel(messenger,"cc.huevia/photo-print");
@@ -347,7 +354,7 @@ public final class MainActivity extends FlutterActivity {
     private void emit(Map<String,Object> value){if(eventTarget!=null){eventTarget.emit(value);return;}EventChannel.EventSink sink=events;if(sink!=null&&!backendClosed.get())try{sink.success(value);}catch(RuntimeException detached){events=null;}}
     private void configureStorageAdapters(){if(runtime==null||messenger==null||isDestroyed())return;if(originalFiles==null){originalFiles=new NativeOriginalFiles(this,runtime);new MethodChannel(messenger,"cc.huevia/file-publication").setMethodCallHandler(originalFiles);}if(albumOperations==null&&gallery!=null)albumOperations=new NativeAlbumOperations(this,runtime,gallery);}
     void stopCameraWork(){for(Map.Entry<String,NativeTaskCancellation> entry:jobs.entrySet()){String id=entry.getKey();if((id.startsWith("camera-")||id.startsWith("download-"))&&entry.getValue().cancelIfActive()){if(camera!=null)camera.cancel(id);}}}
-    void releaseRetainedBackend(){if(!ownsBackend||!backendClosed.compareAndSet(false,true))return;events=null;for(AtomicBoolean flag:jobs.values())flag.set(true);if(gallery!=null)gallery.cancelAll();if(camera!=null){camera.setMaintenanceAllowed(false);camera.closeTransport();camera.setMaintenanceObserver(null);}if(cameraWifiRetention!=null)cameraWifiRetention.close();if(usbCamera!=null)usbCamera.dispose();worker.shutdown();accountWorker.shutdown();publicInternetWorker.shutdown();}
+    void releaseRetainedBackend(){if(!ownsBackend||!backendClosed.compareAndSet(false,true))return;if(openFiles!=null)openFiles.close();events=null;for(AtomicBoolean flag:jobs.values())flag.set(true);if(gallery!=null)gallery.cancelAll();if(camera!=null){camera.setMaintenanceAllowed(false);camera.closeTransport();camera.setMaintenanceObserver(null);}if(cameraWifiRetention!=null)cameraWifiRetention.close();if(usbCamera!=null)usbCamera.dispose();worker.shutdown();accountWorker.shutdown();publicInternetWorker.shutdown();}
     void retireRetainedBackend(){releaseRetainedBackend();ownsBackend=false;}
     @Override public void cleanUpFlutterEngine(FlutterEngine engine){if(ownsBackend&&!NativeConnectionProtection.keepEngine()){events=null;for(AtomicBoolean flag:jobs.values())flag.set(true);if(gallery!=null)gallery.cancelAll();}super.cleanUpFlutterEngine(engine);}
     @Override protected void onActivityResult(int request,int result,android.content.Intent data){

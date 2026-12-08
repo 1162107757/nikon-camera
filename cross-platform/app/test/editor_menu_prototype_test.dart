@@ -10,6 +10,7 @@ import 'package:huevia/editing_viewport.dart';
 import 'package:huevia/curve_control.dart';
 import 'package:huevia/legacy_color_controls.dart';
 import 'package:huevia/retouch_workspace.dart';
+import 'package:huevia/retouch_original_controls.dart';
 import 'package:huevia/split_compare.dart';
 import 'package:huevia/theme.dart';
 
@@ -318,11 +319,35 @@ void main() {
         await tester.tap(
           find.byKey(ValueKey('editor-portrait-section-$section')),
         );
+        await frames(tester, count: 2);
         await untilMenu(tester, () => h.state.embeddedMenuCommit != null);
         expect(find.text('调节').hitTestable(), findsOneWidget);
         expect(h.viewport.zoom, closeTo(zoom, 1e-5));
         expect(h.viewport.focus.dx, closeTo(focus.dx, 1e-5));
         expect(h.viewport.focus.dy, closeTo(focus.dy, 1e-5));
+        final utilities = tester.widgetList<RetouchOriginalUtilityButton>(
+          find.byType(RetouchOriginalUtilityButton),
+        );
+        expect(
+          utilities.where((button) => button.icon == 'undo'),
+          hasLength(1),
+        );
+        expect(
+          utilities.where((button) => button.icon == 'redo'),
+          hasLength(1),
+        );
+        expect(utilities.where((button) => button.icon == 'fit'), hasLength(1));
+        expect(
+          utilities.where((button) => button.icon == 'compare'),
+          hasLength(1),
+        );
+        if (section == 4) {
+          expect(
+            utilities.any((button) => button.semanticLabel == '撤销修补'),
+            true,
+          );
+          expect(utilities.any((button) => button.icon == 'brush'), false);
+        }
       }
       await tester.tap(find.text('调节').hitTestable());
       await untilMenu(

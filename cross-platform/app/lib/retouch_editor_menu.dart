@@ -193,7 +193,10 @@ extension _EditorPortraitMenu on _RetouchWorkspaceState {
       key: const Key('editor-portrait-menu-panel'),
       preferredHeight: 224 + (scale - 1) * 64,
       onCommit: idle && originalPortraitReady ? commitEditorPortrait : null,
-      history: SizedBox(height: 48, child: originalUtilities()),
+      history: SizedBox(
+        height: 48,
+        child: patchMode ? originalPatchUtilities() : originalUtilities(),
+      ),
       child: ColoredBox(
         color: const Color(0xff232b26),
         child: Column(

@@ -1,0 +1,15 @@
+{
+  "build": 317,
+  "flutterCases": 6,
+  "portraitToolbarCases": 1,
+  "existingNavigationCases": 20,
+  "nativeReceiverAssertions": 34,
+  "sharedImportAssertions": 49,
+  "registrationChecks": 30,
+  "dartAnalysis": "No issues found",
+  "deviceResolverTested": false,
+  "iosBuilt": false,
+  "published": false,
+  "sourceCommitBeforeChange": "4a897f4a",
+  "runtimeSourcesMatchFrozenBuild": true
+}

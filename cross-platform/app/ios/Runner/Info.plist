@@ -6,6 +6,23 @@
 	<array><dict><key>CFBundleURLName</key><string>tencentopenapi</string>
 		<key>CFBundleURLSchemes</key><array><string>tencent1105984855</string></array>
 	</dict></array>
+	<key>FlutterDeepLinkingEnabled</key><false/>
+	<key>LSSupportsOpeningDocumentsInPlace</key><false/>
+	<key>CFBundleDocumentTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeName</key><string>Nikon Picture Control</string>
+			<key>CFBundleTypeRole</key><string>Editor</string>
+			<key>LSHandlerRank</key><string>Alternate</string>
+			<key>LSItemContentTypes</key><array><string>cc.huevia.ncp</string><string>cc.huevia.np2</string><string>cc.huevia.np3</string></array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key><string>Photos</string>
+			<key>CFBundleTypeRole</key><string>Editor</string>
+			<key>LSHandlerRank</key><string>Alternate</string>
+			<key>LSItemContentTypes</key><array><string>public.jpeg</string><string>public.png</string><string>public.heic</string><string>public.heif</string><string>org.webmproject.webp</string><string>public.camera-raw-image</string></array>
+		</dict>
+	</array>
 	<key>UTImportedTypeDeclarations</key>
 	<array>
 		<dict>

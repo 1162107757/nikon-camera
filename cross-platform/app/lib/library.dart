@@ -17,8 +17,14 @@ import 'preset_context_menu.dart';
 import 'preset_display_name.dart';
 
 class LibraryPage extends StatefulWidget {
-  const LibraryPage({super.key, required this.state});
+  const LibraryPage({
+    super.key,
+    required this.state,
+    this.openPresetId = '',
+    this.openRequest = '',
+  });
   final AppState state;
+  final String openPresetId, openRequest;
   @override
   State<LibraryPage> createState() => _LibraryPageState();
 }
@@ -198,6 +204,25 @@ class _LibraryPageState extends State<LibraryPage> {
     restoreFilters();
     widget.state.addListener(refreshState);
     if (tab == 1) unawaited(load());
+    openReceivedPreset();
+  }
+
+  void openReceivedPreset() {
+    final id = widget.openPresetId, request = widget.openRequest;
+    if (id.isEmpty || request.isEmpty) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted ||
+          widget.openPresetId != id ||
+          widget.openRequest != request) {
+        return;
+      }
+      final preset = widget.state.presets
+          .where((value) => value.id == id)
+          .firstOrNull;
+      if (preset == null) return;
+      selectSource(0);
+      unawaited(detail(preset));
+    });
   }
 
   void refreshState() {
@@ -232,6 +257,10 @@ class _LibraryPageState extends State<LibraryPage> {
   @override
   void didUpdateWidget(covariant LibraryPage oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.openRequest != widget.openRequest ||
+        oldWidget.openPresetId != widget.openPresetId) {
+      openReceivedPreset();
+    }
     if (oldWidget.state != widget.state) {
       oldWidget.state.removeListener(refreshState);
       widget.state.addListener(refreshState);
