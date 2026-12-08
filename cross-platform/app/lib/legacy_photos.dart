@@ -25,6 +25,7 @@ import 'phone_album_categories.dart';
 import 'phone_album_picker.dart';
 import 'photo_print.dart';
 import 'creative_album_page.dart';
+import 'pending_photo_review.dart';
 
 class PhotosPage extends StatefulWidget {
   const PhotosPage({super.key, required this.state});
@@ -969,6 +970,16 @@ class _PhotosPageState extends State<PhotosPage> with WidgetsBindingObserver {
                               ),
                             ),
                           );
+                        } else if (value == 'review') {
+                          unawaited(
+                            hueRootPage<void>(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) =>
+                                    PendingPhotoReviewPage(state: state),
+                              ),
+                            ),
+                          );
                         } else if (value == 'sort') {
                           sort();
                         } else if (value == 'raw') {
@@ -990,6 +1001,10 @@ class _PhotosPageState extends State<PhotosPage> with WidgetsBindingObserver {
                         }
                       },
                       itemBuilder: (_) => [
+                        const PopupMenuItem(
+                          value: 'review',
+                          child: Text('待复核'),
+                        ),
                         const PopupMenuItem(
                           value: 'collage',
                           child: Text('图片拼接'),

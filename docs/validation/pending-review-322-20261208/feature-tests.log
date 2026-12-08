@@ -1,0 +1,6 @@
+00:00 +0: loading D:/dev/ai-project/nikon-camera/cross-platform/app/test/pending_photo_review_test.dart
+00:00 +0: legacy pending journal completes without modifying original bytes or unrelated records
+00:00 +1: RAW working aliases collapse into the original and clear together after starring
+00:00 +2: native failure retains unfinished records and account switches cannot clear the prior journal
+00:00 +3: review grid supports long press and completion on a compact screen
+00:01 +4: All tests passed!

@@ -9,6 +9,7 @@ import 'domain.dart';
 import 'theme.dart';
 import 'workflow_analysis.dart';
 import 'editor_details.dart';
+import 'pending_photo_review.dart';
 
 class CreativeAlbumPage extends StatefulWidget {
   const CreativeAlbumPage({
@@ -640,6 +641,21 @@ class _CreativeAlbumPageState extends State<CreativeAlbumPage> {
                   message!,
                   style: TextStyle(color: HuePalette.of(context).primary),
                 ),
+              ),
+            if (widget.culling && message != null)
+              TextButton.icon(
+                onPressed: applying || !current
+                    ? null
+                    : () async {
+                        await Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) =>
+                                PendingPhotoReviewPage(state: widget.state),
+                          ),
+                        );
+                      },
+                icon: const Icon(Icons.fact_check_outlined),
+                label: const Text('查看待复核'),
               ),
             if (!loading) ...[
               const SizedBox(height: 18),
