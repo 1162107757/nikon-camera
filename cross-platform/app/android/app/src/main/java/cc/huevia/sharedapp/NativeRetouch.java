@@ -28,7 +28,13 @@ final class NativeRetouch {
                 else if(operation.equals("media.retouchAnalyze")&&("overlay".equals(p.get("mode"))||"hitFace".equals(p.get("mode")))){int[] pixels=new int[image.getWidth()*image.getHeight()];image.getPixels(pixels,0,image.getWidth(),0,0,image.getWidth(),image.getHeight());result=SharedPortraitOverlay.render(json,pixels,image.getWidth(),image.getHeight(),cancel);}
                 else if(operation.equals("media.retouchAnalyze")) {
                     String mode=SharedRuntime.text(p,"mode",16);PhotoLocalEdits local=SharedRetouch.local(p);PhotoPortrait portrait=SharedRetouch.portrait(local,p);
-                    if(mode.equals("face")) {
+                    if(mode.equals("culling")){
+                        Map<String,Object> selected=NativeWorkflowMask.culling(context,image,cancel);
+                        runtime.guardOwner(owner);runtime.validateSource(source.getPath(),identity);return SharedJson.encode(selected);
+                    }else if(mode.equals("selection")) {
+                        Map<String,Object> selection=NativeWorkflowMask.analyze(context,image,SharedRuntime.text(p,"region",16),cancel);
+                        runtime.guardOwner(owner);runtime.validateSource(source.getPath(),identity);return SharedJson.encode(selection);
+                    }else if(mode.equals("face")) {
                         List<PhotoPortrait.Face> found=PhotoPortraitDetection.detect(image,cancel);
                         if(!found.isEmpty())found=PhotoFaceSkinMask.refine(context,image,PhotoFaceLandmarks.refine(context,image,found,cancel),cancel);
                         List<PhotoPortrait.Face> retained=new ArrayList<>();for(PhotoPortrait.Face candidate:found){for(PhotoPortrait.Face old:portrait.faces())if(Math.hypot(old.cx-candidate.cx,old.cy-candidate.cy)<Math.max(old.rx,candidate.rx)*.7){candidate=candidate.withSettings(old.settings).withRetouch(old.retouch).withTone(old.tone).withStrokes(old.strokes).withEnabled(old.enabled).withBodySkinMask(old.bodySkinMask);break;}retained.add(candidate);}found=retained;

@@ -90,7 +90,6 @@ final class SharedCameraLiveDiscovery {
         if(nikonQueue!=null){
             queueScope=p.containsKey("queueScope")?queueScope(p):"cameraQueue";
         }
-        if(format.equals("mixed")&&nikonQueue==null)throw new IOException("当前连接不支持同时接收 JPEG 和 RAW。");
         if(p.containsKey("cameraId")&&!cameraId.equals(p.get("cameraId")))throw new IOException("相机身份已改变，未开始边拍边传。");
         Object cursor=p.get("cursor");
         boolean savedNewBaseline=false;
@@ -221,8 +220,8 @@ final class SharedCameraLiveDiscovery {
         if(expected!=null&&!expected.equals(key))markUnavailable(handle,"changed");
         Ready previousReady=ready.get(handle);if(previousReady!=null&&!previousReady.key.equals(key))markUnavailable(handle,"changed");
         Baseline old=baseline.get(handle);
-        PhotoFormat actual=SharedCamera.photoFormat(info),selected=format.equals("raw")?PhotoFormat.NEF:PhotoFormat.JPEG;
-        if(actual!=selected){
+        PhotoFormat actual=SharedCamera.photoFormat(info),selected=format.equals("mixed")?actual:format.equals("raw")?PhotoFormat.NEF:PhotoFormat.JPEG;
+        if(actual!=selected||actual!=PhotoFormat.NEF&&actual!=PhotoFormat.JPEG){
             boolean fresh=old==null||!old.key.isEmpty()&&!old.key.equals(key);
             if(fresh&&!key.equals(acknowledged.get(handle))){
                 if(format.equals("raw")&&info.filename().toLowerCase(java.util.Locale.ROOT).matches(".*\\.(nrw|dng|arw|cr2|cr3|raf|rw2|orf|pef|srw)"))unsupportedRawCount++;

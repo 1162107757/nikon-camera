@@ -21,7 +21,9 @@ class _LegacyFilterWindow {
 }
 
 extension _LegacyFilterWorkspace on _EditorPageState {
-  Widget filterDock() => _LegacyFilterDock(editor: this);
+  Widget filterDock() => creativeController != null
+      ? creativeDock()
+      : _LegacyFilterDock(editor: this);
   Widget workbenchFilterDock() =>
       _LegacyFilterDock(editor: this, workbench: true);
 

@@ -9,6 +9,7 @@ import 'camera_transfer.dart';
 import 'domain.dart';
 import 'theme.dart';
 import 'widgets.dart';
+import 'capture_plans.dart';
 
 /// Compatibility entry used by the project page; the content is also embeddable
 /// directly in the Sync host without adding a nested scrolling surface.
@@ -67,6 +68,31 @@ class CameraLivePanel extends StatefulWidget {
 class _CameraLivePanelState extends State<CameraLivePanel> {
   bool checking = false;
   bool recordsOpening = false;
+  @override
+  void initState() {
+    super.initState();
+    widget.state.addListener(restorePlan);
+    restorePlan();
+  }
+
+  void restorePlan() => unawaited(restoreCapturePlanFormat(widget.state));
+
+  @override
+  void didUpdateWidget(CameraLivePanel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.state, widget.state)) {
+      oldWidget.state.removeListener(restorePlan);
+      widget.state.addListener(restorePlan);
+      restorePlan();
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.state.removeListener(restorePlan);
+    super.dispose();
+  }
+
   String get selected => widget.projectId.isNotEmpty
       ? widget.projectId
       : widget.state.cameraLive.projectId;
@@ -77,6 +103,8 @@ class _CameraLivePanelState extends State<CameraLivePanel> {
   bool get hasPreset => widget.hasPreset;
 
   Future<void> start() async {
+    await restoreCapturePlanFormat(widget.state);
+    if (!mounted) return;
     if (!widget.enabled || checking || selected.isEmpty) return;
     final state = widget.state;
     final selectedProject = selected,
@@ -714,7 +742,8 @@ class _CameraLivePanelState extends State<CameraLivePanel> {
           final height = (bounds.maxWidth * .75)
               .clamp(minimumHeight, 280.0)
               .toDouble();
-          return Column(
+          final column = Column(
+            mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Row(
@@ -757,9 +786,28 @@ class _CameraLivePanelState extends State<CameraLivePanel> {
                 ],
               ),
               const SizedBox(height: 8),
-              const Text(
-                '传输格式',
-                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+              Row(
+                children: [
+                  const Expanded(
+                    child: Text(
+                      '传输格式',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  TextButton.icon(
+                    onPressed: () => hueRootPage<void>(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => CapturePlansPage(state: widget.state),
+                      ),
+                    ),
+                    icon: const Icon(Icons.camera_enhance_outlined, size: 18),
+                    label: const Text('拍摄方案'),
+                  ),
+                ],
               ),
               const SizedBox(height: 6),
               if (widget.nikonSendQueue)
@@ -775,6 +823,10 @@ class _CameraLivePanelState extends State<CameraLivePanel> {
                     ButtonSegment(
                       value: CameraLiveFormat.raw,
                       label: Text('RAW 原片'),
+                    ),
+                    ButtonSegment(
+                      value: CameraLiveFormat.mixed,
+                      label: Text('JPEG + RAW'),
                     ),
                   ],
                   selected: {live.selectedFormat},
@@ -917,6 +969,11 @@ class _CameraLivePanelState extends State<CameraLivePanel> {
               ],
             ],
           );
+          // Sync normally supplies an unbounded scroll host. Project panels can
+          // be height constrained; let long reconnect notices remain reachable.
+          return bounds.hasBoundedHeight
+              ? SingleChildScrollView(child: column)
+              : column;
         },
       );
       if (!widget.embedded) {

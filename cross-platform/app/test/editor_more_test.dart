@@ -19,6 +19,9 @@ void main() {
       '全部滤镜',
       '快速优化',
       '照片配方',
+      '调色配方卡',
+      '智能局部预设',
+      '预设体检',
       '精细构图',
       '复制调色',
       '撤销复制',
@@ -27,7 +30,26 @@ void main() {
       '还原原图',
       '删除照片',
     ]);
-    expect(all.map((e) => e.group), [0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 2, 2, 3]);
+    expect(all.map((e) => e.group), [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      1,
+      1,
+      1,
+      2,
+      2,
+      3,
+    ]);
     final scope = rows(
       const EditorMoreState(
         showFavourite: false,

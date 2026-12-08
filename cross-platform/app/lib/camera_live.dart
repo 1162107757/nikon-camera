@@ -5,6 +5,7 @@ import 'package:path/path.dart' as p;
 
 import 'domain.dart';
 import 'project_presets_model.dart';
+import 'capture_plans.dart';
 
 class _LiveOperationFailure extends AppFailure {
   _LiveOperationFailure(this.operation, Object failure) : super('$failure');
@@ -643,6 +644,12 @@ class CameraLive extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> _receive(Json item, int generation) async {
+    final capturePlan = await activeCapturePlan(state)
+        .catchError((Object failure) {
+          capturePlanNotice(state).value = '拍摄方案设置暂不可用，原片继续接收：$failure';
+          return null;
+        });
+    _check(generation);
     final raw = item['raw'] == true;
     if (_sessionFormat != CameraLiveFormat.mixed &&
         raw != (_sessionFormat == CameraLiveFormat.raw)) {
@@ -687,8 +694,22 @@ class CameraLive extends ChangeNotifier with WidgetsBindingObserver {
     _check(generation);
     final imported = await state.registerPhoto(path, name, info);
     _check(generation);
+    var planReady = false;
+    if (capturePlan != null) {
+      try {
+        await rememberCapturePlan(state, imported, capturePlan);
+        planReady = true;
+      } catch (failure) {
+        capturePlanNotice(state).value = '方案暂存失败，原片已保留：$failure';
+      }
+      _check(generation);
+    }
     _update(
-      await _call('project.live.commit', {...receipt, ..._lease}, generation),
+      await _call('project.live.commit', {
+        ...receipt,
+        ..._lease,
+        if (planReady) 'creativePlan': true,
+      }, generation),
     );
     latestPhoto = imported;
     _latestPreviewPath = raw ? null : path;
@@ -719,6 +740,7 @@ class CameraLive extends ChangeNotifier with WidgetsBindingObserver {
         // The committed RAW is valid even when an optional preview is unavailable.
       }
     }
+    if (planReady) unawaited(resumeCapturePlans(state));
   }
 
   void _observedDisconnect() {

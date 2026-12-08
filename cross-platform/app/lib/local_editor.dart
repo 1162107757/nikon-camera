@@ -27,7 +27,8 @@ extension _LocalWorkspace on _EditorPageState {
       displayedOverlay!['sourceHeight'] is num &&
       displayedOverlay!['outputWidth'] is num &&
       displayedOverlay!['outputHeight'] is num &&
-      ((selectedRegion!['strokes'] as List? ?? const []).isNotEmpty ||
+      (selectedRegion!['automatic'] == true ||
+          (selectedRegion!['strokes'] as List? ?? const []).isNotEmpty ||
           (selectedRegion!['shapes'] as List? ?? const []).isNotEmpty) &&
       displayedRevision == revision;
 
@@ -347,6 +348,10 @@ extension _LocalWorkspace on _EditorPageState {
   }
 
   Future<void> leaveEditor() async {
+    if (creativeController != null) {
+      closeCreative(false);
+      return;
+    }
     if (embeddedMenuMode == 8) {
       await switchPortraitMenuMode(1);
       return;

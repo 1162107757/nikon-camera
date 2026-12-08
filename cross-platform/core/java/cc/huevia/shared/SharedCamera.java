@@ -966,7 +966,7 @@ public final class SharedCamera {
                 "nikonSendQueue",active&&usesNikonHotspotTransfer(),
                 "hotspotAlbumDenied",active&&nikonHotspotAlbumDenied,
                 "hotspotPairingAvailable",active&&phoneHotspot&&!photos&&client instanceof PtpIpClient&&PtpIpClient.supportsNikonWifiPairing(device),
-                "supportsLive",supportsLive,"liveFormats",supportsLive?Arrays.asList("jpeg","raw"):Collections.emptyList(),
+                "supportsLive",supportsLive,"liveFormats",supportsLive?Arrays.asList("jpeg","raw","mixed"):Collections.emptyList(),
                 "liveRawFormat",supportsLive?"NEF":"","live",live!=null);
     }
     private boolean isNikonPhoneHotspot(){

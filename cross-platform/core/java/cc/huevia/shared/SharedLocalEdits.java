@@ -82,7 +82,7 @@ public final class SharedLocalEdits {
         List<Object> strokes=new ArrayList<>(),shapes=new ArrayList<>();
         for(PhotoPortrait.Stroke stroke:r.strokes){List<Double> points=new ArrayList<>();for(double point:stroke.points())points.add(point);strokes.add(SharedRuntime.map("points",points,"radius",stroke.radius,"feather",stroke.feather,"erase",stroke.erase));}
         for(SelectionShape shape:r.shapes)shapes.add(SharedRuntime.map("kind",shape.kind.name().toLowerCase(Locale.ROOT),"left",shape.left,"top",shape.top,"right",shape.right,"bottom",shape.bottom,"feather",shape.feather,"subtract",shape.subtract,"strokeIndex",shape.strokeIndex));
-        return SharedRuntime.map("id",r.id,"name",r.name,"enabled",r.enabled,"amount",r.amount,"inverted",r.inverted,"strokes",strokes,"shapes",shapes,"adjustments",adjustments(r.adjustments),"hasPortrait",!r.portrait.isEmpty(),"hasSkinMask",r.skinMask!=null);
+        return SharedRuntime.map("id",r.id,"name",r.name,"enabled",r.enabled,"amount",r.amount,"inverted",r.inverted,"strokes",strokes,"shapes",shapes,"adjustments",adjustments(r.adjustments),"hasPortrait",!r.portrait.isEmpty(),"hasSkinMask",r.skinMask!=null,"automatic",r.automatic());
     }
     private static AdjustmentRegion region(Map<String,Object> p,AdjustmentRegion old)throws IOException {
         String id=p.containsKey("id")?SharedRuntime.text(p,"id",64):old==null?UUID.randomUUID().toString():old.id;
@@ -114,8 +114,16 @@ public final class SharedLocalEdits {
             }
             settings=new SharedRecipe(SharedJson.encode(merged)).adjustments;
         }
+        PhotoPortrait.BodySkinMask coverage=old==null?null:old.skinMask;
+        if(p.containsKey("coverage")){
+            if(!id.startsWith("auto_"))throw new IOException("自动选区标识无效。");
+            byte[] bytes;try{bytes=Base64.getDecoder().decode(SharedRuntime.text(p,"coverage",24000));}catch(IllegalArgumentException bad){throw new IOException("自动选区数据无效。",bad);}
+            if(bytes.length!=PhotoPortrait.BodySkinMask.SIZE*PhotoPortrait.BodySkinMask.SIZE)throw new IOException("自动选区尺寸无效。");
+            int covered=0;for(byte b:bytes)if((b&255)>32)covered++;if(covered<16)throw new IOException("未找到可用的选区，请选择其他区域。");
+            coverage=new PhotoPortrait.BodySkinMask(bytes);
+        }
         return new AdjustmentRegion(id,name,bool(p,"enabled",old==null||old.enabled),number(p,"amount",old==null?1:old.amount),strokes,settings,
-            old==null?PhotoPortrait.NONE:old.portrait,old==null?PhotoPortrait.Settings.NONE:old.skinSettings,old==null?null:old.skinMask,shapes,bool(p,"inverted",old!=null&&old.inverted));
+            old==null?PhotoPortrait.NONE:old.portrait,old==null?PhotoPortrait.Settings.NONE:old.skinSettings,coverage,shapes,bool(p,"inverted",old!=null&&old.inverted));
     }
     private static List<?> list(Object value,int maximum,String name)throws IOException {if(!(value instanceof List)||((List<?>)value).size()>maximum)throw new IOException(name+"数据无效或超限。");return (List<?>)value;}
     private static int index(Map<String,Object> p,int count)throws IOException {

@@ -1,0 +1,158 @@
+00:00 +0: loading D:/dev/ai-project/nikon-camera/cross-platform/app/test/editor_more_test.dart
+00:00 +0: D:/dev/ai-project/nikon-camera/cross-platform/app/test/editor_more_test.dart: Original photo actions retain source ordering, scope hints and conditional groups
+00:00 +1: D:/dev/ai-project/nikon-camera/cross-platform/app/test/editor_more_test.dart: Quick presets use original absolute coefficients and preserve unrelated editing
+00:00 +2: D:/dev/ai-project/nikon-camera/cross-platform/app/test/editor_more_test.dart: Header uses full 48 target and original menu is anchored and scrollable at large text
+00:00 +3: D:/dev/ai-project/nikon-camera/cross-platform/app/test/editor_more_test.dart: An open menu closes when its photo owner becomes invalid
+00:00 +4: loading D:/dev/ai-project/nikon-camera/cross-platform/app/test/batch_export_test.dart
+00:02 +4: D:/dev/ai-project/nikon-camera/cross-platform/app/test/batch_export_test.dart: Batch freezes every recipe before export and retains per-photo adjustments
+00:02 +5: D:/dev/ai-project/nikon-camera/cross-platform/app/test/batch_export_test.dart: A new current-effect export snapshots fresh edits after the previous export completed
+00:02 +6: D:/dev/ai-project/nikon-camera/cross-platform/app/test/batch_export_test.dart: Current-effect export cannot silently replace the selected photos with a unified preset
+00:02 +7: D:/dev/ai-project/nikon-camera/cross-platform/app/test/batch_export_test.dart: RAW current-effect export reuses the existing developed photo and its saved adjustments
+00:02 +8: D:/dev/ai-project/nikon-camera/cross-platform/app/test/batch_export_test.dart: Batch retries failures without repeating completed outputs or changing frozen settings
+00:02 +9: D:/dev/ai-project/nikon-camera/cross-platform/app/test/batch_export_test.dart: Cancellation keeps completed outputs and resumes only remaining photos
+00:02 +10: D:/dev/ai-project/nikon-camera/cross-platform/app/test/batch_export_test.dart: Changing account prevents remaining exports and all later retries
+00:02 +11: D:/dev/ai-project/nikon-camera/cross-platform/app/test/batch_export_test.dart: Batch refuses duplicate sources and an unbounded selection
+00:02 +12: D:/dev/ai-project/nikon-camera/cross-platform/app/test/batch_export_test.dart: Batch RAW preparation carries the persisted JPEG reference into the current private root
+00:02 +13: D:/dev/ai-project/nikon-camera/cross-platform/app/test/batch_export_test.dart: Album selection groups photos and opens a full-page batch with fixed actions at (Size(375.0, 812.0), 1.0)
+00:03 +14: D:/dev/ai-project/nikon-camera/cross-platform/app/test/batch_export_test.dart: Album selection groups photos and opens a full-page batch with fixed actions at (Size(375.0, 812.0), 2.0)
+00:04 +15: D:/dev/ai-project/nikon-camera/cross-platform/app/test/batch_export_test.dart: Album selection groups photos and opens a full-page batch with fixed actions at (Size(812.0, 375.0), 2.0)
+00:04 +16: loading D:/dev/ai-project/nikon-camera/cross-platform/app/test/camera_live_test.dart
+00:05 +16: D:/dev/ai-project/nikon-camera/cross-platform/app/test/camera_live_test.dart: Foreground camera live USB JPEG receives once and soft stop retains the session
+00:05 +17: D:/dev/ai-project/nikon-camera/cross-platform/app/test/camera_live_test.dart: Foreground camera live USB NEF receives once and soft stop retains the session
+00:05 +18: D:/dev/ai-project/nikon-camera/cross-platform/app/test/camera_live_test.dart: Foreground camera live USB unplug pauses and requires explicit trusted resume for the new session
+00:05 +19: D:/dev/ai-project/nikon-camera/cross-platform/app/test/camera_live_test.dart: Foreground camera live Arming ignores existing inventory; repeated new shots save and process once
+00:05 +20: D:/dev/ai-project/nikon-camera/cross-platform/app/test/camera_live_test.dart: Foreground camera live Nikon phone hotspot resumes a JPEG task and saves both formats
+00:05 +21: D:/dev/ai-project/nikon-camera/cross-platform/app/test/camera_live_test.dart: Foreground camera live RAW selection freezes the run, ignores the JPEG companion and preserves a NEF preview source
+00:05 +22: D:/dev/ai-project/nikon-camera/cross-platform/app/test/camera_live_test.dart: Foreground camera live JPEG remains the default and never receives a RAW companion
+00:05 +23: D:/dev/ai-project/nikon-camera/cross-platform/app/test/camera_live_test.dart: Foreground camera live Unavailable RAW capability and a different durable format are rejected before watching
+00:05 +24: D:/dev/ai-project/nikon-camera/cross-platform/app/test/camera_live_test.dart: Foreground camera live RAW waiting reports JPEG-only captures and an optional preview failure never loses the original
+00:05 +25: D:/dev/ai-project/nikon-camera/cross-platform/app/test/camera_live_test.dart: Foreground camera live Only the exact pending camera RPC is exposed for reconnect cleanup
+00:05 +26: D:/dev/ai-project/nikon-camera/cross-platform/app/test/camera_live_test.dart: Foreground camera live Transport loss retires only the old run and late work cannot stop a new session
+00:05 +27: D:/dev/ai-project/nikon-camera/cross-platform/app/test/camera_live_test.dart: Foreground camera live Starting freezes format and a retired late watcher cannot clear a newer producer
+00:05 +28: D:/dev/ai-project/nikon-camera/cross-platform/app/test/camera_live_test.dart: Foreground camera live A verified new connection unlocks explicit resume without attaching or changing the journal
+00:05 +29: D:/dev/ai-project/nikon-camera/cross-platform/app/test/camera_live_test.dart: Foreground camera live Restoring once during held old processing lets explicit resume finish after that boundary
+00:05 +30: D:/dev/ai-project/nikon-camera/cross-platform/app/test/camera_live_test.dart: Foreground camera live Changing owner after transport retirement clears only the old local presentation
+00:05 +31: D:/dev/ai-project/nikon-camera/cross-platform/app/test/camera_live_test.dart: Foreground camera live Transport retirement keeps the received original and closes only its own preset task boundary
+00:05 +32: D:/dev/ai-project/nikon-camera/cross-platform/app/test/camera_live_test.dart: Foreground camera live Disconnect retires the local producer; explicit trusted resume restores its cursor
+00:05 +33: D:/dev/ai-project/nikon-camera/cross-platform/app/test/camera_live_test.dart: Foreground camera live Untrusted reconnect is blocked instead of merging another camera session
+00:05 +34: D:/dev/ai-project/nikon-camera/cross-platform/app/test/camera_live_test.dart: Foreground camera live Stop drains the current download without disconnecting or releasing its receive lease
+00:05 +35: D:/dev/ai-project/nikon-camera/cross-platform/app/test/camera_live_test.dart: Foreground camera live An explicit disconnect can still cancel the exact in-flight camera transaction
+00:05 +36: D:/dev/ai-project/nikon-camera/cross-platform/app/test/camera_live_test.dart: Foreground camera live Explicit disconnect upgrades a draining soft stop and its late cancel reply cannot change a new session
+00:05 +37: D:/dev/ai-project/nikon-camera/cross-platform/app/test/camera_live_test.dart: Foreground camera live Stop drains a held discovery poll without accepting another photo or closing its session
+00:05 +38: D:/dev/ai-project/nikon-camera/cross-platform/app/test/camera_live_test.dart: Foreground camera live An explicit replacement can retire a draining stop without letting its old cleanup stop the new live session
+00:05 +39: D:/dev/ai-project/nikon-camera/cross-platform/app/test/camera_live_test.dart: Foreground camera live A draining stop skips its old watch when Native has already replaced the camera session
+00:05 +40: D:/dev/ai-project/nikon-camera/cross-platform/app/test/camera_live_test.dart: Foreground camera live Owner changes invalidate in-flight work before registration or project commit
+00:05 +41: D:/dev/ai-project/nikon-camera/cross-platform/app/test/camera_live_test.dart: Foreground camera live An inactive permission overlay preserves the active receive and never cancels its camera job
+00:05 +42: D:/dev/ai-project/nikon-camera/cross-platform/app/test/camera_live_test.dart: Foreground camera live Switching projects commits the in-flight photo to the old project
+00:05 +43: D:/dev/ai-project/nikon-camera/cross-platform/app/test/camera_live_test.dart: Foreground camera live Unprotected usb background drains and commits a download before pausing discovery
+00:05 +44: D:/dev/ai-project/nikon-camera/cross-platform/app/test/camera_live_test.dart: Foreground camera live Unprotected wifi background drains and commits a download before pausing discovery
+00:05 +45: D:/dev/ai-project/nikon-camera/cross-platform/app/test/camera_live_test.dart: Foreground camera live An in-flight poll drains in background without downloading its new candidate
+00:05 +46: D:/dev/ai-project/nikon-camera/cross-platform/app/test/camera_live_test.dart: Foreground camera live Going to background while arming retains the original watch and project lease
+00:05 +47: D:/dev/ai-project/nikon-camera/cross-platform/app/test/camera_live_test.dart: Foreground camera live Foreground recovery verifies journal, continues Nikon queue and deduplicates receipts (retired=false)
+00:05 +48: D:/dev/ai-project/nikon-camera/cross-platform/app/test/camera_live_test.dart: Foreground camera live Foreground recovery verifies journal, continues Nikon queue and deduplicates receipts (retired=true)
+00:05 +49: D:/dev/ai-project/nikon-camera/cross-platform/app/test/camera_live_test.dart: Foreground camera live Other camera, untrusted identity and a manually stopped producer cannot auto-resume
+00:05 +50: D:/dev/ai-project/nikon-camera/cross-platform/app/test/camera_live_test.dart: Foreground camera live Automatic recovery rejects a journal that has since acquired a different watch
+00:05 +51: D:/dev/ai-project/nikon-camera/cross-platform/app/test/camera_live_test.dart: Foreground camera live Background pauses discovery; foreground reconciliation receives missed notifications
+00:05 +52: D:/dev/ai-project/nikon-camera/cross-platform/app/test/camera_live_test.dart: Foreground camera live Receipt from an old watch never enters the album and blocks automatic retry
+00:05 +53: D:/dev/ai-project/nikon-camera/cross-platform/app/test/camera_live_test.dart: Foreground camera live An existing durable producer requires explicit resume
+00:05 +54: D:/dev/ai-project/nikon-camera/cross-platform/app/test/camera_live_test.dart: Foreground camera live Stopping during watch creation compensates its late native success
+00:05 +55: D:/dev/ai-project/nikon-camera/cross-platform/app/test/camera_live_test.dart: Foreground camera live Stopping during durable start compensates its late token and active journal
+00:05 +56: D:/dev/ai-project/nikon-camera/cross-platform/app/test/camera_live_test.dart: Foreground camera live A lost cancel response still retires the durable producer
+00:05 +57: D:/dev/ai-project/nikon-camera/cross-platform/app/test/camera_live_test.dart: Foreground camera live A connected camera verification error pauses instead of redownloading forever
+00:05 +58: D:/dev/ai-project/nikon-camera/cross-platform/app/test/camera_live_test.dart: Foreground camera live No default preset receives originals; later defaults only affect new candidates
+00:05 +59: D:/dev/ai-project/nikon-camera/cross-platform/app/test/camera_live_test.dart: Foreground camera live Starting without a default preset remains available
+00:06 +60: D:/dev/ai-project/nikon-camera/cross-platform/app/test/camera_live_test.dart: Foreground camera live Disconnected live capture offers reconnection without discarding its journal
+══╡ EXCEPTION CAUGHT BY RENDERING LIBRARY ╞═════════════════════════════════════════════════════════
+The following assertion was thrown during layout:
+A RenderFlex overflowed by 5.0 pixels on the bottom.
+
+The overflowing RenderFlex has an orientation of Axis.vertical.
+The edge of the RenderFlex that is overflowing has been marked in the rendering with a yellow and
+black striped pattern. This is usually caused by the contents being too big for the RenderFlex.
+Consider applying a flex factor (e.g. using an Expanded widget) to force the children of the
+RenderFlex to fit within the available space instead of being sized to their natural size.
+This is considered an error condition because it indicates that there is content that cannot be
+seen. If the content is legitimately bigger than the available space, consider clipping it with a
+ClipRect widget before putting it in the flex, or using a scrollable container rather than a Flex,
+like a ListView.
+The specific RenderFlex in question is: RenderFlex#f651c DISPOSED OVERFLOWING:
+  creator: MultiChildRenderObjectElement#c898e(DEFUNCT) ←
+    _LayoutBuilderElement<BoxConstraints>#dc8a0(DEFUNCT) ←
+    SingleChildRenderObjectElement#2786c(DEFUNCT) ← StatefulElement#034fa(DEFUNCT) ←
+    StatefulElement#a097c(DEFUNCT) ← SingleChildRenderObjectElement#0c703(DEFUNCT) ←
+    InheritedElement#b4fd1(DEFUNCT) ← StatefulElement#d760d(DEFUNCT) ←
+    SingleChildRenderObjectElement#5d97c(DEFUNCT) ←
+    _NotificationElement<LayoutChangedNotification>#2a334(DEFUNCT) ←
+    SingleChildRenderObjectElement#48bdf(DEFUNCT) ← StatelessElement#05673(DEFUNCT) ← ⋯
+  parentData: offset=Offset(0.0, 0.0) (can use size)
+  constraints: BoxConstraints(0.0<=w<=800.0, 0.0<=h<=576.0)
+  size: Size(800.0, 576.0)
+  direction: vertical
+  mainAxisAlignment: start
+  mainAxisSize: max
+  crossAxisAlignment: stretch
+  verticalDirection: down
+  spacing: 0.0
+◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤
+════════════════════════════════════════════════════════════════════════════════════════════════════
+00:06 +60 -1: D:/dev/ai-project/nikon-camera/cross-platform/app/test/camera_live_test.dart: Foreground camera live Disconnected live capture offers reconnection without discarding its journal [E]
+  Test failed. See exception logs above.
+  The test description was: Disconnected live capture offers reconnection without discarding its journal
+
+══╡ EXCEPTION CAUGHT BY WIDGET INSPECTOR ╞══════════════════════════════════════════════════════════
+The following assertion was thrown:
+Looking up a deactivated widget's ancestor is unsafe.
+At this point the state of the widget's element tree is no longer stable.
+To safely refer to a widget's ancestor in its dispose() method, save a reference to the ancestor by
+calling dependOnInheritedWidgetOfExactType() in the widget's didChangeDependencies() method.
+
+When the exception was thrown, this was the stack:
+#0      Element._debugCheckStateIsActiveForAncestorLookup.<anonymous closure> (package:flutter/src/widgets/framework.dart:5062:9)
+#1      Element._debugCheckStateIsActiveForAncestorLookup (package:flutter/src/widgets/framework.dart:5076:6)
+#2      Element.visitAncestorElements (package:flutter/src/widgets/framework.dart:5187:12)
+#3      _describeRelevantUserCode (package:flutter/src/widgets/widget_inspector.dart:4342:13)
+#4      _parseDiagnosticsNode (package:flutter/src/widgets/widget_inspector.dart:4261:12)
+#5      debugTransformDebugCreator (package:flutter/src/widgets/widget_inspector.dart:4240:21)
+#6      _FlutterErrorDetailsNode.builder (package:flutter/src/foundation/assertions.dart:1300:31)
+#7      DiagnosticableNode.getProperties (package:flutter/src/foundation/diagnostics.dart:2943:68)
+#8      TextTreeRenderer._debugRender (package:flutter/src/foundation/diagnostics.dart:1270:63)
+#9      TextTreeRenderer.render (package:flutter/src/foundation/diagnostics.dart:1137:14)
+#10     FlutterError.dumpErrorToConsole (package:flutter/src/foundation/assertions.dart:1030:13)
+#11     _defaultTestExceptionReporter (package:flutter_test/src/test_exception_reporter.dart:29:16)
+#12     TestWidgetsFlutterBinding._createTestCompletionHandler.<anonymous closure> (package:flutter_test/src/binding.dart:1714:28)
+<asynchronous suspension>
+(elided 8 frames from dart:async and package:stack_trace)
+
+This exception was caught while trying to describe the user-relevant code of another error.
+════════════════════════════════════════════════════════════════════════════════════════════════════
+══╡ EXCEPTION CAUGHT BY WIDGET INSPECTOR ╞══════════════════════════════════════════════════════════
+The following assertion was thrown:
+Looking up a deactivated widget's ancestor is unsafe.
+At this point the state of the widget's element tree is no longer stable.
+To safely refer to a widget's ancestor in its dispose() method, save a reference to the ancestor by
+calling dependOnInheritedWidgetOfExactType() in the widget's didChangeDependencies() method.
+
+When the exception was thrown, this was the stack:
+#0      Element._debugCheckStateIsActiveForAncestorLookup.<anonymous closure> (package:flutter/src/widgets/framework.dart:5062:9)
+#1      Element._debugCheckStateIsActiveForAncestorLookup (package:flutter/src/widgets/framework.dart:5076:6)
+#2      Element.visitAncestorElements (package:flutter/src/widgets/framework.dart:5187:12)
+#3      _describeRelevantUserCode (package:flutter/src/widgets/widget_inspector.dart:4342:13)
+#4      _parseDiagnosticsNode (package:flutter/src/widgets/widget_inspector.dart:4261:12)
+#5      debugTransformDebugCreator (package:flutter/src/widgets/widget_inspector.dart:4240:21)
+#6      _FlutterErrorDetailsNode.builder (package:flutter/src/foundation/assertions.dart:1300:31)
+#7      DiagnosticableNode.emptyBodyDescription (package:flutter/src/foundation/diagnostics.dart:2939:45)
+#8      TextTreeRenderer._debugRender (package:flutter/src/foundation/diagnostics.dart:1307:14)
+#9      TextTreeRenderer.render (package:flutter/src/foundation/diagnostics.dart:1137:14)
+#10     FlutterError.dumpErrorToConsole (package:flutter/src/foundation/assertions.dart:1030:13)
+#11     _defaultTestExceptionReporter (package:flutter_test/src/test_exception_reporter.dart:29:16)
+#12     TestWidgetsFlutterBinding._createTestCompletionHandler.<anonymous closure> (package:flutter_test/src/binding.dart:1714:28)
+<asynchronous suspension>
+(elided 8 frames from dart:async and package:stack_trace)
+
+This exception was caught while trying to describe the user-relevant code of another error.
+════════════════════════════════════════════════════════════════════════════════════════════════════
+00:06 +60 -1: D:/dev/ai-project/nikon-camera/cross-platform/app/test/camera_live_test.dart: Foreground camera live Live reception card fits a narrow screen with large text and exposes stop
+00:06 +61 -1: Some tests failed.
+
+Failing tests:
+  D:/dev/ai-project/nikon-camera/cross-platform/app/test/camera_live_test.dart: Foreground camera live Disconnected live capture offers reconnection without discarding its journal

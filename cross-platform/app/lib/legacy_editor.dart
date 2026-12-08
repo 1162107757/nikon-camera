@@ -601,10 +601,14 @@ extension _LegacyWorkspace on _EditorPageState {
       child: Row(
         children: [
           EditorHeaderButton(
-            icon: embeddedTool == null || embeddedMenuMode == 8
+            icon: creativeController != null
+                ? HueIconKind.back
+                : embeddedTool == null || embeddedMenuMode == 8
                 ? HueIconKind.close
                 : HueIconKind.back,
-            label: embeddedTool == null || embeddedMenuMode == 8
+            label: creativeController != null
+                ? '返回上一级工具'
+                : embeddedTool == null || embeddedMenuMode == 8
                 ? '返回相册'
                 : '返回上一级工具',
             onPressed: embeddedMenuMode == 8
@@ -810,13 +814,16 @@ extension _LegacyWorkspace on _EditorPageState {
                     contentRect: histogramContentRect,
                   ),
                   warning:
-                      histogram.visible &&
-                          histogram.warningCurrent &&
-                          !histogram.updating &&
-                          displayedRevision == revision
-                      ? histogram.warning
-                      : null,
-                  warningRect: histogramContentRect,
+                      creativeController?.overlay ??
+                      (histogram.visible &&
+                              histogram.warningCurrent &&
+                              !histogram.updating &&
+                              displayedRevision == revision
+                          ? histogram.warning
+                          : null),
+                  warningRect: creativeController?.overlay != null
+                      ? const Rect.fromLTWH(0, 0, 1, 1)
+                      : histogramContentRect,
                   warningCorner:
                       (object(recipe.data['border'] ?? {})['template']
                                   as int? ??
@@ -1018,6 +1025,7 @@ extension _LegacyWorkspace on _EditorPageState {
 
   void selectWorkspaceMode(int next) {
     if (!toolsEnabled) return;
+    if (creativeController != null) closeCreative(false);
     if (next == 10) {
       unawaited(openLegacyTools(lighting: true));
       return;

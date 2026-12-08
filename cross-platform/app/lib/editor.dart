@@ -51,6 +51,9 @@ import 'editor_histogram_controller.dart';
 import 'album_operations.dart';
 import 'latest_preview_queue.dart';
 import 'editing_detail_preview.dart';
+import 'creative_workflows.dart';
+import 'editor_creative_controller.dart';
+import 'editor_creative_dock.dart';
 
 part 'legacy_editor.dart';
 part 'editor_filter_dock.dart';
@@ -66,6 +69,7 @@ part 'editor_adjustment_slider.dart';
 part 'editor_workbench.dart';
 part 'editor_workbench_adjustments.dart';
 part 'editor_menu_dock.dart';
+part 'editor_creative.dart';
 
 class EditorPage extends StatefulWidget {
   const EditorPage({
@@ -133,6 +137,8 @@ class _EditorPageState extends State<EditorPage> {
   int embeddedToolEpoch = 0;
   bool editorHorizontalLayout = false;
   Recipe recipe = Recipe();
+  EditorCreativeController? creativeController;
+  int? creativeReturnTab;
   Recipe? parkedDraft, quickBase;
   Json? quickCleanup, quickPortrait;
   String sourceSha = '', quickAppliedFingerprint = '', quickSourceSha = '';
@@ -337,6 +343,8 @@ class _EditorPageState extends State<EditorPage> {
 
   @override
   void dispose() {
+    creativeController?.removeListener(creativeChanged);
+    creativeController?.dispose();
     final controller = widget.workbench?.controller;
     if (controller?._editor == this) controller?._editor = null;
     workbenchFilmstrip.dispose();

@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:huevia/album_batch.dart';
 import 'package:huevia/batch_export.dart';
 import 'package:huevia/domain.dart';
+import 'package:huevia/raw_appearance.dart';
 import 'package:huevia/theme.dart';
 import 'package:path/path.dart' as p;
 
@@ -155,12 +156,14 @@ void main() {
       ..writeAsBytesSync([9, 8, 7]);
     final working = File(p.join(directory.path, 'working.jpg'))
       ..writeAsBytesSync([3, 2, 1]);
-    const settings = {'quality': 3, 'whiteBalance': 'CAMERA'};
+    const settings = rawCameraReferenceSettings;
     state.photos = [
       Photo(source.path, 'RAW.NEF', {'raw': true, 'lastDevelopment': settings}),
       Photo(working.path, 'RAW.jpg', {
         'rawSource': source.path,
         'development': settings,
+        'rawColorStatus': rawCameraReferenceAppearance,
+        'editingBase': 'RAW_LINEAR_16',
       }),
     ];
     final batch = BatchExport(
@@ -286,7 +289,10 @@ void main() {
     );
     expect(core.developed?['reference']['sha256'], 'a' * 64);
     expect(core.developed?['reference']['sourceSha'], 'b' * 64);
-    expect(core.developed?['settings']['colorMode'], 'CAMERA_JPEG');
+    expect(
+      core.developed?['settings']['appearance'],
+      rawCameraReferenceAppearance,
+    );
     batch.dispose();
     state.dispose();
   });

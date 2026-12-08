@@ -19,9 +19,9 @@ public final class SharedSelectionOverlay {
         int[] framed=frame.dimensions(plan.width,plan.height);
         double scale=Math.min(1,320.0/Math.max(ow,oh));int w=Math.max(1,(int)Math.round(ow*scale)),h=Math.max(1,(int)Math.round(oh*scale));
         byte[] rgba=new byte[w*h*4];float margin=frame.margin/100f;
-        float left=frame.isNone()||frame.template==3?0:frame.template==1?(framed[0]-plan.width)/2f:framed[0]-plan.width-plan.width*.08f*margin;
-        float top=frame.isNone()||frame.template==3?0:plan.width*(frame.template==1?.06f:.07f)*margin;
-        double radius=frame.isNone()||frame.template==3?0:plan.width*.025f*frame.corner/100f;
+        float left=frame.isNone()||frame.template>=3?0:frame.template==1?(framed[0]-plan.width)/2f:framed[0]-plan.width-plan.width*.08f*margin;
+        float top=frame.isNone()||frame.template>=3?0:plan.width*(frame.template==1?.06f:.07f)*margin;
+        double radius=frame.isNone()||frame.template>=3?0:plan.width*.025f*frame.corner/100f;
         radius=Math.min(radius,Math.min(plan.width,plan.height)/2.0);
         AdjustmentRegion.Brush brush=region.compileBrush(sw,sh);
         for(int y=0;y<h;y++){

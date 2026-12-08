@@ -103,12 +103,13 @@ openMenu(
   WidgetTester tester, {
   Size size = const Size(400, 800),
   double textScale = 1,
+  PrototypeMenuCore? suppliedCore,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
-  final core = PrototypeMenuCore(),
+  final core = suppliedCore ?? PrototypeMenuCore(),
       viewport = EditingViewportState(),
       routes = MenuRoutes();
   TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger

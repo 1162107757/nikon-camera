@@ -19,7 +19,10 @@ public final class PhotoBorderRenderer {
         if(size[0]>65535||size[1]>65535||(long)size[0]*size[1]>100_000_000)throw new IOException("添加边框后的尺寸过大，请先裁剪照片。");
         Bitmap output=Bitmap.createBitmap(size[0],size[1],Bitmap.Config.ARGB_8888);boolean complete=false;
         try{Canvas c=new Canvas(output);Paint p=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);float unit=w,margin=b.margin/100f;
-            if(b.template==3){c.drawColor(Color.WHITE);c.drawBitmap(photo,0,0,p);footer(c,b,info,w,h,size[1]);}
+            if(b.template==4){
+                c.drawBitmap(photo,0,0,p);p.setColor(Color.WHITE);p.setTextSize(Math.max(12,Math.min(w,h)*.023f));p.setTypeface(Typeface.DEFAULT);p.setTextAlign(Paint.Align.RIGHT);p.setShadowLayer(Math.max(1,w*.002f),0,1,0xb0000000);
+                String signature=b.model.isEmpty()?"Huevia":b.model;c.drawText(signature,w-w*.035f,h-h*.035f,p);p.clearShadowLayer();
+            }else if(b.template==3){c.drawColor(Color.WHITE);c.drawBitmap(photo,0,0,p);footer(c,b,info,w,h,size[1]);}
             else{
                 background(c,photo,b,size[0],size[1],p);
                 float x=b.template==1?(size[0]-w)/2f:size[0]-w-unit*.08f*margin,y=unit*(b.template==1?.06f:.07f)*margin;

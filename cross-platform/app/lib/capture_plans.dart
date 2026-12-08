@@ -1,0 +1,479 @@
+import 'dart:async';
+
+import 'package:file_selector/file_selector.dart';
+import 'package:flutter/material.dart';
+
+import 'camera_live.dart';
+import 'creative_workflows.dart';
+import 'domain.dart';
+import 'theme.dart';
+
+final _planWorkers = Expando<Future<void>>();
+final _planNotices = Expando<ValueNotifier<String>>();
+final _restoredPlanOwners = Expando<String>();
+final _formatRestores = Expando<Future<void>>();
+ValueNotifier<String> capturePlanNotice(AppState state) =>
+    _planNotices[state] ??= ValueNotifier('');
+
+/// Restore once per account, so subsequent manual format choices remain usable.
+Future<void> restoreCapturePlanFormat(AppState state) {
+  final store = CreativeStore(state), live = state.cameraLive;
+  if (_restoredPlanOwners[state] == store.owner) return _formatRestores[state]!;
+  if (live.active || live.working) return Future<void>.value();
+  _restoredPlanOwners[state] = store.owner;
+  return _formatRestores[state] = _restoreCapturePlanFormat(state, store);
+}
+
+Future<void> _restoreCapturePlanFormat(
+  AppState state,
+  CreativeStore store,
+) async {
+  final live = state.cameraLive;
+  final initial = live.selectedFormat;
+  try {
+    final plan = await activeCapturePlan(state);
+    if (store.current && plan != null && live.selectedFormat == initial) {
+      live.selectFormat(CameraLiveFormat.fromWire(plan.format));
+    }
+  } catch (failure) {
+    if (store.current) {
+      capturePlanNotice(state).value = '拍摄方案未能恢复，请重新选择：$failure';
+    }
+  }
+}
+
+Future<CapturePlan?> activeCapturePlan(AppState state) async {
+  final data = await CreativeStore(state).read(), active = data['activePlan'];
+  final all = [
+    ...CapturePlan.defaults(),
+    ...((data['plans'] as List?) ?? []).map((x) => CapturePlan(object(x))),
+  ];
+  final plan = all.where((x) => x.id == active).firstOrNull;
+  plan?.validate();
+  return plan;
+}
+
+Future<void> rememberCapturePlan(
+  AppState state,
+  Photo photo,
+  CapturePlan plan,
+) async {
+  plan.validate();
+  final store = CreativeStore(state);
+  await store.update((data) {
+    final jobs = data['captureJobs'] is Map
+        ? object(data['captureJobs'])
+        : <String, dynamic>{};
+    jobs.putIfAbsent(
+      photo.path,
+      () => {'photo': photo.toJson(), 'plan': plan.data, 'phase': 'queued'},
+    );
+    if (jobs.length > 1000) {
+      for (final key in jobs.keys.toList()) {
+        if (jobs.length <= 1000) break;
+        if ((jobs[key] as Map)['phase'] == 'complete') jobs.remove(key);
+      }
+    }
+    data['captureJobs'] = jobs;
+  });
+}
+
+Future<void> resumeCapturePlans(AppState state) {
+  final store = CreativeStore(state),
+      previous = _planWorkers[state] ?? Future<void>.value();
+  final next = previous.then((_) async {
+    if (!store.current) return;
+    final data = await store.read(),
+        jobs = data['captureJobs'] is Map
+            ? object(data['captureJobs'])
+            : <String, dynamic>{};
+    for (final entry in jobs.entries) {
+      if (!store.current) return;
+      final saved = object(entry.value);
+      if (saved['phase'] == 'complete') continue;
+      final original = state.photos
+          .where((x) => x.path == entry.key)
+          .firstOrNull;
+      if (original == null) continue;
+      final plan = CapturePlan(object(saved['plan']));
+      plan.validate();
+      final session = CreativePhotoSession(state, [
+        {'id': original.path, 'name': original.name},
+      ], phone: false);
+      try {
+        capturePlanNotice(state).value = '${plan.name} · 正在处理 ${original.name}';
+        final item = session.items.single, photo = await session.ensure(item);
+        var recipe = await session.recipe(item);
+        if (plan.preset.isNotEmpty) {
+          // This job owns the recipe frozen at receipt time, including a RAW
+          // carrier's neutral seed. Do not overwrite an existing editor draft.
+          recipe = {...recipe, 'presetId': plan.preset, 'strength': 100};
+        }
+        final outputRecipe = workflowCopy(recipe);
+        if (plan.watermark) {
+          outputRecipe['border'] = {
+            'template': 4,
+            'automatic': false,
+            'brand': '',
+            'model': plan.data['signature'] ?? 'Huevia',
+            'fields': List.filled(5, ''),
+            'visible': 0,
+            'logo': 0,
+          };
+        }
+        final output = await session.batch.call('media.export', {
+          'path': photo.path,
+          'owner': store.owner,
+          'recipe': outputRecipe,
+          'snapshot': true,
+          'size': plan.edge == 0 ? 'full' : 'custom',
+          if (plan.edge != 0) 'longEdge': plan.edge,
+          'quality': 95,
+        });
+        session.check();
+        final name =
+            '${plan.prefix.isEmpty ? plan.name : plan.prefix}_${original.id.split('.').first.padRight(8, '0').substring(0, 8)}.jpg';
+        final result = await state.importPhoto(
+          XFile(output['path'] as String),
+          displayName: name,
+        );
+        session.check();
+        await state.updatePhoto(result, {
+          'capturePlan': plan.name,
+          'captureSource': original.path,
+        });
+        await store.update((data) {
+          final all = object(data['captureJobs']);
+          all[entry.key] = {
+            ...saved,
+            'phase': 'complete',
+            'output': result.path,
+            'version': output['id'],
+          };
+          data['captureJobs'] = all;
+        });
+        if (store.current) {
+          capturePlanNotice(state).value = '${plan.name} · 成片已保存到应用相册';
+        }
+      } catch (failure) {
+        if (store.current) {
+          await store.update((data) {
+            final all = object(data['captureJobs']);
+            all[entry.key] = {...saved, 'phase': 'failed', 'error': '$failure'};
+            data['captureJobs'] = all;
+          });
+          capturePlanNotice(state).value =
+              '${original.name} 出片未完成，可在拍摄方案中重试：$failure';
+        }
+      } finally {
+        await session.close();
+      }
+    }
+  });
+  final settled = next.then<void>(
+    (_) {},
+    onError: (Object failure, StackTrace stack) {
+      if (store.current) capturePlanNotice(state).value = '拍摄方案暂不可用：$failure';
+    },
+  );
+  _planWorkers[state] = settled;
+  return settled;
+}
+
+class CapturePlansPage extends StatefulWidget {
+  const CapturePlansPage({super.key, required this.state});
+  final AppState state;
+  @override
+  State<CapturePlansPage> createState() => _CapturePlansPageState();
+}
+
+class _CapturePlansPageState extends State<CapturePlansPage> {
+  late final store = CreativeStore(widget.state);
+  late final name = TextEditingController(text: '人像外拍'),
+      prefix = TextEditingController(text: '人像'),
+      signature = TextEditingController(
+        text: widget.state.session['user']?['nickname'] as String? ?? 'Huevia',
+      );
+  List<CapturePlan> plans = CapturePlan.defaults();
+  String selected = 'portrait', format = 'mixed', preset = '', active = '';
+  int edge = 3000;
+  bool watermark = false, busy = false, loading = true, accountChanged = false;
+  String? error, message;
+  @override
+  void initState() {
+    super.initState();
+    widget.state.addListener(checkAccount);
+    unawaited(load());
+  }
+
+  void checkAccount() {
+    if (mounted && !store.current && !accountChanged) {
+      setState(() => accountChanged = true);
+    }
+  }
+
+  Future<void> load() async {
+    try {
+      final saved = await store.read();
+      if (!mounted || !store.current) return;
+      setState(() {
+        plans = [
+          ...CapturePlan.defaults(),
+          ...((saved['plans'] as List?) ?? []).map(
+            (x) => CapturePlan(object(x)),
+          ),
+        ];
+        active = saved['activePlan'] as String? ?? '';
+      });
+      select(plans.where((x) => x.id == active).firstOrNull ?? plans.first);
+      unawaited(resumeCapturePlans(widget.state));
+    } catch (f) {
+      if (mounted) setState(() => error = '$f');
+    } finally {
+      if (mounted) setState(() => loading = false);
+    }
+  }
+
+  void select(CapturePlan plan) {
+    setState(() {
+      selected = plan.id;
+      name.text = plan.name;
+      prefix.text = plan.prefix;
+      signature.text = plan.data['signature'] as String? ?? signature.text;
+      format = plan.format;
+      preset = widget.state.presets.any((x) => x.id == plan.preset)
+          ? plan.preset
+          : '';
+      edge = plan.edge;
+      watermark = plan.watermark;
+      message = null;
+    });
+  }
+
+  CapturePlan plan(String id) => CapturePlan({
+    'id': id,
+    'name': name.text.trim(),
+    'prefix': prefix.text.trim(),
+    'format': format,
+    'preset': preset,
+    'edge': edge,
+    'watermark': watermark,
+    'signature': signature.text.trim(),
+  });
+  Future<void> save({bool enable = false}) async {
+    if (busy || !store.current) return;
+    setState(() {
+      busy = true;
+      error = null;
+      message = null;
+    });
+    try {
+      final id = selected.startsWith('saved_')
+          ? selected
+          : 'saved_${DateTime.now().microsecondsSinceEpoch}';
+      final value = plan(id);
+      value.validate();
+      if (signature.text.length > 96) throw const AppFailure('署名最多 96 个字符。');
+      final live = widget.state.cameraLive;
+      if (enable) {
+        if (live.active || live.working) {
+          if (live.selectedFormat.name != format) {
+            throw const AppFailure('请先停止边拍边传，再切换接收格式。相机连接会保留。');
+          }
+        } else if (!live.selectFormat(CameraLiveFormat.fromWire(format))) {
+          throw const AppFailure('传输任务正在结束，请稍后重试。');
+        }
+      }
+      await store.update((data) {
+        final list = ((data['plans'] as List?) ?? [])
+            .map(object)
+            .where((x) => x['id'] != id)
+            .toList();
+        if (list.length >= 40) throw const AppFailure('最多保存 40 个拍摄方案。');
+        list.add(value.data);
+        data['plans'] = list;
+        if (enable) data['activePlan'] = id;
+      });
+      if (!mounted || !store.current) return;
+      setState(() {
+        plans = [...plans.where((x) => x.id != id), value];
+        selected = id;
+        if (enable) active = id;
+        message = enable
+            ? '已启用「${value.name}」，只处理之后接收的新照片。'
+            : '方案已保存，可从我的方案中重新选择。';
+      });
+    } catch (f) {
+      if (mounted) setState(() => error = '$f');
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.state.removeListener(checkAccount);
+    name.dispose();
+    prefix.dispose();
+    signature.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('拍摄方案')),
+    body: SafeArea(
+      child: accountChanged
+          ? const Center(child: Text('账号已切换，请返回后重新打开拍摄方案。'))
+          : loading
+          ? const Center(child: CircularProgressIndicator())
+          : ListView(
+              padding: const EdgeInsets.all(18),
+              children: [
+                Text(
+                  '保存传输格式、自动预设、命名与成片尺寸。启用后处理新照片，原片始终保留。',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: HuePalette.of(context).secondary,
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final p in plans)
+                      ChoiceChip(
+                        label: Text(p.name),
+                        selected: selected == p.id,
+                        onSelected: busy ? null : (_) => select(p),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 18),
+                TextField(
+                  controller: name,
+                  enabled: !busy,
+                  maxLength: 40,
+                  decoration: const InputDecoration(labelText: '方案名称'),
+                ),
+                const SizedBox(height: 12),
+                const Text('接收格式'),
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    for (final f in CameraLiveFormat.values)
+                      ChoiceChip(
+                        label: Text(f.label),
+                        selected: format == f.name,
+                        onSelected: busy
+                            ? null
+                            : (_) => setState(() => format = f.name),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  key: ValueKey('capture-preset-$selected-$preset'),
+                  initialValue: preset,
+                  decoration: const InputDecoration(labelText: '新照片自动套用'),
+                  items: [
+                    const DropdownMenuItem(value: '', child: Text('不自动套用')),
+                    for (final p in widget.state.presets)
+                      DropdownMenuItem(
+                        value: p.id,
+                        child: Text(
+                          p.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                  ],
+                  onChanged: busy
+                      ? null
+                      : (v) => setState(() => preset = v ?? ''),
+                ),
+                const SizedBox(height: 16),
+                TextField(
+                  controller: prefix,
+                  enabled: !busy,
+                  maxLength: 30,
+                  decoration: const InputDecoration(labelText: '成片文件名前缀'),
+                ),
+                DropdownButtonFormField<int>(
+                  key: ValueKey('capture-size-$selected-$edge'),
+                  initialValue: edge,
+                  decoration: const InputDecoration(labelText: '成片尺寸'),
+                  items: const [
+                    DropdownMenuItem(value: 2048, child: Text('长边 2048')),
+                    DropdownMenuItem(value: 3000, child: Text('长边 3000')),
+                    DropdownMenuItem(value: 0, child: Text('原始尺寸')),
+                  ],
+                  onChanged: busy
+                      ? null
+                      : (v) => setState(() => edge = v ?? 3000),
+                ),
+                const SizedBox(height: 12),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('成片加署名水印'),
+                  value: watermark,
+                  onChanged: busy ? null : (v) => setState(() => watermark = v),
+                ),
+                if (watermark)
+                  TextField(
+                    controller: signature,
+                    enabled: !busy,
+                    maxLength: 96,
+                    decoration: const InputDecoration(labelText: '署名'),
+                  ),
+                if (error != null)
+                  Text(
+                    error!,
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                  ),
+                if (message != null)
+                  Text(
+                    message!,
+                    style: TextStyle(color: HuePalette.of(context).primary),
+                  ),
+                const SizedBox(height: 14),
+                FilledButton(
+                  onPressed: busy || !store.current
+                      ? null
+                      : () => save(enable: true),
+                  child: Text(busy ? '正在保存' : '启用此方案'),
+                ),
+                TextButton(
+                  onPressed: busy ? null : save,
+                  child: const Text('另存为我的方案'),
+                ),
+                if (active.isNotEmpty)
+                  TextButton(
+                    onPressed: busy
+                        ? null
+                        : () async {
+                            await store.update(
+                              (data) => data.remove('activePlan'),
+                            );
+                            if (mounted) setState(() => active = '');
+                          },
+                    child: const Text('停用自动出片方案'),
+                  ),
+                const SizedBox(height: 12),
+                ValueListenableBuilder(
+                  valueListenable: capturePlanNotice(widget.state),
+                  builder: (_, value, _) =>
+                      Text(value, style: const TextStyle(fontSize: 12)),
+                ),
+                TextButton(
+                  onPressed: () => unawaited(resumeCapturePlans(widget.state)),
+                  child: const Text('重试未完成的出片'),
+                ),
+              ],
+            ),
+    ),
+  );
+}

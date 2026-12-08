@@ -25,6 +25,9 @@ extension _EditorMenuActions on _EditorPageState {
     EditorMoreAction.allFilters => HueIconKind.grid,
     EditorMoreAction.optimize => HueIconKind.cleanup,
     EditorMoreAction.recipes || EditorMoreAction.copy => HueIconKind.recipe,
+    EditorMoreAction.recipeCard => HueIconKind.recipe,
+    EditorMoreAction.localPresets => HueIconKind.grid,
+    EditorMoreAction.presetCheck => HueIconKind.histogram,
     EditorMoreAction.composition => HueIconKind.crop,
     EditorMoreAction.lighting => HueIconKind.adjust,
     EditorMoreAction.undoCopy => HueIconKind.undo,
@@ -78,6 +81,12 @@ extension _EditorMenuActions on _EditorPageState {
         panelRevision.value++;
       case EditorMoreAction.recipes:
         await openTool();
+      case EditorMoreAction.recipeCard:
+        await openCreative('recipe');
+      case EditorMoreAction.localPresets:
+        await openCreative('local');
+      case EditorMoreAction.presetCheck:
+        await openCreative('health');
       case EditorMoreAction.composition:
         await openCrop();
       case EditorMoreAction.lighting:

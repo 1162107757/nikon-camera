@@ -103,6 +103,7 @@ final class CameraLiveDiscoveryBoundaryTest {
         for(long handle=1000;handle<3000;handle++)peer.put(2,handle,"OLD2.JPG",8);peer.cardTwo=true;clock.addAndGet(3100000000L);found=call(camera,"camera.live.poll",SharedRuntime.map("session",cards,"watchId",start.get("watchId")));
         yes(((List<?>)found.get("baselineUpdates")).size()==1000);yes(found.get("cursor") instanceof Map);yes(baseline(found).size()==2001);yes(items(found).isEmpty());camera.disconnect();
         rawSelection(temporary);
+        mixedSelection(temporary);
         stopRetainsTransport(temporary);
         System.out.println("PASS "+checks+" camera live discovery checks; handle baselines, frozen JPEG/NEF selection, stable descriptors, missed events, independent browsing, reconnect, storage recovery and scoped original downloads");return checks;
     }
@@ -130,7 +131,7 @@ final class CameraLiveDiscoveryBoundaryTest {
         AtomicLong clock=new AtomicLong(10000000000L);File root=temporary.resolve("raw-live-camera").toFile();yes(root.mkdirs());
         SharedCamera camera=new SharedCamera(root.getPath(),(h,p,f)->null,(c,f)->peer,clock::get);
         Map<String,Object> status=connect(camera);String session=(String)status.get("session"),cameraId=(String)status.get("cameraId");
-        yes(((List<?>)status.get("liveFormats")).equals(Arrays.asList("jpeg","raw")));yes(status.get("liveRawFormat").equals("NEF"));
+        yes(((List<?>)status.get("liveFormats")).equals(Arrays.asList("jpeg","raw","mixed")));yes(status.get("liveRawFormat").equals("NEF"));
         int rawInventoryStart=peer.inventoryFormats.size();
         Map<String,Object> started=call(camera,"camera.live.start",SharedRuntime.map("session",session,"format","raw"));
         Map<String,Object> request=SharedRuntime.map("session",session,"watchId",started.get("watchId"),"format","raw");
@@ -169,6 +170,26 @@ final class CameraLiveDiscoveryBoundaryTest {
     }
     private static void yes(boolean value,String reason){checks++;if(!value)throw new AssertionError("Camera live discovery "+checks+": "+reason);}
     private static void rejectCall(SharedCamera camera,String operation,Map<String,Object> p)throws Exception{rejects(()->call(camera,operation,p));}
+    private static void mixedSelection(Path temporary)throws Exception{
+        Peer peer=new Peer();peer.put(1,1,"OLD.JPG",peer.jpeg.length);
+        AtomicLong clock=new AtomicLong(10000000000L);File root=temporary.resolve("mixed-live-camera").toFile();yes(root.mkdirs());
+        SharedCamera camera=new SharedCamera(root.getPath(),(h,p,f)->null,(c,f)->peer,clock::get);
+        String session=(String)connect(camera).get("session");
+        Map<String,Object> started=call(camera,"camera.live.start",SharedRuntime.map("session",session,"format","mixed"));
+        Map<String,Object> request=SharedRuntime.map("session",session,"watchId",started.get("watchId"),"format","mixed");
+        peer.put(1,2,"PAIR.JPG",peer.jpeg.length);peer.put(1,3,"PAIR.NEF",peer.nef.length);peer.event(2);peer.event(3);
+        call(camera,"camera.live.poll",request);clock.addAndGet(300000000L);
+        List<?> found=items(call(camera,"camera.live.poll",request));yes(found.size()==2);
+        boolean jpeg=false,raw=false;
+        for(Object candidate:found){
+            Map<String,Object> row=object(candidate);boolean nef=Boolean.TRUE.equals(row.get("raw"));
+            Map<String,Object> receipt=call(camera,"camera.download",SharedRuntime.map("session",session,"watchId",started.get("watchId"),"objectKey",row.get("objectKey"),"handle",row.get("handle"),"raw",nef,"format","mixed"));
+            yes(Arrays.equals(nef?peer.nef:peer.jpeg,Files.readAllBytes(new File((String)receipt.get("path")).toPath())));
+            if(nef)raw=true;else jpeg=true;
+            call(camera,"camera.live.ack",SharedRuntime.map("session",session,"watchId",started.get("watchId"),"objectKey",row.get("objectKey")));
+        }
+        yes(jpeg&&raw);yes(peer.originals==2);call(camera,"camera.live.stop",request);yes(peer.open&&peer.closes==0);camera.disconnect();
+    }
     private static Map<String,Object> connect(SharedCamera camera)throws IOException{return call(camera,"camera.connect",SharedRuntime.map("host","192.168.1.1","protocol","nikon"));}
     private static Map<String,Object> call(SharedCamera camera,String operation,Map<String,Object> p)throws IOException{return SharedJson.object(camera.request(operation,SharedJson.encode(p),"live-test",()->false,v->{}));}
     @SuppressWarnings("unchecked") private static Map<String,Object> object(Object value){return (Map<String,Object>)value;}

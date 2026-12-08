@@ -383,6 +383,22 @@ public final class SharedRuntime {
         String owner=text(p,"owner",64);guardOwner(owner);
         PhotoRecipeStore store=new PhotoRecipeStore(root,owner);
         switch(operation){
+            case "recipe.pack":{
+                PhotoEditStore.Draft source=reviewView(text(p,"path",4096),owner,SharedJson.encode(object(p.get("recipe"))));
+                PhotoEditStore.Draft portable=new PhotoEditStore.Draft(source.sourceSha,source.presetBytes(),source.name,source.strength,source.adjustments,PhotoGeometry.NONE,PhotoBorder.NONE,source.localEdits,false);
+                return map("bundle",map("kind","huevia.recipe","schema",1,"name",text(p,"name",160),"preset",Base64.getEncoder().encodeToString(source.presetBytes()),"recipe",SharedEdits.recipe(portable)));
+            }
+            case "recipe.unpack":{
+                Map<String,Object> bundle=object(p.get("bundle"));
+                if(!"huevia.recipe".equals(bundle.get("kind"))||integer(bundle,"schema",0)!=1)throw new IOException("此文件不是受支持的 Huevia 调色配方。");
+                byte[] preset;try{preset=Base64.getDecoder().decode(text(bundle,"preset",524288));}catch(IllegalArgumentException bad){throw new IOException("配方内预设数据无效。",bad);}
+                String name="";if(preset.length>0)name=PresetFile.validate(preset).registrationName;
+                SharedRecipe incoming=new SharedRecipe(SharedJson.encode(object(bundle.get("recipe"))));
+                PhotoEditStore.Draft current=reviewView(text(p,"path",4096),owner,SharedJson.encode(object(p.get("recipe"))));
+                PhotoEditStore.Draft next=new PhotoEditStore.Draft(current.sourceSha,preset,name,incoming.strength,incoming.adjustments,current.geometry,current.border,incoming.local,false);
+                edits.retainPreset(owner,next);
+                return map("recipe",SharedEdits.recipe(next),"name",text(bundle,"name",160));
+            }
             case "recipe.list":{
                 List<Object> items=new ArrayList<>();for(PhotoRecipeStore.Recipe recipe:store.list())items.add(recipeInfo(recipe));
                 return map("items",items);

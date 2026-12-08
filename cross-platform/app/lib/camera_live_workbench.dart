@@ -12,6 +12,7 @@ import 'editor.dart';
 import 'photo_grid.dart';
 import 'widgets.dart';
 import 'workbench_immersive.dart';
+import 'capture_plans.dart';
 
 enum _WorkbenchFormat {
   jpeg('JPEG'),
@@ -275,7 +276,9 @@ class _CameraLiveWorkbenchPageState extends State<CameraLiveWorkbenchPage> {
           for (final row in (result['photos'] as List).reversed.map(object))
             if (row['path'] case final String path) path,
         }.toList();
-        if (_loaded && preset != null) {
+        final capturePlan = await activeCapturePlan(widget.state);
+        if (!_current) return;
+        if (_loaded && preset != null && capturePlan == null) {
           final byPath = {
             for (final photo in widget.state.photos) photo.path: photo,
           };

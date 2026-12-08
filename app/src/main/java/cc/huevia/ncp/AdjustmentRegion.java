@@ -62,11 +62,13 @@ public final class AdjustmentRegion {
     public AdjustmentRegion withShapes(List<SelectionShape> value){return new AdjustmentRegion(id,name,enabled,amount,strokes,adjustments,portrait,skinSettings,skinMask,value,inverted);}
     public AdjustmentRegion addShape(SelectionShape value){ArrayList<SelectionShape> next=new ArrayList<>(shapes);next.add(Objects.requireNonNull(value));return withShapes(next);}
     public AdjustmentRegion withInverted(boolean value){return new AdjustmentRegion(id,name,enabled,amount,strokes,adjustments,portrait,skinSettings,skinMask,shapes,value);}
-    public AdjustmentRegion clearSelection(){return new AdjustmentRegion(id,name,enabled,amount,Collections.emptyList(),adjustments,portrait,skinSettings,skinMask,Collections.emptyList(),false);}
-    public boolean hasSelection(){for(PhotoPortrait.Stroke s:strokes)if(!s.erase)return true;for(SelectionShape s:shapes)if(!s.subtract)return true;return false;}
+    public AdjustmentRegion clearSelection(){return new AdjustmentRegion(id,name,enabled,amount,Collections.emptyList(),adjustments,portrait,skinSettings,automatic()?null:skinMask,Collections.emptyList(),false);}
+    /** Automatic selections reuse the versioned coverage payload, identified by a reserved id. */
+    public boolean automatic(){return id.startsWith("auto_")&&skinMask!=null;}
+    public boolean hasSelection(){if(automatic())return true;for(PhotoPortrait.Stroke s:strokes)if(!s.erase)return true;for(SelectionShape s:shapes)if(!s.subtract)return true;return false;}
     public boolean hasEffect(){return enabled&&amount>0&&(!adjustments.isNeutral()||!portrait.isNeutral()||!skinSettings.isNeutral()&&effectiveSkinMask()!=null)&&hasSelection();}
     public PhotoPortrait.BodySkinMask effectiveSkinMask(){return skinMask==null?portrait.globalSkinMask:skinMask;}
-    public Brush compileBrush(int width,int height){return new Brush(strokes,shapes,inverted,width,height);}
+    public Brush compileBrush(int width,int height){return new Brush(strokes,shapes,inverted,width,height,automatic()?skinMask:null);}
 
     void write(DataOutput out)throws IOException{
         write(out,false);
@@ -114,11 +116,12 @@ public final class AdjustmentRegion {
         private final SegmentStroke[] strokes;
         private final SelectionShape[] shapes;
         private final boolean inverted,hasSelection;
+        private final PhotoPortrait.BodySkinMask automaticMask;
         public final double left,top,right,bottom;
         public final long workingBytes;
-        Brush(List<PhotoPortrait.Stroke> values,List<SelectionShape> shapes,boolean inverted,int width,int height){
+        Brush(List<PhotoPortrait.Stroke> values,List<SelectionShape> shapes,boolean inverted,int width,int height,PhotoPortrait.BodySkinMask automaticMask){
             if(width<1||height<1||width>65535||height>65535)throw new IllegalArgumentException("局部画笔照片尺寸无效。");
-            strokes=new SegmentStroke[values.size()];double l=1,t=1,r=0,b=0;long memory=0;
+            this.automaticMask=automaticMask;strokes=new SegmentStroke[values.size()];double l=automaticMask==null?1:0,t=automaticMask==null?1:0,r=automaticMask==null?0:1,b=automaticMask==null?0:1;long memory=automaticMask==null?0:16384;
             for(int i=0;i<strokes.length;i++){SegmentStroke s=new SegmentStroke(values.get(i),width,height);strokes[i]=s;memory+=s.workingBytes;if(!s.erase){l=Math.min(l,s.left);t=Math.min(t,s.top);r=Math.max(r,s.right);b=Math.max(b,s.bottom);}}
             this.shapes=shapes.toArray(new SelectionShape[0]);this.inverted=inverted;
             for(SelectionShape s:this.shapes)if(!s.subtract){l=Math.min(l,s.left);t=Math.min(t,s.top);r=Math.max(r,s.right);b=Math.max(b,s.bottom);}
@@ -127,7 +130,7 @@ public final class AdjustmentRegion {
         }
         public double weight(double nx,double ny){
             if(!Double.isFinite(nx)||!Double.isFinite(ny)||nx<left||nx>right||ny<top||ny>bottom)return 0;
-            double amount=0;int shape=0;for(int i=0;i<=strokes.length;i++){while(shape<shapes.length&&shapes[shape].strokeIndex==i){SelectionShape s=shapes[shape++];double w=s.weight(nx,ny);amount=s.subtract?amount*(1-w):amount+(1-amount)*w;}if(i<strokes.length){SegmentStroke s=strokes[i];double w=s.weight(nx,ny);amount=s.erase?amount*(1-w):amount+(1-amount)*w;}}
+            double amount=automaticMask==null?0:automaticMask.weight(nx,ny);int shape=0;for(int i=0;i<=strokes.length;i++){while(shape<shapes.length&&shapes[shape].strokeIndex==i){SelectionShape s=shapes[shape++];double w=s.weight(nx,ny);amount=s.subtract?amount*(1-w):amount+(1-amount)*w;}if(i<strokes.length){SegmentStroke s=strokes[i];double w=s.weight(nx,ny);amount=s.erase?amount*(1-w):amount+(1-amount)*w;}}
             return Math.max(0,Math.min(1,inverted&&hasSelection?1-amount:amount));
         }
     }

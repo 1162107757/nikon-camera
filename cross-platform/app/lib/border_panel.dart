@@ -14,7 +14,7 @@ import 'widgets.dart';
 const _text = Color(0xffffffff),
     _muted = Color(0x9effffff),
     _accent = Color(0xffffe335);
-const borderTemplates = ['无边框', '模糊居中', '模糊侧栏', '白底信息'];
+const borderTemplates = ['无边框', '模糊居中', '模糊侧栏', '白底信息', '署名水印'];
 const _names = ['机型', '焦距', '光圈', '快门', 'ISO', '拍摄时间'];
 const _logos = ['跟随模板', '彩色', '白色', '黑色'];
 

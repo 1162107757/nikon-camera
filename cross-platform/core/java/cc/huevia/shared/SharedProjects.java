@@ -184,6 +184,8 @@ public final class SharedProjects {
                 DownloadedPhoto association=null;
                 for(DownloadedPhoto existing:projects.get(id).photos)if(existing.file().equals(source)){association=existing;break;}
                 projects.record(id,identity,association==null?SharedProjectPhoto.completed(source,(String)item.get("name")):association);
+                // A capture plan owns this new photo's output; old queued project tasks stay frozen.
+                if(Boolean.TRUE.equals(payload.get("creativePlan")))return "";
                 String preset=(String)item.get("presetId"),name=(String)item.get("presetName");
                 if(preset.isEmpty())return ""; // Original-first receive never requires an effect task.
                 // A second camera object with identical immutable source bytes is

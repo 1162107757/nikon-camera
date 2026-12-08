@@ -1,0 +1,63 @@
+00:00 +0: loading D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_workflows_test.dart
+00:00 +0: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_workflows_test.dart: saved capture format restores once and preserves later manual choices
+00:00 +1: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_workflows_test.dart: repeated group matching does not stack; undo preserves newer edits and refreshes previews
+00:00 +2: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_workflows_test.dart: real pixel statistics distinguish sharp edges and clipping
+00:00 +3: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_workflows_test.dart: same reference adapts exposure in opposite directions without changing RAW metadata or geometry
+00:00 +4: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_workflows_test.dart: zero strength and disabled white balance preserve current settings
+00:00 +5: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_workflows_test.dart: protection keeps other hue channels and does not mutate input
+00:00 +6: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_workflows_test.dart: capture plan rejects file traversal and unsupported options
+00:00 +7: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_workflows_test.dart: extreme brightness compensation stays within native tenths-of-EV limits
+00:00 +8: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_workflows_test.dart: PNG recipe payload round trips and detects tampering or stripped metadata
+00:00 +9: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_workflows_test.dart: owner scoped settings serialize parallel updates and isolate guest
+00:00 +10: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_workflows_test.dart: capture scheme fields remain usable on a narrow phone
+00:02 +11: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_workflows_test.dart: capture scheme fields remain usable on a narrow phone
+00:02 +12: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_workflows_test.dart: capture scheme fields remain usable on a narrow phone
+00:02 +13: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_workflows_test.dart: capture scheme fields remain usable on a narrow phone
+00:02 +14: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_workflows_test.dart: capture scheme fields remain usable on a narrow phone
+00:02 +15: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_workflows_test.dart: capture scheme fields remain usable on a narrow phone
+00:02 +16: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_workflows_test.dart: capture scheme fields remain usable on a narrow phone
+00:02 +17: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_workflows_test.dart: capture scheme fields remain usable on a narrow phone
+00:02 +18: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_workflows_test.dart: capture scheme fields remain usable on a narrow phone
+00:02 +19: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_workflows_test.dart: capture scheme fields remain usable on a narrow phone
+00:02 +20: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_workflows_test.dart: capture scheme fields remain usable on a narrow phone
+00:02 +21: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_workflows_test.dart: capture scheme fields remain usable on a narrow phone
+00:02 +22: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_workflows_test.dart: capture scheme fields remain usable on a narrow phone
+00:02 +23: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_workflows_test.dart: capture scheme fields remain usable on a narrow phone
+00:02 +24: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_workflows_test.dart: capture scheme fields remain usable on a narrow phone
+00:02 +25: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_workflows_test.dart: capture scheme fields remain usable on a narrow phone
+00:02 +26: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_workflows_test.dart: capture scheme fields remain usable on a narrow phone
+00:02 +27: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_workflows_test.dart: capture scheme fields remain usable on a narrow phone
+00:02 +28: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_workflows_test.dart: capture scheme fields remain usable on a narrow phone
+00:02 +29: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_workflows_test.dart: capture scheme fields remain usable on a narrow phone
+00:02 +30: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_workflows_test.dart: capture scheme fields remain usable on a narrow phone
+00:02 +31: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_workflows_test.dart: capture scheme fields remain usable on a narrow phone
+00:02 +32: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_workflows_test.dart: capture scheme fields remain usable on a narrow phone
+00:02 +33: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_workflows_test.dart: capture scheme fields remain usable on a narrow phone
+00:02 +34: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_workflows_test.dart: capture scheme fields remain usable on a narrow phone
+00:02 +35: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_workflows_test.dart: capture scheme fields remain usable on a narrow phone
+00:02 +36: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_workflows_test.dart: capture scheme fields remain usable on a narrow phone
+00:02 +37: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_workflows_test.dart: capture scheme fields remain usable on a narrow phone
+00:02 +38: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_workflows_test.dart: capture scheme fields remain usable on a narrow phone
+00:02 +39: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_workflows_test.dart: capture scheme fields remain usable on a narrow phone
+00:02 +40: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_workflows_test.dart: capture scheme fields remain usable on a narrow phone
+00:02 +41: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_workflows_test.dart: capture scheme fields remain usable on a narrow phone
+00:02 +42: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_workflows_test.dart: capture scheme fields remain usable on a narrow phone
+00:02 +43: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_workflows_test.dart: capture scheme fields remain usable on a narrow phone
+00:02 +44: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_workflows_test.dart: capture scheme fields remain usable on a narrow phone
+00:02 +45: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_workflows_test.dart: capture scheme fields remain usable on a narrow phone
+00:02 +46: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_workflows_test.dart: capture scheme fields remain usable on a narrow phone
+00:02 +47: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_workflows_test.dart: capture scheme fields remain usable on a narrow phone
+00:02 +48: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_workflows_test.dart: capture scheme fields remain usable on a narrow phone
+00:02 +49: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_workflows_test.dart: capture scheme fields remain usable on a narrow phone
+00:02 +50: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_workflows_test.dart: capture scheme fields remain usable on a narrow phone
+00:02 +51: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_workflows_test.dart: capture scheme fields remain usable on a narrow phone
+00:02 +52: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_workflows_test.dart: capture scheme fields remain usable on a narrow phone
+00:02 +53: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_workflows_test.dart: capture scheme fields remain usable on a narrow phone
+00:03 +54: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_workflows_test.dart: capture scheme fields remain usable on a narrow phone
+00:03 +55: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_workflows_test.dart: capture scheme fields remain usable on a narrow phone
+00:03 +56: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_workflows_test.dart: capture scheme fields remain usable on a narrow phone
+00:03 +56: D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_workflows_test.dart: capture scheme fields remain usable on a narrow phone - did not complete [E]
+00:03 +56: Some tests failed.
+
+Failing tests:
+  D:/dev/ai-project/nikon-camera/cross-platform/app/test/creative_workflows_test.dart: capture scheme fields remain usable on a narrow phone (did not complete)

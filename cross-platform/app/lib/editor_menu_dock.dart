@@ -20,6 +20,7 @@ extension _EditorMenuDock on _EditorPageState {
   }
 
   Widget menuAdjustmentDock(double scale, bool compact) {
+    if (creativeController != null) return creativeDock();
     if (inlineColorPage case final page?) return inlineColorDock(page);
     final parameters = {
       for (final row in (widget.state.core.schema['parameters'] as List).map(
@@ -99,11 +100,7 @@ extension _EditorMenuDock on _EditorPageState {
                                       ),
                                     );
                                   } else if (index == -12) {
-                                    unawaited(
-                                      editSelection(
-                                        suggestedName: '主体范围（手动选择）',
-                                      ),
-                                    );
+                                    unawaited(openCreative('local'));
                                   } else if (index < 0) {
                                     unawaited(advancedTool(-index));
                                   } else {

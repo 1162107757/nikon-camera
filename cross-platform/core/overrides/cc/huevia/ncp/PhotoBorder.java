@@ -8,7 +8,7 @@ import java.util.*;
 /** Immutable display settings. Capture metadata is always resolved from the verified original. */
 public final class PhotoBorder {
     public static final String MODEL="photo-border-v1";
-    public static final String[] TEMPLATES={"无边框","模糊居中","模糊侧栏","白底信息"};
+    public static final String[] TEMPLATES={"无边框","模糊居中","模糊侧栏","白底信息","署名水印"};
     public static final PhotoBorder NONE=new PhotoBorder(0,true,"","",new String[5],63,0,100,100,100,100);
     public final int template,visible,logo,margin,corner,shadow,blur;
     public final boolean automatic,showLens;
@@ -20,7 +20,7 @@ public final class PhotoBorder {
     }
     public PhotoBorder(int template,boolean automatic,String brand,String model,String[] fields,int visible,int logo,int margin,int corner,int shadow,int blur,boolean showLens,String lens){
         this.showLens=showLens;this.lens=clean(lens);
-        if(template<0||template>3||fields==null||fields.length!=5||visible<0||visible>63||logo<0||logo>3||margin<50||margin>160||corner<0||corner>200||shadow<0||shadow>150||blur<0||blur>200)throw new IllegalArgumentException("边框设置无效。");
+        if(template<0||template>4||fields==null||fields.length!=5||visible<0||visible>63||logo<0||logo>3||margin<50||margin>160||corner<0||corner>200||shadow<0||shadow>150||blur<0||blur>200)throw new IllegalArgumentException("边框设置无效。");
         this.template=template;this.automatic=automatic;this.brand=clean(brand);this.model=clean(model);this.fields=fields.clone();for(int i=0;i<5;i++)this.fields[i]=clean(this.fields[i]);this.visible=visible;this.logo=logo;this.margin=margin;this.corner=corner;this.shadow=shadow;this.blur=blur;
     }
     private static String clean(String v){if(v==null)return "";v=v.trim().replaceAll("[\\p{Cntrl}]"," ");if(v.length()>96)throw new IllegalArgumentException("边框文字最多 96 个字符。");return v;}

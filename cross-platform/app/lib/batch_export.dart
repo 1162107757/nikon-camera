@@ -38,6 +38,7 @@ class BatchExport extends ChangeNotifier {
     required this.phone,
     this.currentEffects = false,
     this.presetBatch = false,
+    this.journalScope,
   }) : owner = state.session['user']?['id'] as String? ?? '',
        items = rows.map(BatchPhoto.new).toList() {
     if (rows.isEmpty ||
@@ -52,6 +53,7 @@ class BatchExport extends ChangeNotifier {
   final bool phone;
   final bool currentEffects;
   final bool presetBatch;
+  final String? journalScope;
   final String owner;
   final List<BatchPhoto> items;
   bool busy = false, locked = false, stopped = false, accountInvalid = false;
@@ -72,7 +74,7 @@ class BatchExport extends ChangeNotifier {
     p.join(
       state.core.root,
       'batch-operations',
-      '${sha256.convert(utf8.encode(jsonEncode([owner, phone, items.map((i) => i.row['id']).toList(), if (currentEffects) 'current-effects-v1', if (presetBatch) 'unified-preset-v1'])))}.json',
+      '${sha256.convert(utf8.encode(jsonEncode([owner, phone, items.map((i) => i.row['id']).toList(), if (currentEffects) 'current-effects-v1', if (presetBatch) 'unified-preset-v1', if (journalScope != null) journalScope])))}.json',
     ),
   );
   int get published => items.where((item) => item.receipt != null).length;

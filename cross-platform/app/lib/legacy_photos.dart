@@ -24,6 +24,7 @@ import 'photo_collage.dart';
 import 'phone_album_categories.dart';
 import 'phone_album_picker.dart';
 import 'photo_print.dart';
+import 'creative_album_page.dart';
 
 class PhotosPage extends StatefulWidget {
   const PhotosPage({super.key, required this.state});
@@ -113,6 +114,7 @@ class _PhotosPageState extends State<PhotosPage> with WidgetsBindingObserver {
     bool collage = false,
     bool applyPreset = false,
     bool printPhotos = false,
+    String? creative,
   }) async {
     if (!selecting ||
         selectionOwner != owner ||
@@ -131,6 +133,24 @@ class _PhotosPageState extends State<PhotosPage> with WidgetsBindingObserver {
     }
     if (applyPreset) {
       await showAlbumBatchPresets(context, state, chosen, phone: phone);
+      return;
+    }
+    if (creative != null) {
+      if (creative == 'match' && chosen.length < 2) {
+        report(context, '请选择至少两张照片进行整组同色。');
+        return;
+      }
+      await hueRootPage<void>(
+        context,
+        MaterialPageRoute(
+          builder: (_) => CreativeAlbumPage(
+            state: state,
+            rows: chosen,
+            phone: phone,
+            culling: creative == 'cull',
+          ),
+        ),
+      );
       return;
     }
     if (printPhotos) {
@@ -866,9 +886,18 @@ class _PhotosPageState extends State<PhotosPage> with WidgetsBindingObserver {
                                 rows,
                                 delete: value == 'delete',
                                 collage: value == 'collage',
+                                creative: ['match', 'cull'].contains(value)
+                                    ? value
+                                    : null,
                               ),
                       ),
                       itemBuilder: (_) => [
+                        PopupMenuItem(
+                          value: 'match',
+                          enabled: selected.length >= 2,
+                          child: const Text('整组同色'),
+                        ),
+                        const PopupMenuItem(value: 'cull', child: Text('智能选片')),
                         if (!phone && selected.length == 1)
                           const PopupMenuItem(
                             value: 'star',
