@@ -3,12 +3,24 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import 'creative_workflows.dart';
+import 'album_operations.dart';
 import 'domain.dart';
 import 'editor_details.dart';
 import 'photo_grid.dart';
 import 'widgets.dart';
 
-/// Reads the existing 321 journal; resolving a record never removes a photo.
+/// Reads the existing 321 journal; deletion uses the album's confirmed transaction.
+class PendingReviewDeletion {
+  PendingReviewDeletion(this.groups, this.aliases);
+  final Map<String, List<Photo>> groups;
+  final Map<String, Set<String>> aliases;
+  List<Photo> get photos => {
+    for (final group in groups.values)
+      for (final photo in group) photo.path: photo,
+  }.values.toList();
+  int get workingCopies => photos.length - groups.length;
+}
+
 class PendingPhotoReview {
   PendingPhotoReview(this.state) : store = CreativeStore(state);
   final AppState state;
@@ -66,6 +78,70 @@ class PendingPhotoReview {
       done++;
     }
     return done;
+  }
+
+  Future<PendingReviewDeletion> prepareDeletion(Set<String> paths) async {
+    final data = await store.read(),
+        records = data['review'] is Map
+            ? object(data['review'])
+            : <String, dynamic>{};
+    final selected = <String, Photo>{};
+    for (final entry in records.entries) {
+      if (entry.value != 'pending') continue;
+      final photo = source(entry.key);
+      if (photo != null && paths.contains(photo.path)) {
+        selected[photo.path] = photo;
+      }
+    }
+    final groups = {
+      for (final photo in selected.values)
+        photo.path: [
+          photo,
+          ...state.photos.where(
+            (other) =>
+                other.info['rawSource'] == photo.path &&
+                other.path != photo.path,
+          ),
+        ],
+    };
+    final aliases = {
+      for (final key in groups.keys)
+        key: <String>{
+          for (final entry in records.entries)
+            if (entry.value == 'pending' && source(entry.key)?.path == key)
+              entry.key,
+        },
+    };
+    return PendingReviewDeletion(groups, aliases);
+  }
+
+  Future<void> reconcileDeletion(
+    PendingReviewDeletion selection,
+    Set<String> deleted,
+  ) async {
+    store.check();
+    await store.update((data) {
+      final records = data['review'] is Map
+          ? object(data['review'])
+          : <String, dynamic>{};
+      for (final entry in selection.groups.entries) {
+        if (!entry.value.any((photo) => deleted.contains(photo.path))) continue;
+        final keys = {
+          ...selection.aliases[entry.key]!,
+          ...entry.value.map((x) => x.path),
+        };
+        records.removeWhere(
+          (path, status) => status == 'pending' && keys.contains(path),
+        );
+        // A failed working copy must remain reviewable even when its RAW was removed.
+        for (final photo in entry.value) {
+          if (state.photos.any((current) => current.path == photo.path)) {
+            records[photo.path] = 'pending';
+          }
+        }
+      }
+      data['review'] = records;
+    });
   }
 }
 
@@ -197,6 +273,68 @@ class _PendingPhotoReviewPageState extends State<PendingPhotoReviewPage> {
     }
   }
 
+  Future<void> deleteSelected() async {
+    if (busy || selected.isEmpty || !current) return;
+    setState(() {
+      busy = true;
+      error = message = null;
+    });
+    final deleted = <String>{};
+    Future<void> cleanup = Future<void>.value();
+    Object? cleanupFailure;
+    try {
+      final selection = await review.prepareDeletion(Set.of(selected));
+      if (!mounted || !current || selection.photos.isEmpty) return;
+      final count = selection.photos.length, copies = selection.workingCopies;
+      await confirmAlbumPhotoDeletion(
+        context,
+        state: widget.state,
+        rows: [
+          for (final photo in selection.photos)
+            {'id': photo.path, 'name': photo.name},
+        ],
+        confirmationMessage:
+            '将永久删除 $count 张 Huevia 应用相册照片${copies > 0 ? '（含 $copies 张 RAW 显影副本）' : ''}，并移除相应的待复核标记。\n\n手机相册、相机中的原片及已导出的成片会保留。此操作不可撤销。',
+        onDeleted: (ids) {
+          deleted.addAll(ids);
+          cleanup = cleanup
+              .then((_) => review.reconcileDeletion(selection, ids))
+              .catchError((Object failure) {
+                cleanupFailure = failure;
+              });
+        },
+      );
+      await cleanup;
+      if (current && deleted.isNotEmpty) {
+        final remaining = count - deleted.length;
+        message =
+            '已删除 ${deleted.length} 张应用内照片。${remaining > 0
+                ? '仍有 $remaining 张未删除，保留待复核。'
+                : cleanupFailure == null
+                ? '对应待复核记录已清除。'
+                : ''}';
+      }
+      if (current && cleanupFailure != null) {
+        error = '照片已删除，但待复核标记未能同步，请重新读取：$cleanupFailure';
+      }
+    } catch (failure) {
+      if (current) error = '$failure';
+    } finally {
+      final failure = error;
+      if (current) {
+        await load();
+        if (current) {
+          setState(() {
+            busy = false;
+            error = failure ?? error;
+          });
+        }
+      } else if (mounted) {
+        setState(() => busy = false);
+      }
+    }
+  }
+
   @override
   void dispose() {
     widget.state.removeListener(checkAccount);
@@ -257,7 +395,7 @@ class _PendingPhotoReviewPageState extends State<PendingPhotoReviewPage> {
                     ],
                   ),
                   const Text(
-                    '智能选片中未保留的照片会放在这里。点击照片查看细节，长按选择；完成复核只移除标记，不删除照片。',
+                    '点击照片查看细节，长按选择后可标星保留、完成复核或删除所选。完成复核只移除标记；删除会另行确认范围。',
                     style: TextStyle(fontSize: 12),
                   ),
                   if (message != null)
@@ -330,6 +468,16 @@ class _PendingPhotoReviewPageState extends State<PendingPhotoReviewPage> {
                           ? null
                           : () => complete(false),
                       child: const Text('完成复核'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: busy || selected.isEmpty || !current
+                          ? null
+                          : deleteSelected,
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: Theme.of(context).colorScheme.error,
+                      ),
+                      icon: const Icon(Icons.delete_outline),
+                      label: const Text('删除所选'),
                     ),
                   ],
                 ),

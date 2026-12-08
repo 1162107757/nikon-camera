@@ -1,0 +1,10 @@
+{
+  "baseline": 323,
+  "checkpointCommit": "da764aac",
+  "files": {
+    "cross-platform/app/lib/album_operations.dart": "c0a932b3c0d7c5d5048b16b55c0b30dd98f1ab6b0151049a93ed24e90ae39b0c",
+    "cross-platform/app/lib/pending_photo_review.dart": "7e12ebc68b76a91dc5b90e0c248cbeeca7ed5e35455bf8ad8eaf316bf78c37c6",
+    "cross-platform/app/test/pending_photo_review_delete_test.dart": "1b4a327574ad43e52e3937be79132b19478881ca03f4d6e037666795cf9a6b5e",
+    "cross-platform/app/test/phone_album_categories_test.dart": "fd120892dd0d903d15eb6513441f60bc71612fb77e2a33f57981ce9baf5aeef1"
+  }
+}

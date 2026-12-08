@@ -20,6 +20,7 @@ Future<void> confirmAlbumPhotoDeletion(
   required AppState state,
   required List<Json> rows,
   ValueChanged<Set<String>>? onDeleted,
+  String? confirmationMessage,
 }) async {
   if (rows.isEmpty) return;
   await showDialog<void>(
@@ -31,6 +32,7 @@ Future<void> confirmAlbumPhotoDeletion(
       phone: false,
       selectionOnly: true,
       onDeleted: onDeleted,
+      confirmationMessage: confirmationMessage,
     ),
   );
 }
@@ -43,12 +45,14 @@ class AlbumDeletePage extends StatefulWidget {
     required this.phone,
     this.selectionOnly = false,
     this.onDeleted,
+    this.confirmationMessage,
   }) : assert(!selectionOnly || !phone);
   final AppState state;
   final List<Json> rows;
   final bool phone;
   final bool selectionOnly;
   final ValueChanged<Set<String>>? onDeleted;
+  final String? confirmationMessage;
   @override
   State<AlbumDeletePage> createState() => _AlbumDeletePageState();
 }
@@ -386,7 +390,7 @@ class _AlbumDeletePageState extends State<AlbumDeletePage> {
                     ? '账号已改变，请返回重新选择。'
                     : locked
                     ? '还有 $remaining 张未完成，可以重试。'
-                    : '将删除选中的应用相册照片。',
+                    : widget.confirmationMessage ?? '将删除选中的应用相册照片。',
               ),
         actions: [
           if (!busy)

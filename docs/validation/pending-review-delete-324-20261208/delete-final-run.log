@@ -1,0 +1,16 @@
+00:00 +0: loading D:/dev/ai-project/nikon-camera/cross-platform/app/test/pending_photo_review_delete_test.dart
+00:00 +0: an older broad deletion journal cannot authorize system or exported-copy deletion
+00:01 +1: frozen RAW deletion includes carriers and repairs pending aliases after partial success
+00:02 +2: deletion cleanup is account scoped and ignores unrelated confirmed paths
+00:02 +3: cancel preserves selection records and every original
+00:02 +4: confirmed deletion removes app photo and review record while preserving all other copies
+00:03 +5: partial RAW deletion can retry its carrier using the same operation identity
+00:03 +5: partial RAW deletion can retry its carrier using the same operation identity - did not complete [E]
+00:03 +5: switching accounts on confirmation disables deletion - did not complete [E]
+00:03 +5: closing a partial deletion retains its working copy for a later review retry - did not complete [E]
+00:03 +5: Some tests failed.
+
+Failing tests:
+  D:/dev/ai-project/nikon-camera/cross-platform/app/test/pending_photo_review_delete_test.dart: closing a partial deletion retains its working copy for a later review retry (did not complete)
+  D:/dev/ai-project/nikon-camera/cross-platform/app/test/pending_photo_review_delete_test.dart: partial RAW deletion can retry its carrier using the same operation identity (did not complete)
+  D:/dev/ai-project/nikon-camera/cross-platform/app/test/pending_photo_review_delete_test.dart: switching accounts on confirmation disables deletion (did not complete)

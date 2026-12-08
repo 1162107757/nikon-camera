@@ -1,0 +1,20 @@
+00:00 +0: loading D:/dev/ai-project/nikon-camera/cross-platform/app/test/pending_photo_review_delete_test.dart
+00:00 +0: D:/dev/ai-project/nikon-camera/cross-platform/app/test/pending_photo_review_delete_test.dart: frozen RAW deletion includes carriers and repairs pending aliases after partial success
+00:00 +1: D:/dev/ai-project/nikon-camera/cross-platform/app/test/pending_photo_review_delete_test.dart: deletion cleanup is account scoped and ignores unrelated confirmed paths
+00:00 +2: D:/dev/ai-project/nikon-camera/cross-platform/app/test/pending_photo_review_delete_test.dart: cancel preserves selection records and every original
+00:01 +3: D:/dev/ai-project/nikon-camera/cross-platform/app/test/pending_photo_review_delete_test.dart: confirmed deletion removes app photo and review record while preserving all other copies
+00:02 +4: D:/dev/ai-project/nikon-camera/cross-platform/app/test/pending_photo_review_delete_test.dart: partial RAW deletion can retry its carrier using the same operation identity
+00:03 +5: D:/dev/ai-project/nikon-camera/cross-platform/app/test/pending_photo_review_delete_test.dart: switching accounts on confirmation disables deletion
+00:04 +6: D:/dev/ai-project/nikon-camera/cross-platform/app/test/pending_photo_review_delete_test.dart: closing a partial deletion retains its working copy for a later review retry
+00:06 +7: loading D:/dev/ai-project/nikon-camera/cross-platform/app/test/pending_photo_review_test.dart
+00:06 +7: D:/dev/ai-project/nikon-camera/cross-platform/app/test/pending_photo_review_test.dart: legacy pending journal completes without modifying original bytes or unrelated records
+00:06 +8: D:/dev/ai-project/nikon-camera/cross-platform/app/test/pending_photo_review_test.dart: RAW working aliases collapse into the original and clear together after starring
+00:06 +9: D:/dev/ai-project/nikon-camera/cross-platform/app/test/pending_photo_review_test.dart: native failure retains unfinished records and account switches cannot clear the prior journal
+00:06 +10: D:/dev/ai-project/nikon-camera/cross-platform/app/test/pending_photo_review_test.dart: review grid supports long press and completion on a compact screen
+00:08 +11: loading D:/dev/ai-project/nikon-camera/cross-platform/app/test/album_delete_original_test.dart
+00:08 +11: D:/dev/ai-project/nikon-camera/cross-platform/app/test/album_delete_original_test.dart: iOS application album deletes the photo and repairs its index on retry
+00:09 +11: D:/dev/ai-project/nikon-camera/cross-platform/app/test/album_delete_original_test.dart: iOS application album deletes the photo and repairs its index on retry - did not complete [E]
+00:09 +11: Some tests failed.
+
+Failing tests:
+  D:/dev/ai-project/nikon-camera/cross-platform/app/test/album_delete_original_test.dart: iOS application album deletes the photo and repairs its index on retry (did not complete)

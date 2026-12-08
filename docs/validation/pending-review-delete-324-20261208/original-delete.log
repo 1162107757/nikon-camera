@@ -1,0 +1,3 @@
+00:00 +0: loading D:/dev/ai-project/nikon-camera/cross-platform/app/test/album_delete_original_test.dart
+00:00 +0: iOS application album deletes the photo and repairs its index on retry
+00:01 +1: All tests passed!
