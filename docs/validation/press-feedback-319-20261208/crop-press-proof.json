@@ -1,0 +1,29 @@
+{
+  "actualFlutterRender": true,
+  "antialiasTolerancePixels": 1,
+  "after": {
+    "mode": "after",
+    "hitRect": [
+      78.0,
+      626.0,
+      62.0,
+      48.0
+    ],
+    "visibleHeight": 34,
+    "changedInside": 1854,
+    "changedOutside": 0
+  },
+  "before": {
+    "mode": "before",
+    "hitRect": [
+      78.0,
+      626.0,
+      62.0,
+      48.0
+    ],
+    "visibleHeight": 34,
+    "changedInside": 1864,
+    "changedOutside": 482
+  },
+  "realDevice": false
+}

@@ -9,6 +9,7 @@ import 'domain.dart';
 import 'legacy_local_preview.dart';
 import 'editing_viewport.dart';
 import 'hue_icons.dart';
+import 'shaped_tool_entry.dart';
 
 /// Source-coordinate relighting uses the same masks for preview, drafts and exports.
 List<Json> lightMasks({
@@ -215,51 +216,19 @@ class _LightWorkspaceState extends State<LightWorkspace> {
           ('阴影', HueIconKind.shadowLight),
         ].indexed)
           Expanded(
-            child: Semantics(
+            child: ShapedToolEntry(
               key: ValueKey('light-style-${entry.$1}'),
-              container: true,
-              excludeSemantics: true,
-              button: true,
-              enabled: current,
-              selected: style == entry.$1,
               label: entry.$2.$1,
+              selected: style == entry.$1,
               onTap: current ? () => selectStyle(entry.$1) : null,
-              child: InkWell(
-                onTap: current ? () => selectStyle(entry.$1) : null,
-                borderRadius: BorderRadius.circular(12),
-                child: Padding(
-                  padding: const EdgeInsets.only(top: 3),
-                  child: Column(
-                    children: [
-                      Container(
-                        width: 39,
-                        height: 39,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: style == entry.$1
-                              ? const Color(0xe6111713)
-                              : const Color(0x9c101412),
-                        ),
-                        child: Center(
-                          child: HueIcon(
-                            entry.$2.$2,
-                            size: 21,
-                            color: style == entry.$1 ? yellow : white,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        entry.$2.$1,
-                        style: TextStyle(
-                          fontSize: 11,
-                          height: 1.17,
-                          color: style == entry.$1 ? yellow : white,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
+              background: style == entry.$1
+                  ? const Color(0xe6111713)
+                  : const Color(0x9c101412),
+              foreground: style == entry.$1 ? yellow : white,
+              icon: HueIcon(
+                entry.$2.$2,
+                size: 21,
+                color: style == entry.$1 ? yellow : white,
               ),
             ),
           ),

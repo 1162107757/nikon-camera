@@ -82,57 +82,59 @@ class _PhoneAlbumCategoriesState extends State<PhoneAlbumCategories> {
                   const SizedBox(width: 7),
                 Semantics(
                   selected: category == widget.selected,
-                  child: InkWell(
+                  child: TextButton(
                     key: keys[category],
-                    borderRadius: BorderRadius.circular(24),
-                    onTap: widget.enabled
+                    clipBehavior: Clip.antiAlias,
+                    style: TextButton.styleFrom(
+                      padding: EdgeInsets.zero,
+                      minimumSize: Size.zero,
+                      visualDensity: VisualDensity.standard,
+                      tapTargetSize: MaterialTapTargetSize.padded,
+                      shape: const StadiumBorder(),
+                      backgroundColor: category == widget.selected
+                          ? p.ink
+                          : p.container,
+                      disabledBackgroundColor: category == widget.selected
+                          ? p.ink
+                          : p.container,
+                    ),
+                    onPressed: widget.enabled
                         ? () => widget.onSelected(category)
                         : null,
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(minHeight: 48),
-                      child: Center(
-                        child: Container(
-                          key: ValueKey('category-pill-${category.id}'),
-                          constraints: BoxConstraints(minWidth: width),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 7,
+                    child: Container(
+                      key: ValueKey('category-pill-${category.id}'),
+                      constraints: BoxConstraints(minWidth: width),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 7,
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          PhoneCategoryIcon(
+                            category: category,
+                            color: !widget.enabled
+                                ? p.secondary
+                                : category == widget.selected
+                                ? p.surface
+                                : p.ink,
                           ),
-                          decoration: ShapeDecoration(
-                            color: category == widget.selected
-                                ? p.ink
-                                : p.container,
-                            shape: const StadiumBorder(),
+                          const SizedBox(width: 4),
+                          Text(
+                            category.label,
+                            maxLines: 1,
+                            style: TextStyle(
+                              fontSize: 13,
+                              height: 1.3,
+                              color: !widget.enabled
+                                  ? p.secondary
+                                  : category == widget.selected
+                                  ? p.surface
+                                  : p.ink,
+                            ),
                           ),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              PhoneCategoryIcon(
-                                category: category,
-                                color: !widget.enabled
-                                    ? p.secondary
-                                    : category == widget.selected
-                                    ? p.surface
-                                    : p.ink,
-                              ),
-                              const SizedBox(width: 4),
-                              Text(
-                                category.label,
-                                maxLines: 1,
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  height: 1.3,
-                                  color: !widget.enabled
-                                      ? p.secondary
-                                      : category == widget.selected
-                                      ? p.surface
-                                      : p.ink,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
+                        ],
                       ),
                     ),
                   ),

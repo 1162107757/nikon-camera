@@ -920,29 +920,28 @@ class _CollageWorkspaceState extends State<CollageWorkspace> {
               label: '选择底色 ${color.toARGB32().toRadixString(16)}',
               button: true,
               selected: style.background == color,
-              child: InkWell(
-                onTap: active
-                    ? () => widget.onStyle(style.copyWith(background: color))
-                    : null,
-                child: SizedBox.square(
-                  dimension: 48,
-                  child: Center(
-                    child: Container(
-                      width: 23,
-                      height: 23,
-                      decoration: BoxDecoration(
-                        color: color,
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                          color: style.background == color
-                              ? collageUiAccent
-                              : const Color(0xff8d857d),
-                          width: 2,
-                        ),
-                      ),
+              child: TextButton(
+                clipBehavior: Clip.antiAlias,
+                style: TextButton.styleFrom(
+                  backgroundColor: color,
+                  disabledBackgroundColor: color,
+                  minimumSize: Size.zero,
+                  padding: EdgeInsets.zero,
+                  visualDensity: VisualDensity.standard,
+                  tapTargetSize: MaterialTapTargetSize.padded,
+                  shape: CircleBorder(
+                    side: BorderSide(
+                      color: style.background == color
+                          ? collageUiAccent
+                          : const Color(0xff8d857d),
+                      width: 2,
                     ),
                   ),
                 ),
+                onPressed: active
+                    ? () => widget.onStyle(style.copyWith(background: color))
+                    : null,
+                child: const SizedBox.square(dimension: 23),
               ),
             ),
         ],

@@ -508,9 +508,10 @@ class HueIconButton extends StatelessWidget {
                         ? p.primaryContainer
                         : p.card
                   : Colors.transparent,
-              borderRadius: BorderRadius.circular(18),
+              shape: const CircleBorder(),
+              clipBehavior: Clip.antiAlias,
               child: InkWell(
-                borderRadius: BorderRadius.circular(18),
+                customBorder: const CircleBorder(),
                 onTap: onPressed,
                 child: SizedBox(
                   width: disc ? 36 : 48,

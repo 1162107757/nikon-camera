@@ -1049,72 +1049,27 @@ extension _LegacyWorkspace on _EditorPageState {
             (4, '边框', HueIconKind.frame),
           ])
             Expanded(
-              child: Semantics(
-                container: true,
-                excludeSemantics: true,
-                button: true,
-                selected: (selectedMode ?? embeddedMenuMode ?? tab) == entry.$1,
+              child: ShapedToolEntry(
                 label: entry.$2,
+                selected: (selectedMode ?? embeddedMenuMode ?? tab) == entry.$1,
                 onTap: (enabled ?? toolsEnabled)
                     ? () => (onSelect ?? selectWorkspaceMode)(entry.$1)
                     : null,
-                child: InkWell(
-                  onTap: (enabled ?? toolsEnabled)
-                      ? () => (onSelect ?? selectWorkspaceMode)(entry.$1)
-                      : null,
-                  child: Padding(
-                    padding: const EdgeInsets.only(top: 3),
-                    child: Column(
-                      children: [
-                        Container(
-                          width: 39,
-                          height: 39,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color:
-                                (selectedMode ?? embeddedMenuMode ?? tab) ==
-                                    entry.$1
-                                ? const Color(0xe6111713)
-                                : const Color(0x9c101412),
-                          ),
-                          child: Center(
-                            child: HueIcon(
-                              entry.$3,
-                              size: 21,
-                              color:
-                                  (selectedMode ?? embeddedMenuMode ?? tab) ==
-                                      entry.$1
-                                  ? _editorYellow
-                                  : _editorWhite,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        SizedBox(
-                          height: 20 * scale,
-                          child: Center(
-                            child: Transform.translate(
-                              offset: const Offset(0, -1),
-                              child: Text(
-                                entry.$2,
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  height: 1.17,
-                                  color:
-                                      (selectedMode ??
-                                              embeddedMenuMode ??
-                                              tab) ==
-                                          entry.$1
-                                      ? _editorYellow
-                                      : _editorWhite,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
+                background:
+                    (selectedMode ?? embeddedMenuMode ?? tab) == entry.$1
+                    ? const Color(0xe6111713)
+                    : const Color(0x9c101412),
+                foreground:
+                    (selectedMode ?? embeddedMenuMode ?? tab) == entry.$1
+                    ? _editorYellow
+                    : _editorWhite,
+                labelHeight: 20 * scale,
+                icon: HueIcon(
+                  entry.$3,
+                  size: 21,
+                  color: (selectedMode ?? embeddedMenuMode ?? tab) == entry.$1
+                      ? _editorYellow
+                      : _editorWhite,
                 ),
               ),
             ),

@@ -373,6 +373,8 @@ class _CropWorkspaceState extends State<CropWorkspace> {
                 Padding(
                   padding: const EdgeInsets.only(right: 6),
                   child: TextButton(
+                    key: ValueKey('crop-ratio-${entry.$1}'),
+                    clipBehavior: Clip.antiAlias,
                     onPressed: busy
                         ? null
                         : () => setState(() {
@@ -383,27 +385,25 @@ class _CropWorkspaceState extends State<CropWorkspace> {
                       foregroundColor: ratio == entry.$2
                           ? const Color(0xff2a1c12)
                           : const Color(0xccffffff),
-                      padding: EdgeInsets.zero,
-                      minimumSize: const Size(0, 48),
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    ),
-                    child: Container(
-                      height: 34,
-                      alignment: Alignment.center,
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                      decoration: BoxDecoration(
+                      backgroundColor: ratio == entry.$2
+                          ? _yellow
+                          : const Color(0x0dffffff),
+                      disabledBackgroundColor: ratio == entry.$2
+                          ? _yellow
+                          : const Color(0x0dffffff),
+                      side: BorderSide(
                         color: ratio == entry.$2
                             ? _yellow
-                            : const Color(0x0dffffff),
-                        borderRadius: BorderRadius.circular(17),
-                        border: Border.all(
-                          color: ratio == entry.$2
-                              ? _yellow
-                              : const Color(0x33ffffff),
-                        ),
+                            : const Color(0x33ffffff),
                       ),
-                      child: Text(entry.$1),
+                      shape: const StadiumBorder(),
+                      // Preserve the former container's 12px padding + 1px border.
+                      padding: const EdgeInsets.symmetric(horizontal: 13),
+                      minimumSize: const Size(0, 34),
+                      visualDensity: VisualDensity.standard,
+                      tapTargetSize: MaterialTapTargetSize.padded,
                     ),
+                    child: Text(entry.$1),
                   ),
                 ),
             ],

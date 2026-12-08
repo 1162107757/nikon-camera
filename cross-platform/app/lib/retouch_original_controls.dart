@@ -398,10 +398,13 @@ class _OriginalToolState extends State<RetouchOriginalToolButton> {
           child: InkWell(
             onTap: widget.onPressed,
             excludeFromSemantics: true,
-            splashColor: widget.entry
-                ? const Color(0x22ffe335)
-                : Colors.transparent,
+            // The circle below paints pressed/focus states. Never paint ink
+            // across the larger rectangular icon-and-caption touch target.
+            splashFactory: NoSplash.splashFactory,
+            splashColor: Colors.transparent,
             highlightColor: Colors.transparent,
+            hoverColor: Colors.transparent,
+            focusColor: Colors.transparent,
             onFocusChange: (value) => setState(() => focused = value),
             onHighlightChanged: (value) => setState(() => pressed = value),
             child: ExcludeSemantics(

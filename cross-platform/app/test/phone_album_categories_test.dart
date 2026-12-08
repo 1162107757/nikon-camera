@@ -116,24 +116,33 @@ Future<AppState> showGallery(
 }
 
 void main() {
-  testWidgets('iOS live preview keeps the current photo order and account', (tester) async {
+  testWidgets('iOS live preview keeps the current photo order and account', (
+    tester,
+  ) async {
     final core = CategoryCore()..platform = 'ios';
     final state = await showGallery(tester, core);
-    state.session = {'user': {'id': 'viewer'}};
+    state.session = {
+      'user': {'id': 'viewer'},
+    };
     await tester.ensureVisible(find.byKey(const ValueKey('photo-live')));
     await tester.tap(find.byKey(const ValueKey('photo-live')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('查看实况'));
     await tester.pumpAndSettle();
     expect(core.calls.lastWhere((entry) => entry.$1 == 'gallery.preview').$2, {
-      'id': 'live', 'owner': 'viewer', 'ids': ['image', 'raw', 'live'],
+      'id': 'live',
+      'owner': 'viewer',
+      'ids': ['image', 'raw', 'live'],
     });
     await tester.tap(find.byKey(const ValueKey('photo-live')));
     await tester.pumpAndSettle();
     state.session = {'logoutPending': true};
     await tester.tap(find.text('查看实况'));
     await tester.pumpAndSettle();
-    expect(core.calls.where((entry) => entry.$1 == 'gallery.preview'), hasLength(1));
+    expect(
+      core.calls.where((entry) => entry.$1 == 'gallery.preview'),
+      hasLength(1),
+    );
   });
   testWidgets(
     'prototype album menu changes the native folder and closes outside',
@@ -173,13 +182,14 @@ void main() {
   testWidgets('prototype pills are compact inside a full height touch target', (
     tester,
   ) async {
+    var presses = 0;
     await tester.pumpWidget(
       MaterialApp(
         theme: hueviaTheme(Brightness.light),
         home: Scaffold(
           body: PhoneAlbumCategories(
             selected: PhoneAlbumCategory.all,
-            onSelected: (_) {},
+            onSelected: (_) => presses++,
           ),
         ),
       ),
@@ -190,10 +200,20 @@ void main() {
     expect(
       tester
           .getSize(
-            find.ancestor(of: pill, matching: find.byType(InkWell)).first,
+            find.ancestor(of: pill, matching: find.byType(TextButton)).first,
           )
           .height,
       greaterThanOrEqualTo(48),
+    );
+    final target = tester.getRect(
+      find.ancestor(of: pill, matching: find.byType(TextButton)).first,
+    );
+    await tester.tapAt(target.topCenter + const Offset(0, 1));
+    await tester.pump();
+    expect(
+      presses,
+      1,
+      reason: 'Padding outside the visible pill remains tappable',
     );
   });
 

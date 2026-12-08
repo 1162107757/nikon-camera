@@ -39,6 +39,7 @@ import 'light_workspace.dart';
 import 'retouch_workspace.dart';
 import 'theme.dart';
 import 'workspace_tools.dart';
+import 'shaped_tool_entry.dart';
 import 'editor_presets.dart';
 import 'editor_parameter_icons.dart';
 import 'editor_menu_model.dart';
