@@ -7,7 +7,7 @@ const workbenchMonitorBar = Color(0xff22241f);
 const workbenchMonitorText = Color(0xfff5efe6);
 const workbenchMonitorMuted = Color(0xffc7c1b5);
 
-class WorkbenchColors {
+class WorkbenchColors extends ThemeExtension<WorkbenchColors> {
   const WorkbenchColors(Brightness brightness)
     : dark = brightness == Brightness.dark;
 
@@ -23,25 +23,55 @@ class WorkbenchColors {
       dark ? const Color(0xff4e3828) : const Color(0xfff4dfce);
   Color get ready => dark ? const Color(0xff93c2a5) : const Color(0xff35694a);
 
+  static WorkbenchColors? maybeOf(BuildContext context) =>
+      Theme.of(context).extension<WorkbenchColors>();
+
+  @override
+  WorkbenchColors copyWith({Brightness? brightness}) =>
+      brightness == null ? this : WorkbenchColors(brightness);
+
+  @override
+  WorkbenchColors lerp(covariant WorkbenchColors? other, double t) =>
+      t < .5 ? this : other ?? this;
+
   ThemeData toolTheme(ThemeData base) {
     final scheme = base.colorScheme.copyWith(
       primary: accent,
       onPrimary: dark ? const Color(0xff2b1a11) : const Color(0xfffff9f3),
       surface: surface,
+      surfaceContainer: film,
       onSurface: ink,
       onSurfaceVariant: muted,
       surfaceContainerHighest: film,
       outline: muted,
       outlineVariant: line,
+      primaryContainer: selection,
+      onPrimaryContainer: accent,
       secondaryContainer: selection,
       onSecondaryContainer: accent,
     );
     return base.copyWith(
       colorScheme: scheme,
+      extensions: [
+        ...base.extensions.values.where(
+          (extension) => extension is! WorkbenchColors,
+        ),
+        this,
+      ],
       cardColor: surface,
       canvasColor: surface,
       dividerColor: line,
       iconTheme: IconThemeData(color: ink, size: 20),
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(foregroundColor: accent),
+      ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          backgroundColor: accent,
+          foregroundColor: scheme.onPrimary,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+        ),
+      ),
       sliderTheme: base.sliderTheme.copyWith(
         activeTrackColor: accent,
         inactiveTrackColor: line,
@@ -130,6 +160,21 @@ class WorkbenchToolAction extends StatelessWidget {
   );
 }
 
+class WorkbenchSubtoolBack extends StatelessWidget {
+  const WorkbenchSubtoolBack({super.key, required this.onPressed});
+
+  final VoidCallback? onPressed;
+  static const double height = 44;
+
+  @override
+  Widget build(BuildContext context) => WorkbenchToolAction(
+    key: const Key('workbench-subtool-back-control'),
+    icon: Icons.chevron_left_rounded,
+    label: '返回上一级',
+    onPressed: onPressed,
+  );
+}
+
 /// Photo, filmstrip and inspector stay mounted in the same slots on rotation.
 class CameraWorkbenchLayout extends StatelessWidget {
   const CameraWorkbenchLayout({
@@ -198,16 +243,21 @@ class _WorkbenchSlots extends MultiChildLayoutDelegate {
         : size.width;
     final double filmHeight = landscape
         ? size.height
-        : (size.height * .27).clamp(0.0, 118.0);
+        : (size.height * (hasInspector ? .21 : .27)).clamp(0.0, 118.0);
+    // Keep space for four editing actions beside the panel title. On narrow
+    // landscape windows the monitor also needs room for its three controls.
     final double sideWidth = landscape && hasInspector
-        ? (size.width * .32).clamp(0.0, 290.0)
+        ? math.min(
+            (size.width * .32).clamp(252.0, 290.0),
+            math.max(0, size.width - filmWidth - 204),
+          )
         : 0;
     final double bottomHeight = !landscape && hasInspector
         ? inspectorHeight.clamp(
             0.0,
             math.min(
               size.height * .52,
-              math.max(0, size.height - filmHeight - 132),
+              math.max(0, size.height - filmHeight - 168),
             ),
           )
         : 0;
@@ -251,14 +301,13 @@ class WorkbenchProjectHeader extends StatelessWidget {
     super.key,
     required this.colors,
     required this.projectName,
-    required this.onBack,
-    this.backLabel = '返回项目列表',
+    this.onBack,
     this.reception,
   });
 
   final WorkbenchColors colors;
-  final String projectName, backLabel;
-  final VoidCallback onBack;
+  final String projectName;
+  final VoidCallback? onBack;
   final Widget? reception;
 
   @override
@@ -272,12 +321,19 @@ class WorkbenchProjectHeader extends StatelessWidget {
         padding: const EdgeInsetsDirectional.fromSTEB(4, 1, 8, 1),
         child: Row(
           children: [
-            IconButton(
-              key: const Key('workbench-overlay-back'),
-              tooltip: backLabel,
-              onPressed: onBack,
-              icon: Icon(Icons.arrow_back_rounded, color: colors.ink, size: 21),
-            ),
+            if (onBack != null)
+              IconButton(
+                key: const Key('workbench-overlay-back'),
+                tooltip: '返回项目列表',
+                onPressed: onBack,
+                icon: Icon(
+                  Icons.arrow_back_rounded,
+                  color: colors.ink,
+                  size: 21,
+                ),
+              )
+            else
+              const SizedBox(width: 8),
             Expanded(
               child: InkWell(
                 onTap: onBack,
@@ -299,11 +355,12 @@ class WorkbenchProjectHeader extends StatelessWidget {
                           ),
                         ),
                       ),
-                      Icon(
-                        Icons.expand_more_rounded,
-                        color: colors.muted,
-                        size: 16,
-                      ),
+                      if (onBack != null)
+                        Icon(
+                          Icons.expand_more_rounded,
+                          color: colors.muted,
+                          size: 16,
+                        ),
                     ],
                   ),
                 ),
@@ -325,6 +382,7 @@ class WorkbenchDock extends StatelessWidget {
     this.onFollow,
     this.selectedTool,
     this.onTool,
+    this.onReturnToSelectedTool,
     this.onExport,
   });
 
@@ -333,6 +391,7 @@ class WorkbenchDock extends StatelessWidget {
   final int? selectedTool;
   final VoidCallback? onFollow, onExport;
   final ValueChanged<int>? onTool;
+  final VoidCallback? onReturnToSelectedTool;
 
   @override
   Widget build(BuildContext context) => Material(
@@ -375,7 +434,13 @@ class WorkbenchDock extends StatelessWidget {
                         selected: selectedTool == id,
                         child: TextButton(
                           key: ValueKey('workbench-mode-$id'),
-                          onPressed: onTool == null ? null : () => onTool!(id),
+                          onPressed:
+                              selectedTool == id &&
+                                  onReturnToSelectedTool != null
+                              ? onReturnToSelectedTool
+                              : onTool == null
+                              ? null
+                              : () => onTool!(id),
                           style: _style(active: selectedTool == id),
                           child: LayoutBuilder(
                             builder: (_, bounds) => Row(

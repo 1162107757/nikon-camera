@@ -157,13 +157,6 @@ Future<void> _saveOriginal(
       context.mounted &&
       model.current &&
       ModalRoute.of(context)?.isCurrent == true;
-  final linkedPhoto = model.state.photos
-      .where((photo) => photo.path == source)
-      .firstOrNull;
-  final filename = source == model.photo.path
-      ? model.photo.name
-      : linkedPhoto?.name ??
-            '${path.basenameWithoutExtension(model.photo.name)}${path.extension(source)}';
   Future<T?> dialog<T>(WidgetBuilder builder) => hueDialog<T>(
     context: context,
     barrierColor: Colors.black.withValues(
@@ -175,12 +168,25 @@ Future<void> _saveOriginal(
     ),
   );
   try {
+    final base = model.checkedOriginal();
+    final original = base.original;
+    final linkedPhoto = model.state.photos
+        .where((photo) => photo.path == source)
+        .firstOrNull;
+    final filename = source == original.path
+        ? original.name
+        : linkedPhoto?.name ??
+              '${path.basenameWithoutExtension(original.name)}${path.extension(source)}';
     final checked = await model.request('source.inspect', {
       'owner': model.owner,
       'path': source,
       'expectedSourceSha': ?expected,
     });
     if (!context.mounted || !current()) return;
+    if (checked['path'] != source ||
+        (expected != null && checked['sourceSha'] != expected)) {
+      throw const AppFailure('原始文件已变化，请重新打开照片。');
+    }
     final format = checked['format'];
     if (format == 'JPG' || format == 'JPEG') {
       final accepted = await dialog<String>(
@@ -401,9 +407,7 @@ class _QuickExport extends StatelessWidget {
           compact = MediaQuery.sizeOf(context).height < 500;
       final valid =
           model.enabled && model.error == null && model.selected.isNotEmpty;
-      final current = model.variants
-          .where((v) => v.id == 'current')
-          .firstOrNull;
+      final current = model.chosen.firstOrNull;
       final detail = current?.ready == true
           ? object(
                       (current!.description['qualities']
@@ -515,6 +519,10 @@ class _QuickExport extends StatelessWidget {
                     padding: const EdgeInsets.symmetric(vertical: 4),
                     child: _copy('导出版本 · 可多选', 12, p.secondary),
                   ),
+                  if (!model.loading &&
+                      model.error == null &&
+                      model.original == null)
+                    _copy('原片不可用，可继续导出当前编辑。', 12, p.secondary),
                   for (final variant in model.variants)
                     Semantics(
                       checked: model.selected.contains(variant.id),
@@ -739,6 +747,8 @@ class _ExportSummary extends StatelessWidget {
                     ? '已选 ${chosen.length} 个版本'
                     : quick
                     ? chosen.first.label
+                    : chosen.first.id == 'original'
+                    ? model.original!.original.name
                     : model.photo.name,
                 14,
                 p.ink,
@@ -789,16 +799,14 @@ class _ExportThumbState extends State<_ExportThumb> {
 
   Future<void> load() async {
     final id = widget.variant.id;
+    if (!id.startsWith('saved:')) return;
     try {
-      final value = id == 'current'
-          ? widget.preview ?? widget.model.photo.path
-          : id == 'original'
-          ? widget.model.photo.path
-          : (await widget.model.request('version.open', {
-                  'owner': widget.model.owner,
-                  'id': id.substring(6),
-                }))['path']
-                as String;
+      final value =
+          (await widget.model.request('version.open', {
+                'owner': widget.model.owner,
+                'id': id.substring(6),
+              }))['path']
+              as String;
       if (mounted && widget.model.current && widget.variant.id == id) {
         setState(() => path = value);
       }
@@ -808,22 +816,29 @@ class _ExportThumbState extends State<_ExportThumb> {
   }
 
   @override
-  Widget build(BuildContext context) => ClipRRect(
-    borderRadius: BorderRadius.circular(6),
-    child: SizedBox(
-      width: widget.size,
-      height: widget.size,
-      child: path == null || !widget.model.current
-          ? const SizedBox()
-          : Image.file(
-              File(path!),
-              fit: BoxFit.cover,
-              cacheWidth: 192,
-              excludeFromSemantics: true,
-              errorBuilder: (_, _, _) => const SizedBox(),
-            ),
-    ),
-  );
+  Widget build(BuildContext context) {
+    final thumbnail = switch (widget.variant.id) {
+      'current' => widget.preview ?? widget.model.photo.path,
+      'original' => widget.model.original?.original.path,
+      _ => path,
+    };
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(6),
+      child: SizedBox(
+        width: widget.size,
+        height: widget.size,
+        child: thumbnail == null || !widget.model.current
+            ? const SizedBox()
+            : Image.file(
+                File(thumbnail),
+                fit: BoxFit.cover,
+                cacheWidth: 192,
+                excludeFromSemantics: true,
+                errorBuilder: (_, _, _) => const SizedBox(),
+              ),
+      ),
+    );
+  }
 }
 
 class _AdvancedExport extends StatefulWidget {
@@ -945,7 +960,7 @@ class _AdvancedExportState extends State<_AdvancedExport> {
             reverseTransitionDuration: Duration.zero,
             pageBuilder: (_, _, _) => ExportPreviewPage(
               state: model.state,
-              photo: model.photo,
+              photo: item.photo,
               recipe: item.recipe,
               owner: model.owner,
               options: item.options,
@@ -1247,46 +1262,55 @@ class _AdvancedExportState extends State<_AdvancedExport> {
                                 ],
                               ),
                             ),
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: _originalButton(
-                                    path
-                                        .extension(model.photo.name)
-                                        .replaceFirst('.', '')
-                                        .toUpperCase()
-                                        .replaceFirst(RegExp(r'^JPG$'), 'JPEG'),
-                                    () => original(
-                                      model.photo.path,
-                                      model.sourceSha,
-                                    ),
-                                    p,
-                                  ),
-                                ),
-                                if (model.photo.info['rawSource'] is String &&
-                                    (model.photo.info['rawSource'] as String)
-                                        .isNotEmpty) ...[
-                                  const SizedBox(width: 8),
+                            if (model.original case final source?)
+                              Row(
+                                children: [
                                   Expanded(
                                     child: _originalButton(
                                       path
-                                          .extension(
-                                            model.photo.info['rawSource']
-                                                as String,
-                                          )
+                                          .extension(source.original.name)
                                           .replaceFirst('.', '')
-                                          .toUpperCase(),
+                                          .toUpperCase()
+                                          .replaceFirst(
+                                            RegExp(r'^JPG$'),
+                                            'JPEG',
+                                          ),
                                       () => original(
-                                        model.photo.info['rawSource'] as String,
-                                        model.photo.info['rawSourceSha']
-                                            as String?,
+                                        source.original.path,
+                                        source.sourceSha,
                                       ),
                                       p,
                                     ),
                                   ),
+                                  if (source.original.info['rawSource']
+                                          is String &&
+                                      (source.original.info['rawSource']
+                                              as String)
+                                          .isNotEmpty) ...[
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: _originalButton(
+                                        path
+                                            .extension(
+                                              source.original.info['rawSource']
+                                                  as String,
+                                            )
+                                            .replaceFirst('.', '')
+                                            .toUpperCase(),
+                                        () => original(
+                                          source.original.info['rawSource']
+                                              as String,
+                                          source.original.info['rawSourceSha']
+                                              as String?,
+                                        ),
+                                        p,
+                                      ),
+                                    ),
+                                  ],
                                 ],
-                              ],
-                            ),
+                              )
+                            else
+                              _copy('原片不可用', 13, p.secondary),
                             if (mode == 2 && !valid && !busy)
                               Padding(
                                 padding: const EdgeInsets.only(top: 16),
@@ -1582,7 +1606,10 @@ class _OriginalProgressState extends State<_OriginalProgress> {
                   SavedPhotoResult(
                     core: save.state.core,
                     receipt: receipt,
-                    destination: systemAlbumLabel(save.state.core, save.albumPath),
+                    destination: systemAlbumLabel(
+                      save.state.core,
+                      save.albumPath,
+                    ),
                     fallbackName: save.filename,
                   )
                 else if (!save.invalid)
@@ -1660,9 +1687,11 @@ class _ExportProgressState extends State<_ExportProgress> {
                 children: [
                   if (!q.invalid) Text('${q.completed} / ${q.items.length}'),
                   if (!q.invalid)
-                    Text(q.targetId == null
-                        ? systemAlbumLabel(q.state.core, q.albumPath)
-                        : q.targetName ?? '所选文件夹'),
+                    Text(
+                      q.targetId == null
+                          ? systemAlbumLabel(q.state.core, q.albumPath)
+                          : q.targetName ?? '所选文件夹',
+                    ),
                   if (q.busy)
                     const Padding(
                       padding: EdgeInsets.symmetric(vertical: 12),
@@ -1673,8 +1702,11 @@ class _ExportProgressState extends State<_ExportProgress> {
                       Padding(
                         padding: const EdgeInsets.symmetric(vertical: 5),
                         child: item.receipt != null
-                            ? SavedPhotoResult(core: q.state.core, receipt: item.receipt!,
-                                fallbackName: item.input.label)
+                            ? SavedPhotoResult(
+                                core: q.state.core,
+                                receipt: item.receipt!,
+                                fallbackName: item.input.label,
+                              )
                             : Text('${item.input.label} · ${item.phase}'),
                       ),
                   if (q.error != null && !q.invalid) Text(q.error!),

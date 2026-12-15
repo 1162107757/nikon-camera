@@ -32,23 +32,26 @@ import 'camera_photo_toolbar.dart';
 import 'legacy_glass_sheet.dart';
 import 'sync_tools_dock.dart';
 import 'sync_content_viewport.dart';
+import 'activation_access.dart';
 
 Future<bool> connectCamera(
   BuildContext context,
   AppState state, {
   bool reuseConnected = false,
-}) async =>
-    await hueRootPage<bool>(
-      context,
-      MaterialPageRoute<bool>(
-        builder: (_) => CameraPage(
-          state: state,
-          configuration: true,
-          reuseConnected: reuseConnected,
+}) async {
+  if (!requireActiveAccess(context, state)) return false;
+  return await hueRootPage<bool>(
+        context,
+        MaterialPageRoute<bool>(
+          builder: (_) => CameraPage(
+            state: state,
+            configuration: true,
+            reuseConnected: reuseConnected,
+          ),
         ),
-      ),
-    ) ==
-    true;
+      ) ==
+      true;
+}
 
 class CameraPage extends StatefulWidget {
   const CameraPage({
@@ -58,12 +61,16 @@ class CameraPage extends StatefulWidget {
     this.reuseConnected = false,
     this.attachedUsbId,
     this.connectOnAttachment = false,
+    this.businessAllowed = true,
+    this.trialSync = false,
   });
   final AppState state;
   final bool configuration;
   final bool reuseConnected;
   final String? attachedUsbId;
   final bool connectOnAttachment;
+  final bool businessAllowed;
+  final bool trialSync;
   @override
   State<CameraPage> createState() => _CameraPageState();
 }
@@ -151,12 +158,15 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
       !childOpen &&
       session.isNotEmpty &&
       (!busy || hasAndroidUsbSession && transfer.busy && !closingWiredSession);
+  bool get cameraSurfaceVisible => widget.trialSync
+      ? mounted && (ModalRoute.isCurrentOf(context) ?? true)
+      : widget.state.cameraVisible.value;
   bool get browsingPhotos =>
       !widget.configuration &&
       inForeground &&
       !childOpen &&
       !closingWiredSession &&
-      widget.state.cameraVisible.value &&
+      cameraSurfaceVisible &&
       overviewTab == 0;
   bool get photosReady => connected && connectionMode == 'photos';
   bool get inForeground {
@@ -217,6 +227,7 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
     if (childOpen || busy || transfer.busy || (!allowExclusive && exclusive)) {
       return;
     }
+    if (!requireActiveAccess(context, widget.state)) return;
     setState(() => childOpen = true);
     previews.pause();
     try {
@@ -261,8 +272,9 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
 
   Future<void> openConnectedTool({required bool slots}) async {
     if (childOpen || busy || transfer.busy || exclusive) return;
+    if (!requireActiveAccess(context, widget.state)) return;
     if (!connected) await openConnection(loadPhotos: false);
-    if (!mounted || !connected || !widget.state.cameraVisible.value) return;
+    if (!mounted || !connected || !cameraSurfaceVisible) return;
     Future<void>? remoteClosing;
     await openCameraTool(
       slots
@@ -289,13 +301,14 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
 
   Future<void> openWorkbench() async {
     if (_openingWorkbench || childOpen || busy || transfer.busy) return;
+    if (!requireActiveAccess(context, widget.state)) return;
     final state = widget.state;
     final live = state.cameraLive;
     final owner = live.currentOwner;
     bool current() =>
         mounted &&
         identical(state, widget.state) &&
-        state.cameraVisible.value &&
+        cameraSurfaceVisible &&
         live.currentOwner == owner &&
         state.session['logoutPending'] != true;
     if (!current()) return;
@@ -389,6 +402,7 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
 
   Future<void> openLocation() async {
     if (childOpen || busy || transfer.busy || exclusive) return;
+    if (!requireActiveAccess(context, widget.state)) return;
     if (connected) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('请先断开相机的 Wi-Fi 或 USB 连接，再开启蓝牙定位同步。')),
@@ -459,6 +473,7 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
   }
 
   Future<void> receiveSelection() async {
+    if (!requireActiveAccess(context, widget.state)) return;
     if (busy || transfer.busy || exclusive || selection.isEmpty) return;
     final expectedSession = session;
     final selected = displayedItems
@@ -569,6 +584,7 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
     bool waitForStatus = true,
   }) async {
     if (!mounted || childOpen || closingWiredSession) return false;
+    if (!requireActiveAccess(context, widget.state)) return false;
     final browseAfter = loadPhotos ?? browsingPhotos;
     setState(() => childOpen = true);
     previews.pause();
@@ -639,13 +655,15 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
     widget.state.cameraLive.addListener(liveChanged);
     widget.state.cameraDownloads.addListener(downloadsChanged);
     if (!widget.configuration) {
-      widget.state.cameraVisible.addListener(visibilityChanged);
+      if (!widget.trialSync) {
+        widget.state.cameraVisible.addListener(visibilityChanged);
+      }
       maintenanceEvents = widget.state.core.operationProgress.listen((event) {
         if (!mounted ||
             event is! Map ||
             event['kind'] != 'cameraConnectionChanged' ||
             !inForeground ||
-            !widget.state.cameraVisible.value ||
+            !cameraSurfaceVisible ||
             _openingCameraPhotos ||
             childOpen) {
           return;
@@ -683,7 +701,7 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
     hotspotDiscovery.dispose();
     widget.state.cameraLive.removeListener(liveChanged);
     widget.state.cameraDownloads.removeListener(downloadsChanged);
-    if (!widget.configuration) {
+    if (!widget.configuration && !widget.trialSync) {
       widget.state.cameraVisible.removeListener(visibilityChanged);
     }
     previews.dispose();
@@ -706,9 +724,7 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
       previews.pause();
     } else if (widget.configuration && phoneHotspot && !hotspotAdvancedOpen) {
       unawaited(searchHotspot());
-    } else if (!widget.configuration &&
-        widget.state.cameraVisible.value &&
-        !childOpen) {
+    } else if (!widget.configuration && cameraSurfaceVisible && !childOpen) {
       unawaited(refreshAfterForeground());
     }
   }
@@ -810,7 +826,7 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
   }
 
   void visibilityChanged() {
-    if (!widget.state.cameraVisible.value) {
+    if (!cameraSurfaceVisible) {
       previews.pause();
       if (mounted) setState(() {});
       return;
@@ -828,6 +844,7 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
     bool inspectOnly = false,
     bool loadRecoveredPhotos = false,
   }) async {
+    if (!widget.state.core.businessEnabled) return;
     final request = ++statusRevision, operation = epoch;
     try {
       var result = await widget.state.core.call('camera.status');
@@ -888,7 +905,7 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
           previewHost != null &&
           !widget.configuration &&
           inForeground &&
-          widget.state.cameraVisible.value &&
+          cameraSurfaceVisible &&
           !busy &&
           !exclusive &&
           !transfer.busy &&
@@ -1351,7 +1368,12 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
   }
 
   Future<void> page({bool next = false, bool refresh = true}) async {
-    if (!browsingPhotos || !photosReady || exclusive || transfer.busy || busy) {
+    if (!widget.state.core.businessEnabled ||
+        !browsingPhotos ||
+        !photosReady ||
+        exclusive ||
+        transfer.busy ||
+        busy) {
       return;
     }
     final request = ++epoch, expectedSession = session;
@@ -1471,6 +1493,7 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
 
   Future<void> download(Json item) async {
     if (busy || transfer.busy || exclusive) return;
+    if (!requireActiveAccess(context, widget.state)) return;
     final expectedSession = session;
     final originals = await prepareSelectedOriginals([item], expectedSession);
     if (!mounted || originals == null) return;
@@ -1804,12 +1827,16 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
 
   Widget downloadedPhotos() {
     final photos = widget.state.photos;
-    Future<void> open(Json row) => openPhotoList(
-      context,
-      widget.state,
-      photos,
-      photos.firstWhere((photo) => photo.path == row['id']),
-    );
+    Future<void> open(Json row) async {
+      if (!requireActiveAccess(context, widget.state)) return;
+      await openPhotoList(
+        context,
+        widget.state,
+        photos,
+        photos.firstWhere((photo) => photo.path == row['id']),
+      );
+    }
+
     return Column(
       children: [
         Padding(
@@ -1845,6 +1872,7 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
       appBar: HueHeader(
         title: '同步',
         compact: compact,
+        back: widget.trialSync,
         actions: [
           ListenableBuilder(
             listenable: location,
@@ -2178,7 +2206,20 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
           ),
         ],
       ),
-      floatingActionButton: !widget.state.cameraVisible.value || childOpen
+      bottomNavigationBar: widget.trialSync
+          ? SafeArea(
+              top: false,
+              minimum: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+              child: TextButton(
+                onPressed: busy || transfer.busy || childOpen
+                    ? null
+                    : () => Navigator.maybePop(context),
+                child: const Text('返回选照片'),
+              ),
+            )
+          : null,
+      floatingActionButton:
+          (widget.businessAllowed && !cameraSurfaceVisible) || childOpen
           ? null
           : Padding(
               padding: EdgeInsets.only(bottom: hueNavigationInset(context) + 8),

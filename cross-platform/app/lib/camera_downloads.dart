@@ -315,11 +315,15 @@ class CameraDownloads extends ChangeNotifier with WidgetsBindingObserver {
           phase = 'importing';
           changed();
           final info = await call('media.info', {'path': path}, epoch);
+          final capturedAt = receipt['capturedAt'] ?? row['capturedAt'];
           info['cameraSource'] = {
             'cameraId': current!['cameraId'],
             'descriptor': row['descriptor'],
             'storage': row['storage'],
             'trusted': current!['trusted'] == true,
+            if (capturedAt is String && capturedAt.isNotEmpty)
+              'capturedAt': capturedAt,
+            'receivedAt': DateTime.now().millisecondsSinceEpoch,
           };
           await state.registerPhoto(path, row['name'] as String, info);
           check(epoch);

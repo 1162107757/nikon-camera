@@ -122,29 +122,71 @@ extension _WorkbenchPortraitTools on _RetouchWorkspaceState {
         _ => _workbenchFaceParameters(idle),
       },
       if (regionStart == null && faceMode == 0)
-        workbenchPortraitDetails('其他精修工具', [
-          _workbenchToolActions([
-            workbenchPortraitAction(
-              '自然精修',
-              idle ? () => unawaited(originalSection(1, natural: true)) : null,
-            ),
-            if (bodyStart == null)
-              workbenchPortraitAction(
-                '涂抹局部范围',
-                idle ? () => unawaited(paintOriginalPortrait()) : null,
-              ),
-            if (editingRegionId?.isNotEmpty != true)
-              workbenchPortraitAction(
-                '修补',
-                idle ? () => unawaited(openOriginalPatch()) : null,
-              ),
-          ]),
-          _workbenchRetouchReset(idle),
-        ]),
+        workbenchPortraitDetails('其他精修工具', _workbenchFaceExtras(idle)),
     ],
   ];
 
-  List<Widget> _workbenchFaceParameters(bool idle) {
+  List<Widget> workbenchInlineFaceTools(bool idle) => [
+    ..._workbenchFaceParameters(idle, inline: true),
+    _workbenchFaceSection('人脸选区', _workbenchFaceSelection(idle, inline: true)),
+    _workbenchFaceSection('手动祛痘', _workbenchHealTools(idle, inline: true)),
+    _workbenchFaceSection('其他精修工具', _workbenchFaceExtras(idle, inline: true)),
+    Align(
+      alignment: AlignmentDirectional.centerEnd,
+      child: WorkbenchToolAction(
+        icon: Icons.fit_screen_outlined,
+        label: '适应照片',
+        onPressed: idle ? fitWorkbenchPortraitPhoto : null,
+      ),
+    ),
+  ];
+
+  Widget _workbenchFaceSection(String title, List<Widget> controls) => Padding(
+    padding: const EdgeInsets.only(top: 8, bottom: 4),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [workbenchPortraitGroup(title), ...controls],
+    ),
+  );
+
+  List<Widget> _workbenchFaceExtras(bool idle, {bool inline = false}) => [
+    _workbenchToolActions([
+      workbenchPortraitAction(
+        '自然精修',
+        idle
+            ? () {
+                if (inline) {
+                  if (faceMode != 0) _workbenchFaceMode(0);
+                  unawaited(originalNatural());
+                } else {
+                  unawaited(originalSection(1, natural: true));
+                }
+              }
+            : null,
+      ),
+      if (bodyStart == null)
+        workbenchPortraitAction(
+          '涂抹局部范围',
+          idle ? () => unawaited(paintOriginalPortrait()) : null,
+        ),
+      if (editingRegionId?.isNotEmpty != true)
+        workbenchPortraitAction(
+          '修补',
+          idle ? () => unawaited(openOriginalPatch()) : null,
+        ),
+    ]),
+    if (inline)
+      originalValue(
+        '自然精修强度',
+        'NATURAL',
+        skin,
+        action: 'skin',
+        permitted: hasUsableSkin(data),
+      ),
+    _workbenchRetouchReset(idle),
+  ];
+
+  List<Widget> _workbenchFaceParameters(bool idle, {bool inline = false}) {
     const appearance = [
       'brightness',
       'warmth',
@@ -161,6 +203,9 @@ extension _WorkbenchPortraitTools on _RetouchWorkspaceState {
     ];
     const needsLandmarks = ['EYE_DETAIL', 'EYE_WHITE', 'TEETH', 'UNDER_EYE'];
     const light = ['light', 'FILL', 'LIGHT_X', 'LIGHT_Y'];
+    Widget section(String title, List<Widget> controls) => inline
+        ? _workbenchFaceSection(title, controls)
+        : workbenchPortraitDetails(title, controls);
     Widget value((String, String, String, double, double, bool) field) =>
         originalValue(
           field.$1,
@@ -176,11 +221,13 @@ extension _WorkbenchPortraitTools on _RetouchWorkspaceState {
         );
 
     return [
-      workbenchPortraitDetails('肤色与细节', [
+      section('肤色与细节', [
         for (final field in originalFaceFields)
-          if (appearance.contains(field.$2)) value(field),
+          if (appearance.contains(field.$2) &&
+              (!inline || field.$2 == 'warmth' || field.$2 == 'redness'))
+            value(field),
       ]),
-      workbenchPortraitDetails('眼部与牙齿', [
+      section('眼部与牙齿', [
         if (faces.isNotEmpty && chosen['hasLandmarks'] != true)
           workbenchPortraitAction(
             '分析五官',
@@ -193,29 +240,17 @@ extension _WorkbenchPortraitTools on _RetouchWorkspaceState {
         for (final field in originalFaceFields)
           if (landmarks.contains(field.$2)) value(field),
       ]),
-      workbenchPortraitDetails('补光方向', [
-        RetouchOriginalLightPad(
-          x: (chosen['LIGHT_X'] as num?)?.toDouble() ?? 0,
-          y: (chosen['LIGHT_Y'] as num?)?.toDouble() ?? 0,
-          onChanged:
-              current &&
-                  faces.isNotEmpty &&
-                  chosen['enabled'] != false &&
-                  (!busy || lightRunning)
-              ? updateOriginalLight
-              : null,
-          onChangeStart: beginOriginalLight,
-          onChangeEnd: () => endOriginalLight(),
-          onCancel: () => endOriginalLight(cancel: true),
-        ),
+      section('补光方向', [
+        originalLightDirection(workbench: true),
         for (final field in originalFaceFields)
-          if (light.contains(field.$2)) value(field),
+          if (light.contains(field.$2) && (!inline || field.$2 != 'light'))
+            value(field),
       ]),
-      _workbenchManageFace(idle),
+      _workbenchManageFace(idle, inline: inline),
     ];
   }
 
-  List<Widget> _workbenchFaceSelection(bool idle) => [
+  List<Widget> _workbenchFaceSelection(bool idle, {bool inline = false}) => [
     _workbenchToolActions([
       for (final (index, label) in ['点选', '补选', '擦除'].indexed)
         workbenchPortraitAction(
@@ -223,6 +258,8 @@ extension _WorkbenchPortraitTools on _RetouchWorkspaceState {
           idle && (index == 0 || faces.isNotEmpty)
               ? () {
                   refreshPortrait(() {
+                    faceMode = 1;
+                    healMode = false;
                     selectionBrush = index;
                     manual = false;
                     showOverlay = true;
@@ -230,44 +267,71 @@ extension _WorkbenchPortraitTools on _RetouchWorkspaceState {
                   unawaited(refreshPortraitOverlay());
                 }
               : null,
-          selected: selectionBrush == index && !manual,
+          selected: faceMode == 1 && selectionBrush == index && !manual,
         ),
       workbenchPortraitAction(
         '手动添加人脸',
-        idle ? () => setWorkbenchFaceTool(blemish: false) : null,
+        idle
+            ? () => setWorkbenchFaceTool(blemish: false, inline: inline)
+            : null,
       ),
     ]),
-    _workbenchToolNote(
-      selectionBrush == 0 ? '在照片上点按人脸即可切换。' : '在照片上涂抹，松手后更新当前人脸的选区。',
-    ),
-    if (selectionBrush > 0) originalBrushSlider(),
-    _workbenchManageFace(idle),
+    if (inline && faceMode == 1 && manual) ...[
+      _workbenchToolNote('在照片上拖出人脸范围，松手确认。'),
+      workbenchPortraitAction(
+        '取消手动添加',
+        idle ? () => _workbenchFaceMode(1) : null,
+      ),
+    ] else if (faceMode == 1) ...[
+      _workbenchToolNote(
+        selectionBrush == 0 ? '在照片上点按人脸即可切换。' : '在照片上涂抹，松手后更新当前人脸的选区。',
+      ),
+      if (selectionBrush > 0) originalBrushSlider(),
+    ],
+    if (!inline) _workbenchManageFace(idle),
   ];
 
-  Widget _workbenchManageFace(bool idle) => workbenchPortraitDetails('人脸管理', [
-    if (faces.isEmpty)
-      _workbenchToolNote('识别或添加人脸后可管理此选区。')
-    else
-      _workbenchToolActions([
-        workbenchPortraitAction(
-          chosen['enabled'] == false ? '启用当前人脸' : '停用当前人脸',
-          idle
-              ? () => unawaited(
-                  change('face', {'enabled': chosen['enabled'] == false}),
-                )
-              : null,
-        ),
-        workbenchPortraitAction(
-          '删除此人脸',
-          idle ? () => unawaited(change('removeFace', {})) : null,
-        ),
-      ]),
-  ]);
+  Widget _workbenchManageFace(bool idle, {bool inline = false}) {
+    final controls = [
+      if (faces.isEmpty)
+        _workbenchToolNote('识别或添加人脸后可管理此选区。')
+      else
+        _workbenchToolActions([
+          workbenchPortraitAction(
+            chosen['enabled'] == false ? '启用当前人脸' : '停用当前人脸',
+            idle
+                ? () => unawaited(
+                    change('face', {'enabled': chosen['enabled'] == false}),
+                  )
+                : null,
+          ),
+          workbenchPortraitAction(
+            '删除此人脸',
+            idle ? () => unawaited(change('removeFace', {})) : null,
+          ),
+        ]),
+    ];
+    return inline
+        ? _workbenchFaceSection('人脸管理', controls)
+        : workbenchPortraitDetails('人脸管理', controls);
+  }
 
-  List<Widget> _workbenchHealTools(bool idle) => [
-    _workbenchToolNote('在照片上点按小瑕疵。双指缩放后可更精确地定位。'),
-    originalBrushSlider(),
+  List<Widget> _workbenchHealTools(bool idle, {bool inline = false}) => [
+    if (!inline || faceMode == 2) ...[
+      _workbenchToolNote('在照片上点按小瑕疵。双指缩放后可更精确地定位。'),
+      originalBrushSlider(),
+    ],
     _workbenchToolActions([
+      if (inline)
+        workbenchPortraitAction(
+          faceMode == 2 ? '退出点按模式' : '开启点按模式',
+          !idle
+              ? null
+              : faceMode == 2
+              ? () => _workbenchFaceMode(0)
+              : () => setWorkbenchFaceTool(blemish: true, inline: true),
+          selected: faceMode == 2,
+        ),
       workbenchPortraitAction(
         '自动祛痘',
         idle ? () => unawaited(originalAutoBlemishes()) : null,
@@ -331,6 +395,7 @@ extension _WorkbenchPortraitTools on _RetouchWorkspaceState {
     final tone = skinParameter == 'tone';
     final enabled = idle && canEditTone;
     return [
+      if (editingRegionId?.isNotEmpty != true) ...portraitSkinEntries(idle),
       _workbenchToolActions([
         workbenchPortraitAction(
           '肤色',
@@ -637,33 +702,32 @@ extension _WorkbenchPortraitTools on _RetouchWorkspaceState {
   Widget _workbenchBodyAxis(int axis, String label) {
     final epoch = operationEpoch;
     final identity = 'body-axis-$bodyTool-$axis';
+    final owner = Object();
     final areaValues = [
       area['left'] as num,
       area['top'] as num,
       (area['right'] as num) - (area['left'] as num),
       (area['bottom'] as num) - (area['top'] as num),
     ];
-    final enabled =
-        current &&
-        (!busy || scalarKey == identity) &&
-        (scalarStart == null || scalarKey == identity);
+    final enabled = canStartOriginalScalar;
+    bool ownsGesture() =>
+        operationCurrent(epoch) && identical(scalarOwner, owner);
     return RetouchOriginalSlider(
       key: ValueKey('body-box-$axis'),
       useWorkbenchTheme: true,
+      unavailableReason: originalScalarUnavailableReason,
       label: label,
       value: (areaValues[axis] * 1000).toDouble().clamp(0, 1000),
       min: 0,
       max: 1000,
       semanticLabel: '塑形范围$label',
       formatValue: (value) => '${(value / 10).round()}%',
-      onChangeStart: enabled
-          ? (_) {
-              if (operationCurrent(epoch)) beginOriginalScalar(identity);
-            }
-          : null,
+      onTryChangeStart: (_) =>
+          operationCurrent(epoch) &&
+          beginOriginalScalar(identity, owner: owner),
       onChanged: enabled
           ? (value) {
-              if (operationCurrent(epoch)) {
+              if (ownsGesture()) {
                 updateOriginalScalar(
                   identity,
                   originalBodyAxis(axis, value / 1000),
@@ -672,10 +736,10 @@ extension _WorkbenchPortraitTools on _RetouchWorkspaceState {
             }
           : null,
       onChangeEnd: (_) {
-        if (operationCurrent(epoch)) endOriginalScalar();
+        if (ownsGesture()) endOriginalScalar();
       },
       onChangeCancel: () {
-        if (operationCurrent(epoch)) endOriginalScalar(cancel: true);
+        if (ownsGesture()) endOriginalScalar(cancel: true);
       },
     );
   }

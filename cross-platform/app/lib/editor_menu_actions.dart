@@ -5,6 +5,7 @@ final _editorCopyReceipts = Expando<Map<String, String>>();
 
 extension _EditorMenuActions on _EditorPageState {
   bool get ownedAlbumPhoto =>
+      !AiPhotoSource.hidden(widget.photo) &&
       widget.state.core.root.isNotEmpty &&
       p.isWithin(
         p.join(widget.state.core.root, 'originals'),
@@ -263,6 +264,7 @@ extension _EditorMenuActions on _EditorPageState {
           builder: (_) => EditorDetailsPage(
             state: widget.state,
             photo: widget.photo,
+            originalSource: comparisonSource,
             owner: owner,
             recipe: frozen,
             expectedSourceSha: sha,

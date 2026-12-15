@@ -1,6 +1,92 @@
 part of 'editor.dart';
 
 extension _EditorDetailPreview on _EditorPageState {
+  bool get generatedPhoto =>
+      widget.aiReplacement ||
+      AiPhotoSource.linked(widget.photo) ||
+      (sourceSha.length == 64 &&
+          widget.photo.name == 'AI-${sourceSha.substring(0, 10)}.jpg');
+
+  /// The generation reference may already have a filter or portrait draft.
+  /// Only its file identity is relevant when the user asks for the original.
+  AiPhotoSource comparisonSource() {
+    if (!mounted || !sameOwner || leaving) throw const AppFailure('请重新打开照片。');
+    final base = widget.aiImageBase;
+    if (!generatedPhoto) return AiPhotoSource(widget.photo, owner, sourceSha);
+    const unavailable = AppFailure('无法找到或验证最初的原片，已保留当前效果。');
+    try {
+      final source = base == null
+          ? AiPhotoSource.resolve(widget.photo, widget.state, owner)
+          : AiPhotoSource(base.photo, base.owner, base.sourceSha);
+      if ((base != null && base.owner != owner) ||
+          !source.matches(widget.photo) ||
+          !RegExp(r'^[a-f0-9]{64}$').hasMatch(source.sourceSha) ||
+          AiPhotoSource.linked(source.original) ||
+          source.original.path == widget.photo.path) {
+        throw unavailable;
+      }
+      return source;
+    } on AppFailure {
+      throw unavailable;
+    }
+  }
+
+  Future<_OriginalFrame> renderOriginalFrame(
+    Json current, {
+    required String job,
+    required int maxEdge,
+    bool readOnly = true,
+  }) async {
+    final source = comparisonSource();
+    final neutral = Recipe().data;
+    final linked = source.original.path != widget.photo.path;
+    // Only a same-file comparison can share crop coordinates. A generated
+    // working image may have an entirely different composition and size.
+    if (!linked) {
+      for (final key in ['geometry', 'border']) {
+        if (current[key] != null) neutral[key] = current[key];
+      }
+    }
+    try {
+      final result = await widget.state.core.call(
+        linked || readOnly ? 'media.reviewPreview' : 'media.preview',
+        {
+          'path': source.original.path,
+          'recipe': neutral,
+          'owner': owner,
+          'maxEdge': maxEdge,
+          if (source.sourceSha.isNotEmpty) ...{
+            'snapshot': true,
+            'expectedSourceSha': source.sourceSha,
+          },
+        },
+        job,
+      );
+      final path = result['path'] as String;
+      if (!p.isWithin(p.join(widget.state.core.root, 'previews'), path)) {
+        throw const AppFailure('无法读取原片预览。');
+      }
+      if (linked &&
+          result['sourceSha'] != null &&
+          result['sourceSha'] != source.sourceSha) {
+        unawaited(discardPreview(path, waitForDecode: false));
+        throw const AppFailure('原片已改变。');
+      }
+      final width = result['width'], height = result['height'];
+      return (
+        path: path,
+        source: source,
+        recipe: neutral,
+        size: width is num && height is num && width > 0 && height > 0
+            ? Size(width.toDouble(), height.toDouble())
+            : null,
+      );
+    } catch (_) {
+      if (!linked) rethrow;
+      throw const AppFailure('无法读取最初的原片，请检查文件是否已移动或更改。已保留当前效果。');
+    }
+  }
+
   bool get editorFrameMatchesRecipe {
     final size = displayedPhotoSize;
     if (preview == null ||
@@ -23,7 +109,7 @@ extension _EditorDetailPreview on _EditorPageState {
 
   void pauseEditorDetails({bool retire = false}) {
     detailRefreshPending = true;
-    for (final controller in [effectDetails, comparisonDetails]) {
+    for (final controller in [effectDetails, comparisonDetails, heldDetails]) {
       if (retire) controller?.invalidate();
       controller?.setEnabled(false);
     }
@@ -38,15 +124,16 @@ extension _EditorDetailPreview on _EditorPageState {
     return Size(width.toDouble(), height.toDouble());
   }
 
-  EditingDetailPreviewController makeEditorDetails() {
-    final source = widget.photo.path;
+  EditingDetailPreviewController makeEditorDetails({String? originalPath}) {
+    final working = widget.photo.path;
+    final source = originalPath ?? working;
     return EditingDetailPreviewController(
       core: widget.state.core,
       owner: owner,
       sourcePath: source,
       maxTileEdge: 2048,
       isCurrent: () =>
-          mounted && sameOwner && !leaving && widget.photo.path == source,
+          mounted && sameOwner && !leaving && widget.photo.path == working,
     );
   }
 
@@ -139,7 +226,7 @@ extension _EditorDetailPreview on _EditorPageState {
     if (!TickerMode.valuesOf(viewContext).enabled ||
         ModalRoute.of(viewContext)?.isCurrent == false) {
       return (
-        effect: held ? comparisonDetails : effectDetails,
+        effect: held ? heldDetails : effectDetails,
         original: compare && !held ? comparisonDetails : null,
       );
     }
@@ -147,7 +234,7 @@ extension _EditorDetailPreview on _EditorPageState {
         ? heldComparisonRecipe!
         : object(displayedOverlay?['recipe']);
     final effect = held
-        ? (comparisonDetails ??= makeEditorDetails())
+        ? (heldDetails ??= makeEditorDetails())
         : (effectDetails ??= makeEditorDetails());
     effect.configure(
       recipe: frozen,
@@ -164,18 +251,20 @@ extension _EditorDetailPreview on _EditorPageState {
             (retouchDetailHandoffPending && editorFrameMatchesRecipe));
     effect.setEnabled(enabled);
     EditingDetailPreviewController? original;
-    if (!held && compare && comparison != null) {
-      original = comparisonDetails ??= makeEditorDetails();
-      final neutral = Recipe().data;
-      for (final key in ['geometry', 'border']) {
-        if (frozen[key] != null) neutral[key] = frozen[key];
+    final reference = originalFrame;
+    if (!held && compare && reference != null) {
+      final path = reference.source.original.path;
+      if (comparisonDetails?.sourcePath != path) {
+        comparisonDetails?.dispose();
+        comparisonDetails = makeEditorDetails(originalPath: path);
       }
+      original = comparisonDetails!;
       original.configure(
-        recipe: neutral,
+        recipe: reference.recipe,
         revision: displayedRevision,
-        frameIdentity: comparison!,
-        outputSize: size,
-        expectedSourceSha: sourceSha,
+        frameIdentity: reference.path,
+        outputSize: reference.size ?? size,
+        expectedSourceSha: reference.source.sourceSha,
       );
       original.setEnabled(enabled);
     }

@@ -35,9 +35,15 @@ class AccountPage extends StatefulWidget {
     super.key,
     required this.state,
     this.returnOnSignIn = false,
+    this.forcedLogin = false,
+    this.reauthenticate = false,
+    this.canReturnAfterSignIn,
   });
   final AppState state;
   final bool returnOnSignIn;
+  final bool forcedLogin;
+  final bool reauthenticate;
+  final bool Function()? canReturnAfterSignIn;
   @override
   State<AccountPage> createState() => _AccountPageState();
 }
@@ -80,11 +86,19 @@ class _AccountPageState extends State<AccountPage> {
   }
 
   void _returnAfterSignIn() {
-    if (!widget.returnOnSignIn || _returnScheduled || _owner.isEmpty) return;
+    if (!widget.returnOnSignIn ||
+        _returnScheduled ||
+        _owner.isEmpty ||
+        widget.canReturnAfterSignIn?.call() == false) {
+      return;
+    }
     _returnScheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _returnScheduled = false;
-      if (!mounted || _owner.isEmpty || profileOwner(widget.state) != _owner) {
+      if (!mounted ||
+          _owner.isEmpty ||
+          profileOwner(widget.state) != _owner ||
+          widget.canReturnAfterSignIn?.call() == false) {
         return;
       }
       if (ModalRoute.of(context) case final route? when route.isCurrent) {
@@ -167,7 +181,29 @@ class _AccountPageState extends State<AccountPage> {
 
   @override
   Widget build(BuildContext context) {
-    if (widget.state.session['user'] == null) return legacyAccount(context);
+    if (widget.reauthenticate || widget.state.session['user'] == null) {
+      return legacyAccount(context);
+    }
+    if (widget.forcedLogin) {
+      final user = object(widget.state.session['user']);
+      final name = user['nickname'] ?? user['username'] ?? user['id'];
+      return Scaffold(
+        appBar: const HueHeader(title: '当前账号', back: true),
+        body: SafeArea(
+          child: ListView(
+            padding: const EdgeInsets.all(24),
+            children: [
+              Text('$name', style: Theme.of(context).textTheme.titleLarge),
+              const SizedBox(height: 16),
+              FilledButton(
+                onPressed: busy ? null : () => unawaited(logout()),
+                child: const Text('退出并切换账号'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
     return AccountProfileView(
       key: ValueKey(profileOwner(widget.state)),
       state: widget.state,

@@ -193,6 +193,17 @@ public final class MainActivity extends FlutterActivity {
             public void onCancel(Object args){events=null;}
         });
         new MethodChannel(engine.getDartExecutor().getBinaryMessenger(),"cc.huevia/core").setMethodCallHandler((call,reply)->{
+            if(call.method.equals("activationClock")){
+                int boot=-1;
+                try {
+                    boot=android.provider.Settings.Global.getInt(getContentResolver(),android.provider.Settings.Global.BOOT_COUNT,-1);
+                } catch (SecurityException ignored) {
+                    // An unavailable boot count lets Flutter trust only the current process.
+                }
+                reply.success(SharedRuntime.map("boot",boot<0?"":"android-"+boot,
+                        "monotonicMs",android.os.SystemClock.elapsedRealtime(),"wallMs",System.currentTimeMillis()));
+                return;
+            }
             if(call.method.equals("openPublishedPhoto")){
                 String uri=call.argument("uri");
                 if(uri==null||!uri.matches("content://media/(external|external_primary)/images/media/[0-9]+")){

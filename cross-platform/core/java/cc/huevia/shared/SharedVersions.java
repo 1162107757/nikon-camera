@@ -66,6 +66,8 @@ final class SharedVersions {
     private static void validate(PhotoEditStore.Draft draft,Map<String,Object> details)throws IOException{
         validateSpec(details);
         String model=SharedRuntime.text(details,"model",256),spec=SharedRuntime.text(details,"exportSpec",128);
+        // A generated JPEG is identified by its actual pixels, not by a replayable preset.
+        if(spec.startsWith("ai-jpeg-v1:"))return;
         String full=draft.profile().modelVersion()+":full-jpeg95-srgb-v1",custom="export-jpeg-v1:"+PhotoEditStore.hash((full+"\n"+spec).getBytes(StandardCharsets.UTF_8));
         boolean camera=spec.startsWith("camera-jpeg-v1:")&&SharedRawAppearance.unchanged(draft)
                 &&model.equals(SharedRawAppearance.exportModel(draft.profile(),spec));
@@ -75,6 +77,15 @@ final class SharedVersions {
         String spec=SharedRuntime.text(details,"exportSpec",128);
         int width=SharedRuntime.integer(details,"width",0),height=SharedRuntime.integer(details,"height",0);
         String metadata="capture-(no-gps-v1|gps-v[12]-[a-f0-9]{64})";
+        if(spec.startsWith("ai-jpeg-v1:")){
+            String model=SharedRuntime.text(details,"model",256);
+            if(!spec.equals("ai-jpeg-v1:"+width+"x"+height+":q95:no-exif")||
+                    !model.matches("ai-image-v1:[a-f0-9]{64}")||
+                    (details.containsKey("sha256")&&!model.equals("ai-image-v1:"+details.get("sha256")))||
+                    width<1||height<1||width>8192||height>8192||(long)width*height>16_777_216)
+                throw new IOException("AI 成品记录无效。");
+            return;
+        }
         boolean known=spec.matches("jpeg-srgb-v1:"+width+"x"+height+":q(7[0-9]|8[0-9]|9[0-9]|100):"+metadata)
                 ||spec.matches("camera-jpeg-v1:"+width+"x"+height+":original:"+metadata);
         if(width<1||height<1||width>65535||height>65535||(long)width*height>100_000_000||!known)throw new IOException("成品编码规格无效。");
@@ -90,6 +101,7 @@ final class SharedVersions {
                 throw new IOException("机内 JPEG 编辑底图记录缺失，请从 RAW 原文件重新打开。");
         }
         if(!frozen.sourceSha.equals(hash(source,cancel)))throw new IOException("原文件已变化，未保存成品版本。");
+        boolean generated=spec.startsWith("ai-jpeg-v1:");
         File target=version(owner,id);
         if(target.exists()){
             Map<String,Object> previous=open(owner,id,cancel);
@@ -100,7 +112,9 @@ final class SharedVersions {
         if(!staging.mkdir())throw new IOException("无法暂存成品版本。");
         try{
             String imageSha=hash(rendered,cancel);
+            if(generated&&!model.equals("ai-image-v1:"+imageSha))throw new IOException("AI 成品已变化，未保存。");
             Map<String,Object> row=SharedRuntime.map("schema",1,"id",id,"effectKey",effectKey,"sourceSha",frozen.sourceSha,"source",root.toPath().relativize(source.toPath()).toString().replace('\\','/'),"name",frozen.label(),"createdAt",System.currentTimeMillis(),"draftIdentity",frozen.identity(),"model",model,"exportSpec",spec,"width",width,"height",height,"bytes",rendered.length(),"sha256",imageSha,"preview",false,"rawColorStatus",details.getOrDefault("rawColorStatus",""));
+            if(generated){row.put("name","AI 修图副本");row.put("generated",true);}
             new PhotoEditStore(staging,owner).save(frozen);
             byte[] manifest=SharedJson.encode(row).getBytes(StandardCharsets.UTF_8);
             write(checked(new File(staging,"manifest.json")),manifest);
@@ -128,6 +142,7 @@ final class SharedVersions {
     }
     PhotoEditStore.Draft draft(String owner,String id,BooleanSupplier cancel)throws IOException{
         Map<String,Object> row=open(owner,id,cancel);File source=new File((String)row.get("sourcePath"));
+        if(Boolean.TRUE.equals(row.get("generated")))throw new IOException("AI 生成的副本没有可恢复的调色配方。");
         if(!source.isFile()||!row.get("sourceSha").equals(hash(source,cancel)))throw new IOException("原文件不可用，仍可查看和分享已保存的成品。");
         return new PhotoEditStore(version(owner,id),owner).read((String)row.get("sourceSha"));
     }

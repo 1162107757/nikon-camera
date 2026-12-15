@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:share_plus/share_plus.dart';
 
+import 'camera_workbench_layout.dart';
+import 'editor_color_panel.dart';
 import 'editor_creative_controller.dart';
 import 'recipe_cards_page.dart';
 
@@ -73,10 +75,28 @@ class EditorCreativeDock extends StatelessWidget {
     animation: controller,
     builder: (context, _) {
       final c = controller;
-      const accent = Color(0xffffe335), muted = Color(0xffb8c1b9);
+      final scheme = Theme.of(context).colorScheme;
+      final palette = WorkbenchColors.maybeOf(context);
+      final accent = palette?.accent ?? const Color(0xffffe335);
+      final muted = palette?.muted ?? const Color(0xffb8c1b9);
+      final title = switch (c.mode) {
+        'local' => '智能局部预设',
+        'health' => '预设体检',
+        _ => '调色配方卡',
+      };
       Widget chip(String label, bool selected, VoidCallback callback) =>
           ChoiceChip(
-            label: Text(label, style: const TextStyle(fontSize: 11)),
+            label: Text(
+              label,
+              style: TextStyle(
+                fontSize: 11,
+                color: selected ? palette?.accent : palette?.ink,
+              ),
+            ),
+            backgroundColor: palette?.film,
+            selectedColor: palette?.selection,
+            checkmarkColor: palette?.accent,
+            side: palette == null ? null : BorderSide(color: palette.line),
             selected: selected,
             onSelected: c.current && (!c.busy || c.mode == 'local')
                 ? (_) => callback()
@@ -88,44 +108,55 @@ class EditorCreativeDock extends StatelessWidget {
         onPressed: c.busy || !c.current ? null : callback,
         style: FilledButton.styleFrom(
           backgroundColor: accent,
-          foregroundColor: const Color(0xff202416),
+          foregroundColor: palette == null
+              ? const Color(0xff202416)
+              : scheme.onPrimary,
           minimumSize: const Size(48, 36),
         ),
         child: Text(label, style: const TextStyle(fontSize: 12)),
       );
       return Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12),
+        padding: EdgeInsets.symmetric(horizontal: palette == null ? 12 : 0),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            SizedBox(
-              height: 38,
-              child: Row(
-                children: [
-                  IconButton(
-                    tooltip: '返回上一级',
-                    onPressed: () => onFinish(false),
-                    icon: const Icon(Icons.arrow_back, size: 19),
-                  ),
-                  Expanded(
-                    child: Text(
-                      {
-                        'local': '智能局部预设',
-                        'health': '预设体检',
-                        'recipe': '调色配方卡',
-                      }[c.mode]!,
-                      style: const TextStyle(fontSize: 13),
-                    ),
-                  ),
+            if (palette != null)
+              WorkbenchToolHeader(
+                title: title,
+                leading: WorkbenchSubtoolBack(onPressed: () => onFinish(false)),
+                actions: [
                   TextButton(
                     onPressed: c.busy ? null : () => onFinish(true),
                     child: const Text('完成', style: TextStyle(fontSize: 12)),
                   ),
                 ],
+              )
+            else
+              SizedBox(
+                height: EditorToolBackButton.height,
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: EditorToolBackButton(
+                          title: title,
+                          onPressed: () => onFinish(false),
+                        ),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: c.busy ? null : () => onFinish(true),
+                      child: const Text('完成', style: TextStyle(fontSize: 12)),
+                    ),
+                  ],
+                ),
               ),
-            ),
             Expanded(
               child: SingleChildScrollView(
+                padding: palette == null
+                    ? null
+                    : const EdgeInsets.fromLTRB(10, 6, 10, 10),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -146,9 +177,10 @@ class EditorCreativeDock extends StatelessWidget {
                               value: c.style,
                               isExpanded: true,
                               underline: const SizedBox(),
-                              style: const TextStyle(
+                              dropdownColor: palette?.surface,
+                              style: TextStyle(
                                 fontSize: 12,
-                                color: Colors.white,
+                                color: palette?.ink ?? Colors.white,
                               ),
                               items: [
                                 for (final name in c.localStyles)
@@ -200,7 +232,7 @@ class EditorCreativeDock extends StatelessWidget {
                           ),
                           Text(
                             '${c.amount.round()}%',
-                            style: const TextStyle(fontSize: 11, color: accent),
+                            style: TextStyle(fontSize: 11, color: accent),
                           ),
                         ],
                       ),
@@ -215,8 +247,8 @@ class EditorCreativeDock extends StatelessWidget {
                       if (c.busy)
                         const LinearProgressIndicator()
                       else if (!c.highRisk && !c.skinRisk)
-                        const Padding(
-                          padding: EdgeInsets.only(bottom: 6),
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 6),
                           child: Text(
                             '未发现明显的高光与肤色饱和风险。',
                             style: TextStyle(fontSize: 12, color: muted),
@@ -269,7 +301,7 @@ class EditorCreativeDock extends StatelessWidget {
                           ),
                           Text(
                             '${c.amount.round()}%',
-                            style: const TextStyle(fontSize: 11, color: accent),
+                            style: TextStyle(fontSize: 11, color: accent),
                           ),
                         ],
                       ),
@@ -385,9 +417,11 @@ class EditorCreativeDock extends StatelessWidget {
                         padding: const EdgeInsets.only(top: 5),
                         child: Text(
                           c.error!,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 11,
-                            color: Color(0xffffac94),
+                            color: palette == null
+                                ? const Color(0xffffac94)
+                                : scheme.error,
                           ),
                         ),
                       ),
@@ -396,7 +430,7 @@ class EditorCreativeDock extends StatelessWidget {
                         padding: const EdgeInsets.only(top: 5),
                         child: Text(
                           c.message!,
-                          style: const TextStyle(fontSize: 11, color: muted),
+                          style: TextStyle(fontSize: 11, color: muted),
                         ),
                       ),
                   ],

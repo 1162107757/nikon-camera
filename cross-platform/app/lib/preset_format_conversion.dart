@@ -8,6 +8,7 @@ import 'package:path/path.dart' as p;
 
 import 'domain.dart';
 import 'original_files.dart';
+import 'preset_camera_import.dart';
 import 'preset_display_name.dart';
 import 'profile.dart';
 import 'theme.dart';
@@ -20,10 +21,12 @@ class PresetFormatConversionPage extends StatefulWidget {
     super.key,
     required this.state,
     required this.preset,
+    this.forCamera = false,
   });
 
   final AppState state;
   final Preset preset;
+  final bool forCamera;
 
   @override
   State<PresetFormatConversionPage> createState() =>
@@ -53,10 +56,11 @@ class _PresetFormatConversionPageState
   late String target = targets.first;
   int generation = 0;
   bool retired = false, loading = true, saving = false, added = false;
-  bool signingInForSave = false;
+  bool signingInForSave = false, importing = false;
   String? error, feedback;
   _ConversionPlan? preview, result;
 
+  bool get busy => saving || importing;
   bool get active =>
       !retired &&
       widget.state.session['logoutPending'] != true &&
@@ -149,9 +153,32 @@ class _PresetFormatConversionPageState
     return '${safe.isEmpty ? 'Huevia' : safe}.${plan.target}';
   }
 
+  Future<void> importToCamera(_ConversionPlan plan) async {
+    if (busy || !active) return;
+    setState(() {
+      result = plan;
+      importing = true;
+    });
+    try {
+      final saved = await openPresetCameraImport(
+        context,
+        widget.state,
+        preset: widget.preset,
+        owner: owner,
+        convertedBytes: plan.bytes,
+        convertedName: filename(plan),
+      );
+      if (mounted && active && saved) Navigator.of(context).pop();
+    } catch (failure) {
+      if (mounted && active) report(context, failure);
+    } finally {
+      if (mounted) setState(() => importing = false);
+    }
+  }
+
   Future<void> publish({required bool toLibrary}) async {
     final frozen = result;
-    if (saving || frozen == null || !active) return;
+    if (busy || frozen == null || !active) return;
     final name = filename(frozen);
     setState(() {
       saving = true;
@@ -234,13 +261,32 @@ class _PresetFormatConversionPageState
   Widget build(BuildContext context) {
     final theme = hueviaTheme(Theme.of(context).brightness, home: false);
     final converted = result;
+    final proposed = preview;
+    final ready = active && !busy;
+    final forCamera = widget.forCamera;
+    final canConvert = ready && !loading && proposed != null;
+    final VoidCallback? convert = canConvert
+        ? () => setState(() {
+            result = proposed;
+            added = false;
+          })
+        : null;
+    final VoidCallback? importResult = ready && converted != null
+        ? () => importToCamera(converted)
+        : null;
+    final VoidCallback? saveFile = ready
+        ? () => publish(toLibrary: false)
+        : null;
+    const cameraActionKey = ValueKey('preset-conversion-import-camera');
+    const saveLabel = '保存文件';
+    final cameraLabel = importing ? '正在准备导入' : '导入相机';
     return Theme(
       data: theme,
       child: Builder(
         builder: (context) {
           final palette = HuePalette.of(context);
           return PopScope(
-            canPop: !saving,
+            canPop: !busy,
             child: Scaffold(
               appBar: HueHeader(
                 title: converted == null ? '转换格式' : '转换完成',
@@ -264,16 +310,23 @@ class _PresetFormatConversionPageState
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: converted == null
                             ? [
-                                FilledButton(
-                                  onPressed:
-                                      active && !loading && preview != null
-                                      ? () => setState(() {
-                                          result = preview;
-                                          added = false;
-                                        })
-                                      : null,
-                                  child: Text('转换为 $target'),
-                                ),
+                                if (forCamera) ...[
+                                  FilledButton(
+                                    key: cameraActionKey,
+                                    onPressed: canConvert
+                                        ? () => importToCamera(proposed)
+                                        : null,
+                                    child: const Text('转换并导入相机'),
+                                  ),
+                                  TextButton(
+                                    onPressed: convert,
+                                    child: Text('转换为 $target'),
+                                  ),
+                                ] else
+                                  FilledButton(
+                                    onPressed: convert,
+                                    child: Text('转换为 $target'),
+                                  ),
                                 const SizedBox(height: 6),
                                 Text(
                                   '生成新文件，保留源预设',
@@ -286,14 +339,26 @@ class _PresetFormatConversionPageState
                               ]
                             : [
                                 FilledButton(
-                                  onPressed: saving
-                                      ? null
-                                      : () => publish(toLibrary: false),
-                                  child: const Text('保存文件'),
+                                  key: forCamera ? cameraActionKey : null,
+                                  onPressed: forCamera
+                                      ? importResult
+                                      : saveFile,
+                                  child: Text(
+                                    forCamera ? cameraLabel : saveLabel,
+                                  ),
+                                ),
+                                TextButton(
+                                  key: forCamera ? null : cameraActionKey,
+                                  onPressed: forCamera
+                                      ? saveFile
+                                      : importResult,
+                                  child: Text(
+                                    forCamera ? saveLabel : cameraLabel,
+                                  ),
                                 ),
                                 const SizedBox(height: 6),
                                 OutlinedButton(
-                                  onPressed: saving || added
+                                  onPressed: busy || added || !active
                                       ? null
                                       : () => publish(toLibrary: true),
                                   child: Text(added ? '已加入我的预设' : '加入我的预设'),

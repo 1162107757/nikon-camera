@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:path/path.dart' as p;
 
+import 'camera_photo_origin.dart';
 import 'domain.dart';
 import 'theme.dart';
 
@@ -197,20 +198,18 @@ class CameraTransfer extends ChangeNotifier {
       _changed();
       final info = await state.core.call('media.info', {'path': path});
       _check(epoch);
-      if (result['downloadCameraId'] is String &&
-          RegExp(r'^[0-9a-f]{64}$')
-              .hasMatch(result['downloadCameraId'] as String) &&
-          result['descriptor'] is String &&
-          RegExp(r'^[0-9a-f]{64}$').hasMatch(result['descriptor'] as String) &&
-          result['storage'] is num) {
-        info['cameraSource'] = {
-          'cameraId': result['downloadCameraId'],
-          'descriptor': result['descriptor'],
-          'storage': result['storage'],
-          'trusted': result['downloadTrusted'] == true,
-        };
-      }
-      final saved = await state.registerPhoto(path, name, info);
+      final saved = await state.registerPhoto(
+        path,
+        name,
+        receivedCameraPhotoInfo(
+          info,
+          cameraId: result['downloadCameraId'],
+          descriptor: result['descriptor'],
+          storage: result['storage'],
+          trusted: result['downloadTrusted'] == true,
+          capturedAt: result['capturedAt'],
+        ),
+      );
       _check(epoch);
       importedPhoto = saved;
       phase = CameraTransferPhase.done;

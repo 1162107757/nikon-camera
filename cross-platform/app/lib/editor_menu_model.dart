@@ -23,6 +23,7 @@ const editorMenuSpecialLabels = {
 
 const editorPortraitMenuEntries = [
   (3, '自然精修', 'natural'),
+  (5, 'AI 精修', 'portrait-ai'),
   (1, '皮肤', 'skin'),
   (0, '面部', 'face'),
   (2, '塑形', 'body'),

@@ -55,10 +55,16 @@ class WorkflowDraftCore extends HueviaCore {
       };
     }
     if (operation == 'recipe.unpack') {
-      return {'recipe': workflowCopy(object(payload['recipe']))};
+      // The native portable recipe strips photo-specific AI zone patches.
+      final next = workflowCopy(object(payload['recipe']));
+      if (next.containsKey('localData')) next['localData'] = 'portable';
+      return {'recipe': next};
     }
     if (operation == 'draft.load') {
-      return {'recipe': workflowCopy(drafts[path] ?? Recipe().data)};
+      return {
+        'sourceSha': 'hash-$path',
+        'recipe': workflowCopy(drafts[path] ?? Recipe().data),
+      };
     }
     if (operation == 'draft.save') {
       drafts[path] = workflowCopy(object(payload['recipe']));
@@ -120,6 +126,32 @@ void main() {
     expect(await session.undoMatch(), 0);
     expect(core.drafts['target'], newer.data);
     expect(await session.recipe(session.items[1]), newer.data);
+    await session.close();
+    state.dispose();
+  });
+  test('match and undo retain only the target portrait zones', () async {
+    final root = Directory.systemTemp.createTempSync('huevia-match-zones-');
+    addTearDown(() => root.deleteSync(recursive: true));
+    final core = WorkflowDraftCore()..root = root.path;
+    core.drafts['reference'] = Recipe().data
+      ..['presetId'] = 'reference-preset'
+      ..['localData'] = 'reference-zones';
+    core.drafts['target'] = Recipe().data..['localData'] = 'target-zones';
+    final state = WorkflowState(core)
+      ..photos = [
+        const Photo('reference', 'reference.jpg', {}),
+        const Photo('target', 'target.jpg', {}),
+      ];
+    final session = MatchSession(state, [
+      {'id': 'reference'},
+      {'id': 'target'},
+    ]);
+    await session.applyMatch(0, const ToneMatchOptions(), (_, _) {});
+    expect(core.drafts['target']!['presetId'], 'reference-preset');
+    expect(core.drafts['target']!['localData'], 'target-zones');
+    expect(await session.undoMatch(), 1);
+    expect(core.drafts['target']!['localData'], 'target-zones');
+    expect(core.drafts['reference']!['localData'], 'reference-zones');
     await session.close();
     state.dispose();
   });

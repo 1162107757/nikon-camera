@@ -36,6 +36,7 @@ class SavedPhotoResult extends StatelessWidget {
         : null;
     final details = [
       ?destination,
+      if (receipt['appAlbumUpdated'] == false) '应用相册未更新',
       if (location == true) '已保存文件含位置信息',
       if (location == false) '已保存文件无位置信息',
     ];

@@ -11,6 +11,7 @@ const store = new CloudBaseStore({ environmentId, serviceKey: process.env.CLOUDB
 const storage = new CloudBaseStorage(store, process.env.CLOUDBASE_STORAGE_BUCKET || 'nikon-presets');
 const releaseStorage = releaseStorageFromEnv(process.env, storage);
 const handler = createHandler({ store, storage, releaseStorage, environmentId, publicBaseUrl,
+  activationSigningPrivateKey: process.env.ACTIVATION_SIGNING_PRIVATE_KEY,
   allowedBrowserOrigins: process.env.ALLOWED_BROWSER_ORIGINS ? process.env.ALLOWED_BROWSER_ORIGINS.split(',').map(value => value.trim()) : [],
   basePath: process.env.BASE_PATH || '/preset-library', secureCookies: new URL(publicBaseUrl).protocol === 'https:',
   challengeSecret: process.env.CHALLENGE_SECRET, trustedProxyHops: Number(process.env.TRUSTED_PROXY_HOPS || 0),

@@ -182,6 +182,7 @@ class _PhotoPrintPageState extends State<PhotoPrintPage> {
   }
 
   Future<void> _loadLayout(int index) async {
+    if (!_selectionCurrent) return;
     final revision = _layoutRevision;
     try {
       final plan = await _printChannel.invokeMapMethod<Object?, Object?>(

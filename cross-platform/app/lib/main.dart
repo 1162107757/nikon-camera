@@ -23,6 +23,9 @@ import 'app_stability.dart';
 import 'album_batch.dart';
 import 'app_launch_services.dart';
 import 'app_open_files.dart';
+import 'app_activation.dart';
+import 'activation_page.dart';
+import 'client_pick_guard.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -35,13 +38,14 @@ void main() {
   unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
   PaintingBinding.instance.imageCache.maximumSizeBytes = 32 << 20;
   final state = AppState(HueviaCore());
-  runApp(HueviaApp(state: state));
+  runApp(HueviaApp(state: state, activation: AppActivation.production(state)));
   unawaited(state.initialize().then((_) => readAppearance(state.core.root)));
 }
 
 class HueviaApp extends StatefulWidget {
-  const HueviaApp({super.key, required this.state});
+  const HueviaApp({super.key, required this.state, this.activation});
   final AppState state;
+  final AppActivation? activation;
   @override
   State<HueviaApp> createState() => _HueviaAppState();
 }
@@ -49,16 +53,20 @@ class HueviaApp extends StatefulWidget {
 class _HueviaAppState extends State<HueviaApp> with WidgetsBindingObserver {
   static const usbAttachments = MethodChannel('cc.huevia/usb-attachment');
   final rootNavigatorKey = GlobalKey<NavigatorState>();
-  bool pendingUsbAttachment = true, openingUsbAttachment = false;
+  late final _pickGuard = ClientPickGuard.of(widget.state);
+  late final _usbInbox = GuardedUsbAttachments(_pickGuard);
+  bool openingUsbAttachment = false;
+  bool businessWasOpen = false;
+  bool get businessAllowed => widget.activation?.allowsBusiness ?? true;
   AppOpenFiles? openFiles;
   late final launchServices = AppLaunchServices(
     state: widget.state,
     navigatorKey: rootNavigatorKey,
     canPrompt: () =>
+        businessAllowed &&
         openFiles?.pending != true &&
         openFiles?.processing != true &&
-        (!Platform.isAndroid ||
-            !pendingUsbAttachment && !openingUsbAttachment) &&
+        (!Platform.isAndroid || !_usbInbox.pending && !openingUsbAttachment) &&
         const [
           '/presets',
           '/photos',
@@ -66,8 +74,23 @@ class _HueviaAppState extends State<HueviaApp> with WidgetsBindingObserver {
           '/profile',
         ].contains(router.routeInformationProvider.value.uri.path),
   );
+  String? _activationRedirect(String path) {
+    final activation = widget.activation;
+    if (activation == null || !widget.state.ready) return null;
+    if (!activation.allowsBusiness && path.startsWith('/photo/')) {
+      return '/photos';
+    }
+    if (path == '/activation-details' &&
+        activation.allowsBusiness &&
+        !activation.enforced) {
+      return '/settings';
+    }
+    return null;
+  }
+
   late final GoRouter router = GoRouter(
     navigatorKey: rootNavigatorKey,
+    redirect: (_, route) => _activationRedirect(route.uri.path),
     observers: [OpenFilesNavigationObserver(() => openFiles?.changed())],
     initialLocation: '/presets',
     routes: [
@@ -82,10 +105,16 @@ class _HueviaAppState extends State<HueviaApp> with WidgetsBindingObserver {
             routes: [
               GoRoute(
                 path: '/presets',
-                builder: (_, route) => LibraryPage(
-                  state: widget.state,
-                  openPresetId: route.uri.queryParameters['openPreset'] ?? '',
-                  openRequest: route.uri.queryParameters['request'] ?? '',
+                // The indexed shell retains its initial route across startup.
+                // Refresh access in place without reparsing editor navigation.
+                builder: (_, route) => ListenableBuilder(
+                  listenable: widget.activation ?? widget.state,
+                  builder: (_, _) => LibraryPage(
+                    state: widget.state,
+                    businessAllowed: businessAllowed,
+                    openPresetId: route.uri.queryParameters['openPreset'] ?? '',
+                    openRequest: route.uri.queryParameters['request'] ?? '',
+                  ),
                 ),
               ),
             ],
@@ -94,7 +123,10 @@ class _HueviaAppState extends State<HueviaApp> with WidgetsBindingObserver {
             routes: [
               GoRoute(
                 path: '/camera',
-                builder: (_, _) => CameraPage(state: widget.state),
+                builder: (_, _) => CameraPage(
+                  state: widget.state,
+                  businessAllowed: businessAllowed,
+                ),
               ),
             ],
           ),
@@ -102,7 +134,10 @@ class _HueviaAppState extends State<HueviaApp> with WidgetsBindingObserver {
             routes: [
               GoRoute(
                 path: '/photos',
-                builder: (_, _) => PhotosPage(state: widget.state),
+                builder: (_, _) => PhotosPage(
+                  state: widget.state,
+                  businessAllowed: businessAllowed,
+                ),
               ),
             ],
           ),
@@ -110,7 +145,10 @@ class _HueviaAppState extends State<HueviaApp> with WidgetsBindingObserver {
             routes: [
               GoRoute(
                 path: '/settings',
-                builder: (_, _) => SettingsPage(state: widget.state),
+                builder: (_, _) => SettingsPage(
+                  state: widget.state,
+                  activation: widget.activation,
+                ),
               ),
             ],
           ),
@@ -120,6 +158,11 @@ class _HueviaAppState extends State<HueviaApp> with WidgetsBindingObserver {
         path: '/account',
         builder: (_, _) => AccountPage(state: widget.state),
       ),
+      if (widget.activation case final activation?)
+        GoRoute(
+          path: '/activation-details',
+          builder: (_, _) => ActivationPage(activation: activation),
+        ),
       GoRoute(
         path: '/photo/:id',
         builder: (_, route) {
@@ -152,7 +195,7 @@ class _HueviaAppState extends State<HueviaApp> with WidgetsBindingObserver {
               : EditorPage(
                   key: ValueKey('edit-${photo.id}'),
                   state: widget.state,
-                  photo: photo,
+                  photo: AiPhotoSource.albumEntry(photo, widget.state),
                   viewportState: viewport,
                 );
         },
@@ -161,42 +204,86 @@ class _HueviaAppState extends State<HueviaApp> with WidgetsBindingObserver {
   );
   void routeChanged() {
     widget.state.cameraVisible.value =
+        businessAllowed &&
         router.routeInformationProvider.value.uri.path == '/camera';
     openFiles?.changed();
   }
 
-  void openPendingUsbAttachment() {
+  void activationChanged() {
+    final open = businessAllowed;
+    if (businessWasOpen && !open) {
+      final state = widget.state;
+      state.cameraRecovery.forget();
+      unawaited(_finishCameraWork(state));
+    }
+    businessWasOpen = open;
+    // A router refresh re-parses history without the in-memory photo list
+    // and viewport. Only navigate if access now requires a different page.
+    // A pushed editor can sit above /photos without changing the base URI.
+    final current = router.routerDelegate.currentConfiguration;
+    if (current.isNotEmpty) {
+      final redirect = _activationRedirect(current.last.matchedLocation);
+      if (redirect != null) router.go(redirect);
+    }
+    routeChanged();
+    if (open && Platform.isAndroid) openPendingUsbAttachment();
+  }
+
+  Future<void> _finishCameraWork(AppState state) async {
+    try {
+      await state.stopCameraLocation();
+      if (state.cameraLiveActive) {
+        final live = state.cameraLive;
+        if (!await live.stopAfterCurrentFile(
+          expectedOwner: live.owner,
+          expectedProjectId: live.projectId,
+        )) {
+          await live.stop();
+        }
+      }
+      // Existing downloads reach their current native/file transaction boundary.
+      // The core permit prevents the next business action, while allowing its journal to flush.
+    } catch (_) {
+      // Keep the saved receipt for normal queue recovery after the next activation.
+    }
+  }
+
+  bool get _usbReady {
     final lifecycle = WidgetsBinding.instance.lifecycleState;
-    if (!mounted ||
-        !widget.state.ready ||
-        !pendingUsbAttachment ||
-        openingUsbAttachment ||
-        lifecycle != null && lifecycle != AppLifecycleState.resumed) {
+    return mounted &&
+        businessAllowed &&
+        widget.state.ready &&
+        (lifecycle == null || lifecycle == AppLifecycleState.resumed);
+  }
+
+  void openPendingUsbAttachment() {
+    if (!_usbReady ||
+        _pickGuard.active ||
+        !_usbInbox.pending ||
+        openingUsbAttachment) {
       return;
     }
     openingUsbAttachment = true;
     WidgetsBinding.instance.addPostFrameCallback((_) async {
-      pendingUsbAttachment = false;
       try {
         final navigator = rootNavigatorKey.currentState;
         if (!mounted || navigator == null) return;
-        final result = await usbAttachments.invokeMapMethod<String, dynamic>(
-          'take',
-        );
-        final id = result?['id'];
-        if (!mounted || !navigator.mounted || id is! String || id.isEmpty) {
-          return;
-        }
-        widget.state.cameraVisible.value = false;
-        await navigator.push<bool>(
-          MaterialPageRoute<bool>(
-            builder: (_) => CameraPage(
-              state: widget.state,
-              configuration: true,
-              attachedUsbId: id,
-              connectOnAttachment: result?['connect'] == true,
-            ),
-          ),
+        await _usbInbox.openNext(
+          ready: () => _usbReady && navigator.mounted,
+          take: () => usbAttachments.invokeMapMethod<String, dynamic>('take'),
+          show: (id, connect) async {
+            widget.state.cameraVisible.value = false;
+            await navigator.push<bool>(
+              MaterialPageRoute<bool>(
+                builder: (_) => CameraPage(
+                  state: widget.state,
+                  configuration: true,
+                  attachedUsbId: id,
+                  connectOnAttachment: connect,
+                ),
+              ),
+            );
+          },
         );
       } on MissingPluginException {
         // Opening the main app does not require the optional Android channel.
@@ -216,17 +303,34 @@ class _HueviaAppState extends State<HueviaApp> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
-      unawaited(widget.state.cameraRecovery.resume());
+      final activation = widget.activation;
+      if (activation != null) {
+        unawaited(
+          activation.resume().then<void>((_) async {
+            if (mounted && businessAllowed) {
+              await widget.state.cameraRecovery.resume();
+            }
+          }),
+        );
+      } else {
+        unawaited(widget.state.cameraRecovery.resume());
+      }
       if (Platform.isAndroid) openPendingUsbAttachment();
     } else if (state == AppLifecycleState.hidden ||
         state == AppLifecycleState.paused) {
       widget.state.cameraRecovery.backgrounded();
+      widget.activation?.suspend();
     }
   }
 
   @override
   void initState() {
     super.initState();
+    if (widget.activation case final activation?) {
+      widget.state.core.activationPermit = activation.permits;
+      activation.addListener(activationChanged);
+      activation.attach();
+    }
     router.routerDelegate.addListener(routeChanged);
     routeChanged();
     if (Platform.isAndroid || Platform.isIOS) {
@@ -234,6 +338,8 @@ class _HueviaAppState extends State<HueviaApp> with WidgetsBindingObserver {
         state: widget.state,
         canOpen: () =>
             mounted &&
+            businessAllowed &&
+            !_pickGuard.active &&
             rootNavigatorKey.currentState != null &&
             !rootNavigatorKey.currentState!.canPop() &&
             !openingUsbAttachment &&
@@ -244,7 +350,8 @@ class _HueviaAppState extends State<HueviaApp> with WidgetsBindingObserver {
               '/settings',
               '/profile',
             ].contains(router.routeInformationProvider.value.uri.path),
-        openPhoto: (photo) => unawaited(router.push<void>('/photo/${photo.id}')),
+        openPhoto: (photo) =>
+            unawaited(router.push<void>('/photo/${photo.id}')),
         openPreset: (preset, request) => router.go(
           Uri(
             path: '/presets',
@@ -269,10 +376,11 @@ class _HueviaAppState extends State<HueviaApp> with WidgetsBindingObserver {
     if (Platform.isAndroid) {
       usbAttachments.setMethodCallHandler((call) async {
         if (call.method == 'attachmentAvailable') {
-          pendingUsbAttachment = true;
+          _usbInbox.available();
           openPendingUsbAttachment();
         }
       });
+      _pickGuard.addListener(openPendingUsbAttachment);
       widget.state.addListener(openPendingUsbAttachment);
       openPendingUsbAttachment();
     }
@@ -282,6 +390,7 @@ class _HueviaAppState extends State<HueviaApp> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     if (Platform.isAndroid) {
+      _pickGuard.removeListener(openPendingUsbAttachment);
       widget.state.removeListener(openPendingUsbAttachment);
       usbAttachments.setMethodCallHandler(null);
     }
@@ -289,12 +398,21 @@ class _HueviaAppState extends State<HueviaApp> with WidgetsBindingObserver {
     openFiles?.dispose();
     router.routerDelegate.removeListener(routeChanged);
     router.dispose();
+    if (widget.activation case final activation?) {
+      activation.removeListener(activationChanged);
+      activation.dispose();
+      widget.state.core.activationPermit = null;
+    }
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([widget.state, appearanceMode]),
+    listenable: Listenable.merge([
+      widget.state,
+      appearanceMode,
+      widget.activation,
+    ]),
     builder: (context, _) => MaterialApp.router(
       title: 'Huevia',
       debugShowCheckedModeBanner: false,
@@ -306,7 +424,11 @@ class _HueviaAppState extends State<HueviaApp> with WidgetsBindingObserver {
         if (widget.state.ready) {
           return AnnotatedRegion<SystemUiOverlayStyle>(
             value: Theme.of(context).appBarTheme.systemOverlayStyle!,
-            child: CommunityActivity(state: widget.state, child: child!),
+            child: CommunityActivity(
+              state: widget.state,
+              enabled: businessAllowed,
+              child: child!,
+            ),
           );
         }
         return Scaffold(

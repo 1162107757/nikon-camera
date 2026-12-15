@@ -13,7 +13,7 @@ import 'package:huevia/editor.dart';
 import 'package:huevia/split_compare.dart';
 import 'package:huevia/theme.dart';
 
-import 'editor_color_workspace_test.dart' show tool;
+import 'editor_color_workspace_test.dart' show addCurvePoint, tool;
 import 'editor_realtime_preview_test.dart'
     show PreviewCall, RealtimeCore, RealtimeState;
 
@@ -446,13 +446,20 @@ void main() {
       final dynamic retiredMainState = tester.state(find.byType(SplitCompare));
       await tool(tester, '曲线');
       final currentPhoto = find.byType(SplitCompare);
+      // The inline controls retain the photo. Switch layouts to retire the
+      // old viewport before checking that a late report cannot replace it.
+      expect(tester.state(currentPhoto), same(retiredMainState));
+      tester.view.physicalSize = const Size(812, 375);
+      await _frames(tester);
+      tester.view.physicalSize = const Size(400, 720);
+      await _frames(tester);
       final transform = _transform(tester, currentPhoto);
       final viewSize = tester.getSize(currentPhoto);
       transform.value = _zoomAtCenter(viewSize, 4);
       await _frames(tester);
       // A fresh accepted tool recipe binds its tile to the currently zoomed
       // workspace, even when the tiny fixture's earlier tile held all pixels.
-      await tester.tap(find.text('加点'));
+      await addCurvePoint(tester);
       await _frames(tester);
       final details = tester
           .widget<SplitCompare>(currentPhoto)

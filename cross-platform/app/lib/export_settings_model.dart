@@ -42,6 +42,7 @@ class ExportSettings extends ChangeNotifier {
     required this.owner,
     required Json recipe,
     required this.isCurrent,
+    this.originalSource,
   }) {
     variants.addAll([
       ExportVariant('current', '当前编辑', recipe: recipe),
@@ -53,11 +54,16 @@ class ExportSettings extends ChangeNotifier {
   final Photo photo;
   final String owner;
   final bool Function() isCurrent;
+  final AiPhotoSource Function()? originalSource;
   final variants = <ExportVariant>[];
   final selected = <String>{'current'};
   final _resolving = <String, Future<ExportVariant>>{};
   Future<void> _tail = Future.value();
   Json _source = {};
+  Json _originalInfo = {};
+  AiPhotoSource? _original;
+  AiPhotoSource? get original => loading ? null : _original;
+  static const _missingOriginal = AppFailure('原片不可用，请重新打开照片。');
   String? _job, sourceSha, error;
   bool loading = false, freezing = false, stale = false, _disposed = false;
   int _sequence = 0;
@@ -79,6 +85,47 @@ class ExportSettings extends ChangeNotifier {
     if (!current) throw const AppFailure('照片或账号已变化，请重新打开导出设置。');
   }
 
+  // The editor may be displaying a hidden generated JPEG. Only the unedited
+  // variant and original-file actions belong to the photo it was made from.
+  AiPhotoSource _lookupOriginal() =>
+      originalSource?.call() ??
+      (AiPhotoSource.hidden(photo)
+          ? AiPhotoSource.resolve(photo, state, owner)
+          : AiPhotoSource(photo, owner, sourceSha!));
+
+  AiPhotoSource checkedOriginal() {
+    check();
+    final saved = _original;
+    if (saved == null) throw _missingOriginal;
+    final live = _lookupOriginal();
+    if (live.original.path != saved.original.path ||
+        live.sourceSha != saved.sourceSha ||
+        (AiPhotoSource.hidden(photo) && !live.matches(photo))) {
+      throw _missingOriginal;
+    }
+    return saved;
+  }
+
+  Future<Json> _describe(String id, Json recipe, {Json? custom}) async {
+    final base = id == 'original' ? checkedOriginal() : null;
+    final info = base == null ? _source : _originalInfo;
+    final sha = base?.sourceSha ?? sourceSha;
+    final descriptor = await request('export.describe', {
+      'path': base?.original.path ?? photo.path,
+      'owner': owner,
+      'recipe': recipe,
+      'width': info['width'],
+      'height': info['height'],
+      'orientation': info['orientation'] ?? 1,
+      ...?custom,
+    });
+    if (sha != null && descriptor['sourceSha'] != sha) {
+      throw const AppFailure('原图已变化，请重新打开导出设置。');
+    }
+    if (id == 'current') sourceSha ??= descriptor['sourceSha'] as String;
+    return descriptor;
+  }
+
   void accountChanged() {
     if (!current) invalidate();
   }
@@ -92,6 +139,8 @@ class ExportSettings extends ChangeNotifier {
     variants.clear();
     selected.clear();
     _source = {};
+    _originalInfo = {};
+    _original = null;
     sourceSha = error = null;
     if (_job != null) unawaited(state.core.cancel(_job!).catchError((_) {}));
     changed();
@@ -109,6 +158,8 @@ class ExportSettings extends ChangeNotifier {
     variants.clear();
     selected.clear();
     _source = {};
+    _originalInfo = {};
+    _original = null;
     super.dispose();
   }
 
@@ -143,7 +194,30 @@ class ExportSettings extends ChangeNotifier {
       }
       _source = await request('media.info', {'path': photo.path});
       await resolve('current');
-      await resolve('original');
+      _original = null;
+      _originalInfo = {};
+      variants.removeWhere((v) => v.id == 'original');
+      try {
+        final base = _lookupOriginal();
+        _originalInfo = base.original.path == photo.path
+            ? _source
+            : await request('media.info', {'path': base.original.path});
+        check();
+        _original = base;
+        variants.insert(
+          1,
+          ExportVariant('original', '原图', recipe: Recipe().data),
+        );
+        await resolve('original');
+      } catch (_) {
+        // A missing or replaced source must not redirect an original export
+        // to the generated file, or make the current edit impossible to save.
+        check();
+        _original = null;
+        _originalInfo = {};
+        variants.removeWhere((v) => v.id == 'original');
+        selected.remove('original');
+      }
       final result = await request('version.list', {
         'owner': owner,
         'path': photo.path,
@@ -158,6 +232,7 @@ class ExportSettings extends ChangeNotifier {
         if (value is! Map) continue;
         final row = object(value), id = row['id'];
         if (row['error'] != null ||
+            row['generated'] == true ||
             id is! String ||
             id.isEmpty ||
             id.length > 64 ||
@@ -170,7 +245,7 @@ class ExportSettings extends ChangeNotifier {
         );
       }
       selected.removeWhere((id) => !variants.any((v) => v.id == id));
-      if (selected.isEmpty) selected.add('current');
+      if (selected.isEmpty && _original != null) selected.add('current');
     } catch (failure) {
       if (current) error = '$failure';
     } finally {
@@ -206,18 +281,7 @@ class ExportSettings extends ChangeNotifier {
           if (saved['recipe'] is! Map) throw const AppFailure('成品版本的编辑数据无效。');
           variant._recipe = exportCopy(object(saved['recipe']));
         }
-        final descriptor = await request('export.describe', {
-          'path': photo.path,
-          'owner': owner,
-          'recipe': variant.recipe,
-          'width': _source['width'],
-          'height': _source['height'],
-          'orientation': _source['orientation'] ?? 1,
-        });
-        if (sourceSha != null && descriptor['sourceSha'] != sourceSha) {
-          throw const AppFailure('原图已变化，请重新打开导出设置。');
-        }
-        sourceSha ??= descriptor['sourceSha'] as String;
+        final descriptor = await _describe(id, variant.recipe);
         final qualities = descriptor['qualities'];
         if (qualities is! List ||
             qualities.length != 4 ||
@@ -286,28 +350,30 @@ class ExportSettings extends ChangeNotifier {
             throw const AppFailure('导出尺寸设置无效。');
           }
           if (mode == 'custom') {
-            descriptor = await request('export.describe', {
-              'path': photo.path,
-              'owner': owner,
-              'recipe': recipe,
-              'width': _source['width'],
-              'height': _source['height'],
-              'orientation': _source['orientation'] ?? 1,
-              'batch': ids.length > 1,
-              'longEdge': options['longEdge'],
-              'quality': options['quality'],
-            });
-            if (descriptor['sourceSha'] != sourceSha) {
-              throw const AppFailure('原图已变化，请重新打开导出设置。');
-            }
+            descriptor = await _describe(
+              id,
+              recipe,
+              custom: {
+                'batch': ids.length > 1,
+                'longEdge': options['longEdge'],
+                'quality': options['quality'],
+              },
+            );
           }
         }
         items.add(
-          ExportItem(variant.id, variant.label, photo, recipe, descriptor, {
-            'expectedSourceSha': descriptor['sourceSha'],
-            for (final key in ['size', 'longEdge', 'quality'])
-              if (selectedOptions[key] != null) key: selectedOptions[key],
-          }),
+          ExportItem(
+            variant.id,
+            variant.label,
+            id == 'original' ? checkedOriginal().original : photo,
+            recipe,
+            descriptor,
+            {
+              'expectedSourceSha': descriptor['sourceSha'],
+              for (final key in ['size', 'longEdge', 'quality'])
+                if (selectedOptions[key] != null) key: selectedOptions[key],
+            },
+          ),
         );
       }
       check();

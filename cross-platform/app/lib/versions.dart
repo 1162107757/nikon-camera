@@ -10,6 +10,20 @@ import 'export_save.dart';
 import 'photo_swipe_surface.dart';
 import 'widgets.dart';
 
+Future<ShareResult> shareCheckedJpeg(
+  BuildContext context,
+  String path,
+  String filename, {
+  String? text,
+}) => SharePlus.instance.share(
+  ShareParams(
+    sharePositionOrigin: shareAnchor(context),
+    files: [XFile(path, mimeType: 'image/jpeg')],
+    fileNameOverrides: [filename],
+    text: text,
+  ),
+);
+
 class VersionsPage extends StatefulWidget {
   const VersionsPage({
     super.key,
@@ -146,15 +160,11 @@ class _VersionsPageState extends State<VersionsPage> {
         );
         if (!mounted || !current) return;
         if (action == 'share') {
-          await SharePlus.instance.share(
-            ShareParams(
-              sharePositionOrigin: shareAnchor(context),
-              files: [XFile(checked['path'] as String)],
-              fileNameOverrides: [
-                exportJpegName(widget.originalName ?? '照片', number: 1),
-              ],
-              text: '${checked['name']} · Huevia',
-            ),
+          await shareCheckedJpeg(
+            context,
+            checked['path'] as String,
+            exportJpegName(widget.originalName ?? '照片', number: 1),
+            text: '${checked['name']} · Huevia',
           );
         } else {
           await Navigator.push<void>(
@@ -273,7 +283,7 @@ class _VersionsPageState extends State<VersionsPage> {
                             value: 'share',
                             child: Text('分享成品'),
                           ),
-                          if (widget.path != null)
+                          if (widget.path != null && version['generated'] != true)
                             PopupMenuItem(
                               value: 'restore',
                               enabled: version['sourceAvailable'] != false,

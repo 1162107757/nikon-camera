@@ -5,21 +5,32 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flutter/gestures.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 
 import 'domain.dart';
+import 'ai_color_plan.dart';
+import 'ai_color_render.dart';
+import 'ai_image_progress.dart';
+import 'ai_image_diagnostics.dart';
+import 'ai_retouch_api.dart';
+import 'ai_recipe_store.dart';
+import 'ai_retouch_photo.dart';
+import 'ai_retouch_sheets.dart';
+import 'ai_retouch_shelf.dart';
+import 'ai_retouch_templates.dart';
 import 'preset_display_name.dart';
 import 'photo_format.dart';
 import 'photo_list_navigation.dart';
 import 'photo_swipe_surface.dart';
 import 'photo_details.dart';
 import 'camera_workbench_layout.dart';
+import 'editor_color_panel.dart';
 import 'curve_control.dart';
 import 'legacy_color_controls.dart';
-import 'palette_workspace.dart';
 import 'editing_viewport.dart';
 import 'recipes.dart';
 import 'copy_adjustments.dart';
@@ -37,6 +48,8 @@ import 'selection_workspace.dart';
 import 'legacy_local_workspace.dart';
 import 'light_workspace.dart';
 import 'retouch_workspace.dart';
+import 'portrait_ai_controls.dart';
+import 'portrait_batch.dart';
 import 'theme.dart';
 import 'workspace_tools.dart';
 import 'shaped_tool_entry.dart';
@@ -70,6 +83,7 @@ part 'editor_workbench.dart';
 part 'editor_workbench_adjustments.dart';
 part 'editor_menu_dock.dart';
 part 'editor_creative.dart';
+part 'editor_ai.dart';
 
 class EditorPage extends StatefulWidget {
   const EditorPage({
@@ -77,6 +91,10 @@ class EditorPage extends StatefulWidget {
     required this.state,
     required this.photo,
     this.viewportState,
+    this.initialAiRecipe,
+    this.aiImageBase,
+    this.onAiExit,
+    this.onAiReset,
     this.photoList,
     this.onListPhotoChanged,
     this.workbench,
@@ -84,6 +102,11 @@ class EditorPage extends StatefulWidget {
   final AppState state;
   final Photo photo;
   final EditingViewportState? viewportState;
+  final AiEditTemplate? initialAiRecipe;
+  final AiRetouchPhoto? aiImageBase;
+  final VoidCallback? onAiExit;
+  final Future<void> Function(Photo, String)? onAiReset;
+  bool get aiReplacement => aiImageBase != null;
   final PhotoListLocation? photoList;
   final void Function(Photo, PhotoListLocation)? onListPhotoChanged;
   final EditorWorkbenchChrome? workbench;
@@ -110,10 +133,20 @@ class _EditorPreviewRequest {
 class _EditorPreviewFrame {
   _EditorPreviewFrame(this.result, this.reference);
   final Json result;
-  final String? reference;
+  final _OriginalFrame? reference;
 }
 
+// Keep the comparison raster and its HD tile source together. The effect can
+// be a different file even when it occupies the same slot in the album.
+typedef _OriginalFrame = ({
+  String path,
+  AiPhotoSource source,
+  Json recipe,
+  Size? size,
+});
+
 class _EditorPageState extends State<EditorPage> {
+  late final aiEdit = _EditorAi(this);
   late final ValueNotifier<Widget?> workbenchFilmstrip;
   late final workbenchZoom = TransformationController()
     ..addListener(scheduleWorkbenchZoomUpdate);
@@ -149,6 +182,7 @@ class _EditorPageState extends State<EditorPage> {
   Timer? quickDebounce;
   late final EditorHistogramController histogram;
   final List<Recipe> undo = [], redo = [];
+  bool get canUndoEdit => undo.isNotEmpty || widget.aiReplacement;
   Timer? debounce;
   int previewGeneration = 0, queuedPreviewRevision = -1;
   late final previewQueue =
@@ -164,7 +198,9 @@ class _EditorPageState extends State<EditorPage> {
         discard: discardPreviewFrame,
       );
   StreamSubscription<dynamic>? progressEvents;
-  String? preview, comparison, error, activeJob, atmosphere;
+  String? preview, error, activeJob, atmosphere;
+  _OriginalFrame? originalFrame;
+  String? get comparison => originalFrame?.path;
   int parameterIndex = 1;
   EditorAdjustmentGroup adjustmentGroup = EditorAdjustmentGroup.light;
   final rememberedParameters = <EditorAdjustmentGroup, int>{};
@@ -183,7 +219,7 @@ class _EditorPageState extends State<EditorPage> {
   bool colorToolActive = false;
   bool retouchDetailHandoffPending = false;
   bool detailRefreshPending = false;
-  EditingDetailPreviewController? effectDetails, comparisonDetails;
+  EditingDetailPreviewController? effectDetails, comparisonDetails, heldDetails;
   bool analyzingCleanup = false;
   final scopeAnchor = GlobalKey();
   Json localState = {};
@@ -266,7 +302,14 @@ class _EditorPageState extends State<EditorPage> {
     super.initState();
     workbenchFilmstrip = ValueNotifier(widget.workbench?.filmstrip);
     widget.workbench?.controller._editor = this;
-    tab = widget.workbench?.controller._tab ?? tab;
+    tab = widget.initialAiRecipe != null
+        ? 1
+        : widget.workbench?.controller._tab ?? tab;
+    if (widget.initialAiRecipe != null) {
+      aiEdit.visible = true;
+      aiEdit.mode = widget.initialAiRecipe!.mode;
+      aiEdit.loading = aiEdit._load();
+    }
     filters = EditorPresets(widget.state, widget.photo)
       ..addListener(filtersChanged);
     histogram = EditorHistogramController(
@@ -333,6 +376,7 @@ class _EditorPageState extends State<EditorPage> {
       await reloadLocalState();
       if (mounted && !leaving && sameOwner) {
         setState(() => restored = true);
+        aiEdit.resumeReplacement();
         await render();
         resumeWorkbenchPortraitAfterSwitch();
       }
@@ -343,6 +387,9 @@ class _EditorPageState extends State<EditorPage> {
 
   @override
   void dispose() {
+    if (!widget.aiReplacement) aiEdit.references.clear();
+    aiEdit.close();
+    if (aiEdit.loaded) aiEdit.disposeSession();
     creativeController?.removeListener(creativeChanged);
     creativeController?.dispose();
     final controller = widget.workbench?.controller;
@@ -356,6 +403,7 @@ class _EditorPageState extends State<EditorPage> {
     retireEmbeddedTool?.call();
     effectDetails?.dispose();
     comparisonDetails?.dispose();
+    heldDetails?.dispose();
     atmosphereGeneration++;
     atmosphereLoading = false;
     previewQueue.close();
@@ -549,33 +597,21 @@ class _EditorPageState extends State<EditorPage> {
         unawaited(discardPreview(result['path'], waitForDecode: false));
         return null;
       }
-      String? reference;
+      _OriginalFrame? reference;
       if (request.splitting) {
-        final neutral = Recipe().data;
-        for (final key in ['geometry', 'border']) {
-          if (frozen.data[key] != null) neutral[key] = frozen.data[key];
-        }
-        late final Json before;
         try {
-          before = await widget.state.core.call(
-            request.readOnly ? 'media.reviewPreview' : 'media.preview',
-            {
-              'path': request.path,
-              'recipe': neutral,
-              'owner': owner,
-              'maxEdge': interactive ? 640 : 1280,
-              'snapshot': true,
-              'expectedSourceSha': request.sourceSha,
-            },
-            job,
+          reference = await renderOriginalFrame(
+            frozen.data,
+            job: job,
+            maxEdge: interactive ? 640 : 1280,
+            readOnly: request.readOnly,
           );
         } catch (_) {
           unawaited(discardPreview(result['path'], waitForDecode: false));
           rethrow;
         }
-        reference = before['path'] as String;
         if (!previewRequestCurrent(request) || activeJob != job) {
-          unawaited(discardPreview(reference, waitForDecode: false));
+          unawaited(discardPreview(reference.path, waitForDecode: false));
           unawaited(discardPreview(result['path'], waitForDecode: false));
           return null;
         }
@@ -611,7 +647,7 @@ class _EditorPageState extends State<EditorPage> {
         compositionFrameTurns =
             object(frozen.data['geometry'] ?? {})['turns'] as int? ?? 0;
       }
-      comparison = reference;
+      originalFrame = reference;
       displayedOverlay = {
         'recipe': frozen.data,
         'sourceWidth': result['sourceWidth'],
@@ -647,7 +683,7 @@ class _EditorPageState extends State<EditorPage> {
   Future<void> discardPreviewFrame(_EditorPreviewFrame? frame) async {
     if (frame == null) return;
     unawaited(discardPreview(frame.result['path'], waitForDecode: false));
-    unawaited(discardPreview(frame.reference, waitForDecode: false));
+    unawaited(discardPreview(frame.reference?.path, waitForDecode: false));
   }
 
   Future<void> discardPreview(
@@ -929,6 +965,7 @@ class _EditorPageState extends State<EditorPage> {
       settings = ExportSettings(
         state: widget.state,
         photo: widget.photo,
+        originalSource: comparisonSource,
         owner: owner,
         recipe: recipe.clone().data,
         isCurrent: () => mounted && sameOwner && !leaving,
@@ -1275,14 +1312,16 @@ class _EditorPageState extends State<EditorPage> {
   Widget build(BuildContext context) => PopScope(
     canPop: allowPop,
     onPopInvokedWithResult: (didPop, _) {
-      if (!didPop) {
+      if (!didPop && ModalRoute.of(context)?.isCurrent == true) {
         unawaited(
-          workbenchPortraitCommit != null
+          workbenchPortraitTask != null && workbenchPortraitCommit != null
               ? leaveWorkbenchPortrait()
               : leaveEditor(),
         );
       }
     },
-    child: legacyWorkspace(context),
+    child: aiEdit._exitingToList
+        ? const SizedBox.shrink()
+        : legacyWorkspace(context),
   );
 }

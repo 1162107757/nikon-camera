@@ -145,15 +145,16 @@ extension _LegacyAccount on _AccountPageState {
       child: Scaffold(
         appBar: HueHeader(
           title: '账号登录',
-          back: true,
+          back: widget.forcedLogin,
           actions: [
-            TextButton(
-              onPressed: busy ? null : () => Navigator.maybePop(context),
-              child: Text(
-                widget.returnOnSignIn ? '取消' : '游客使用',
-                style: TextStyle(fontSize: 14, color: palette.secondary),
+            if (!widget.forcedLogin)
+              TextButton(
+                onPressed: busy ? null : () => Navigator.maybePop(context),
+                child: Text(
+                  widget.returnOnSignIn ? '取消' : '游客使用',
+                  style: TextStyle(fontSize: 14, color: palette.secondary),
+                ),
               ),
-            ),
           ],
         ),
         body: SafeArea(
@@ -203,7 +204,8 @@ extension _LegacyAccount on _AccountPageState {
                             () => Navigator.push<Json>(
                               context,
                               MaterialPageRoute(
-                                builder: (_) => QqLoginPage(state: widget.state),
+                                builder: (_) =>
+                                    QqLoginPage(state: widget.state),
                               ),
                             ),
                           ),

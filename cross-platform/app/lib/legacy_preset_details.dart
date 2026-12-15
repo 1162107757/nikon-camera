@@ -2,15 +2,15 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import 'camera_trial_details.dart';
 import 'domain.dart';
+import 'preset_camera_import.dart';
 import 'preset_display_name.dart';
 import 'preset_format_conversion.dart';
 import 'preset_showcase_compare.dart';
 import 'profile.dart';
 import 'theme.dart';
 import 'widgets.dart';
-import 'camera.dart';
-import 'camera_slots.dart';
 import 'community.dart';
 
 class LegacyPresetDetails extends StatefulWidget {
@@ -35,6 +35,7 @@ class LegacyPresetDetails extends StatefulWidget {
 
 class _LegacyPresetDetailsState extends State<LegacyPresetDetails> {
   bool pinning = false, importing = false, saving = false;
+  final trialSection = GlobalKey();
   late bool pinned = widget.preset.pinned;
   Future<void> togglePin() async {
     if (pinning) return;
@@ -50,32 +51,32 @@ class _LegacyPresetDetailsState extends State<LegacyPresetDetails> {
   }
 
   Future<void> importToCamera() async {
-    if (importing) return;
-    final owner = widget.state.session['user']?['id'] as String? ?? '';
+    if (importing || saving) return;
+    final state = widget.state, preset = widget.preset;
+    final owner = state.session['user']?['id'] as String? ?? '';
     bool current() =>
         mounted &&
-        widget.state.session['logoutPending'] != true &&
-        (widget.state.session['user']?['id'] as String? ?? '') == owner;
+        identical(state, widget.state) &&
+        identical(preset, widget.preset) &&
+        state.session['logoutPending'] != true &&
+        (state.session['user']?['id'] as String? ?? '') == owner;
     if (!current()) return;
     setState(() => importing = true);
     try {
-      final status = await widget.state.core.call('camera.status');
-      if (!mounted || !current()) return;
-      if (status['connected'] != true &&
-          !await connectCamera(context, widget.state, reuseConnected: true)) {
-        return;
-      }
-      if (!mounted || !current()) return;
-      await hueRootPage<void>(
+      final saved = await openPresetCameraImport(
         context,
-        MaterialPageRoute<void>(
-          builder: (_) => CameraSlotsPage(
-            state: widget.state,
-            initialPreset: widget.preset,
-            importOwner: owner,
-          ),
-        ),
+        state,
+        preset: preset,
+        owner: owner,
       );
+      final section = trialSection.currentContext;
+      if (current() && saved && section != null && section.mounted) {
+        await Scrollable.ensureVisible(
+          section,
+          alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+          duration: const Duration(milliseconds: 180),
+        );
+      }
     } catch (failure) {
       if (mounted && current()) report(context, failure);
     } finally {
@@ -84,7 +85,7 @@ class _LegacyPresetDetailsState extends State<LegacyPresetDetails> {
   }
 
   Future<void> saveOnline() async {
-    if (saving) return;
+    if (saving || importing) return;
     final state = widget.state, preset = widget.preset;
     setState(() => saving = true);
     String? owner;
@@ -165,6 +166,12 @@ class _LegacyPresetDetailsState extends State<LegacyPresetDetails> {
                           style: const TextStyle(fontSize: 15, height: 1.4),
                         ),
                       ),
+                    if (Theme.of(context).platform == TargetPlatform.android)
+                      CameraTrialSection(
+                        key: trialSection,
+                        state: widget.state,
+                        preset: preset,
+                      ),
                     if (presetConversionFormats.contains(preset.format))
                       Padding(
                         padding: const EdgeInsets.only(top: 6, bottom: 6),
@@ -175,13 +182,18 @@ class _LegacyPresetDetailsState extends State<LegacyPresetDetails> {
                             side: BorderSide(color: palette.outline),
                           ),
                           child: ListTile(
+                            key: preset.online
+                                ? const ValueKey('preset-detail-convert-camera')
+                                : null,
                             leading: Icon(
                               Icons.swap_horiz_rounded,
                               color: palette.onPrimaryContainer,
                             ),
-                            title: const Text(
-                              '转换格式',
-                              style: TextStyle(fontWeight: FontWeight.w700),
+                            title: Text(
+                              preset.online ? '转换后导入相机' : '转换格式',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                              ),
                             ),
                             subtitle: Text(
                               '可转为 ${presetConversionFormats.where((format) => format != preset.format).join(' 或 ')}',
@@ -190,15 +202,19 @@ class _LegacyPresetDetailsState extends State<LegacyPresetDetails> {
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(16),
                             ),
-                            onTap: () => hueRootPage<void>(
-                              context,
-                              MaterialPageRoute<void>(
-                                builder: (_) => PresetFormatConversionPage(
-                                  state: widget.state,
-                                  preset: preset,
-                                ),
-                              ),
-                            ),
+                            onTap: importing || saving
+                                ? null
+                                : () => hueRootPage<void>(
+                                    context,
+                                    MaterialPageRoute<void>(
+                                      builder: (_) =>
+                                          PresetFormatConversionPage(
+                                            state: widget.state,
+                                            preset: preset,
+                                            forCamera: preset.online,
+                                          ),
+                                    ),
+                                  ),
                           ),
                         ),
                       ),
@@ -338,27 +354,16 @@ class _LegacyPresetDetailsState extends State<LegacyPresetDetails> {
                         ),
                       ),
                       child: TextButton(
+                        key: const ValueKey('preset-detail-import-camera'),
                         style: TextButton.styleFrom(
                           minimumSize: const Size(0, 48),
                           foregroundColor: palette.dark
                               ? const Color(0xff26211c)
                               : Colors.white,
                         ),
-                        onPressed: preset.online
-                            ? saving
-                                  ? null
-                                  : saveOnline
-                            : importing
-                            ? null
-                            : importToCamera,
+                        onPressed: importing || saving ? null : importToCamera,
                         child: Text(
-                          preset.online
-                              ? saving
-                                    ? '正在保存'
-                                    : '保存到我的预设'
-                              : importing
-                              ? '正在准备导入'
-                              : '导入相机',
+                          importing ? '正在准备导入' : '导入相机',
                           style: const TextStyle(
                             fontSize: 15,
                             fontWeight: FontWeight.bold,
@@ -366,7 +371,12 @@ class _LegacyPresetDetailsState extends State<LegacyPresetDetails> {
                         ),
                       ),
                     ),
-                    if (!preset.online)
+                    if (preset.online)
+                      TextButton(
+                        onPressed: importing || saving ? null : saveOnline,
+                        child: Text(saving ? '正在保存' : '保存到我的预设'),
+                      )
+                    else
                       Padding(
                         padding: const EdgeInsets.only(top: 10),
                         child: Text(

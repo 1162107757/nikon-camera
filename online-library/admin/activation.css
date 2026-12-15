@@ -1,0 +1,12 @@
+.activation-form, .activation-fields { display: grid; gap: 1rem; }
+.activation-form > p:empty { display: none; }
+.activation-fields { grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); }
+.activation-admin .support-admin-header h1 { min-inline-size: 0; }
+.activation-admin .support-note-search select { min-block-size: 2.5rem; }
+.activation-record-head { display: flex; align-items: center; justify-content: space-between; gap: .7rem; }
+.activation-admin .support-record > button { justify-self: start; }
+.activation-meta { margin: 0; display: grid; grid-template-columns: minmax(4.5rem, auto) minmax(0, 1fr); gap: .25rem .65rem; font-size: .85rem; }
+.activation-meta dt { color: var(--label-secondary); }
+.activation-meta dd { margin: 0; overflow-wrap: anywhere; }
+.activation-dialog .activation-code-box { inline-size: 100%; resize: vertical; font-family: var(--font-mono); margin-block: .65rem; }
+.activation-dialog .confirm-actions { flex-wrap: wrap; }

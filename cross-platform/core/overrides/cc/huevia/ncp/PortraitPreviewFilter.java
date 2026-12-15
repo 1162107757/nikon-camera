@@ -32,14 +32,20 @@ public final class PortraitPreviewFilter {
         check(cancel); report(progress, 1);
     }
     private static void applyColour(SpatialPreviewFilter.Pixels pixels, PhotoPortrait portrait, int exif, BooleanSupplier cancel, DoubleConsumer progress) throws IOException {
-        GlobalTone global = portrait.globalTone.isNeutral() || portrait.globalSkinMask == null ? null : compileGlobal(pixels,portrait,exif,cancel);
+        GlobalTone global = portrait.globalTone.isNeutral() || portrait.globalSkinMask == null ? null
+                : compileGlobal(pixels, portrait, portrait.globalSkinMask, portrait.globalTone, exif, cancel);
         int operations = 0;
         for (PhotoPortrait.Face face : portrait.faces()) if (active(face)) operations++;
         if (global != null) operations++;
+        PortraitLocalRefinement.ToneBalance balance = portrait.toneBalance;
+        if (balance != null && balance.amount > 0) operations++;
         int skinStrength=Math.max(portrait.skinSmoothing,portrait.retouch.get(PortraitRetouch.Parameter.NATURAL)*30/100);
         boolean smoothing = skinStrength > 0 && portrait.globalSkinMask != null;
         boolean retouch=portrait.retouch.hasSkinEffect();for(PhotoPortrait.Face f:portrait.faces())if(f.enabled&&f.retouch.hasFaceEffect())retouch=true;
         if(retouch)operations++;
+        boolean zones=false;
+        for (PhotoPortrait.Face face:portrait.faces()) if (face.enabled && face.zones.hasEffect()) zones=true;
+        if (zones) operations++;
         if (smoothing) operations++;
         for (PhotoPortrait.Heal heal : portrait.heals()) if (active(heal)) operations++;
         int done = 0;
@@ -57,9 +63,25 @@ public final class PortraitPreviewFilter {
                     progress == null ? null : v -> progress.accept((operation + v) / total));
         }
         if(retouch){final int operation=done++;final int total=operations;PortraitRetouchFilter.apply(pixels,portrait,exif,cancel,progress==null?null:v->progress.accept((operation+v)/total));}
+        if (balance != null && balance.amount > 0) {
+            final int operation = done++, total = operations;
+            PhotoPortrait.Tone target = SkinTone.custom(balance.referenceRgb, balance.amount / 100.0, false);
+            ArrayList<GlobalTone> areas = new ArrayList<>();
+            for (int index = 0; index < PortraitLocalRefinement.AREA_COUNT; index++) {
+                PhotoPortrait.BodySkinMask selection = balance.area(index);
+                if (selection == null) continue;
+                GlobalTone area = compileGlobal(pixels, portrait, selection, target, exif, cancel);
+                if (area != null) areas.add(area);
+            }
+            balanced(pixels, areas, exif, cancel, progress == null ? null : v -> progress.accept((operation + v) / total));
+        }
         for (PhotoPortrait.Heal heal : portrait.heals()) if (active(heal)) {
             final int operation = done++; final int total = operations;
             heal(pixels, heal, exif, cancel, progress == null ? null : v -> progress.accept((operation + v) / total));
+        }
+        if (zones) {
+            final int operation = done, total = operations;
+            PortraitZoneFilter.apply(pixels,portrait,exif,cancel,progress==null?null:v->progress.accept((operation+v)/total));
         }
         check(cancel); report(progress, 1);
     }
@@ -124,9 +146,10 @@ public final class PortraitPreviewFilter {
         GlobalTone(GlobalMask mask,SkinTone.Transform transform){this.mask=mask;this.transform=transform;}
     }
     /** Freeze a bounded, canonical-oriented sample before any portrait pixels are changed. */
-    private static GlobalTone compileGlobal(SpatialPreviewFilter.Pixels pixels,PhotoPortrait portrait,int exif,BooleanSupplier cancel)throws IOException {
+    private static GlobalTone compileGlobal(SpatialPreviewFilter.Pixels pixels, PhotoPortrait portrait,
+            PhotoPortrait.BodySkinMask selection, PhotoPortrait.Tone target, int exif, BooleanSupplier cancel)throws IOException {
         int width=pixels.width(),height=pixels.height(),ow=exif>=5?height:width,oh=exif>=5?width:height;
-        SkinEdgeMask coverage=new SkinEdgeMask(portrait.globalSkinMask,pixels,exif,cancel);
+        SkinEdgeMask coverage=new SkinEdgeMask(selection,pixels,exif,cancel);
         GlobalMask mask=new GlobalMask(portrait,ow,oh,coverage);
         int columns=Math.min(256,ow),rows=Math.min(256,oh),rawColumns=exif>=5?rows:columns,rawRows=exif>=5?columns:rows;
         int[] sampled=new int[columns*rows],row=new int[width];
@@ -151,7 +174,38 @@ public final class PortraitPreviewFilter {
             }
         }
         if(weights<=0)return null;
-        return new GlobalTone(mask,new SkinTone.Transform(portrait.globalTone,channel(red/weights),channel(green/weights),channel(blue/weights)));
+        return new GlobalTone(mask,new SkinTone.Transform(target,channel(red/weights),channel(green/weights),channel(blue/weights)));
+    }
+    /** Apply at most one zone's transform to a pixel, including at antialiased shared edges. */
+    private static void balanced(SpatialPreviewFilter.Pixels pixels, ArrayList<GlobalTone> areas, int exif,
+            BooleanSupplier cancel, DoubleConsumer progress) throws IOException {
+        if (areas.isEmpty()) { report(progress, 1); return; }
+        if (areas.size() == 1) { global(pixels, areas.get(0), exif, cancel, progress); return; }
+        int width = pixels.width(), height = pixels.height();
+        int[] row = new int[width];
+        GlobalTone[] zones = areas.toArray(new GlobalTone[0]);
+        for (int y = 0; y < height; y++) {
+            check(cancel);
+            pixels.read(row, y, 1);
+            double py = (y + .5) / height;
+            for (int x = 0; x < width; x++) {
+                if ((x & 255) == 0) check(cancel);
+                int initial = row[x];
+                if ((initial >>> 24) == 0) continue;
+                double px = (x + .5) / width;
+                double nx = orientedX(px, py, exif), ny = orientedY(px, py, exif);
+                double maximum = 0;
+                GlobalTone chosen = null;
+                for (GlobalTone zone : zones) {
+                    double coverage = zone.mask.weight(initial, nx, ny);
+                    if (coverage > maximum) { maximum = coverage; chosen = zone; }
+                }
+                if (chosen != null) row[x] = chosen.transform.apply(initial, maximum);
+            }
+            check(cancel);
+            pixels.write(row, y, 1);
+            report(progress, (y + 1.0) / height);
+        }
     }
     private static void global(SpatialPreviewFilter.Pixels pixels,GlobalTone tone,int exif,BooleanSupplier cancel,DoubleConsumer progress)throws IOException {
         int width=pixels.width(),height=pixels.height();int[] row=new int[width];
@@ -362,7 +416,7 @@ public final class PortraitPreviewFilter {
         }
     }
 
-    private static final class StrokeMask {
+    static final class StrokeMask {
         private static final int GRID = 16;
         final double[] ax, ay, vx, vy, length;
         final int[] starts, segments;
@@ -538,7 +592,7 @@ public final class PortraitPreviewFilter {
         }
     }
 
-    private static int[] rawBounds(double left, double top, double right, double bottom, int width, int height, int exif) {
+    static int[] rawBounds(double left, double top, double right, double bottom, int width, int height, int exif) {
         double x0 = rawX(left, top, exif), x1 = rawX(right, bottom, exif), y0 = rawY(left, top, exif), y1 = rawY(right, bottom, exif);
         return new int[]{Math.max(0, (int) Math.floor(Math.min(x0, x1) * width)), Math.max(0, (int) Math.floor(Math.min(y0, y1) * height)),
                 Math.min(width, (int) Math.ceil(Math.max(x0, x1) * width)), Math.min(height, (int) Math.ceil(Math.max(y0, y1) * height))};

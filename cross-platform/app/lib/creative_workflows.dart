@@ -14,12 +14,25 @@ import 'workflow_archive.dart';
 
 Json workflowCopy(Json data) => object(jsonDecode(jsonEncode(data)));
 
+/// Portable colour recipes exclude photo-bound edits. During a colour match,
+/// keep the target's own masks and AI patches instead of the portable copy.
+Json matchedDraft(Json unpacked, Json target) {
+  final result = object(unpacked['recipe'])..remove('localData');
+  if (target.containsKey('localData')) {
+    result['localData'] = target['localData'];
+  }
+  return result;
+}
+
 /// Owner-scoped settings; serialized atomic writes never replace another owner's records.
 class CreativeStore {
   CreativeStore(this.state) : owner = state.signedInOwner;
   final AppState state;
   final String owner;
   static final _writes = <String, Future<void>>{};
+  static final _jobChanges = Expando<Map<String, ValueNotifier<int>>>();
+  ValueNotifier<int> get captureChanges =>
+      (_jobChanges[state] ??= {})[owner] ??= ValueNotifier(0);
   bool get current =>
       state.signedInOwner == owner && state.session['logoutPending'] != true;
   File get file => File(
@@ -59,6 +72,7 @@ class CreativeStore {
         data = object(jsonDecode(await file.readAsString()));
       }
       check();
+      final previousJobs = data['captureJobs'];
       mutation(data);
       data['schema'] = 1;
       final encoded = jsonEncode(data);
@@ -70,6 +84,9 @@ class CreativeStore {
       await temp.writeAsString(encoded, flush: true);
       check();
       await temp.rename(file.path);
+      if (!identical(previousJobs, data['captureJobs'])) {
+        captureChanges.value++;
+      }
     });
     _writes[path] = next.then<void>(
       (_) {},
@@ -217,7 +234,7 @@ class CreativePhotoSession {
       'bundle': {...bundle, 'recipe': next},
     });
     check();
-    return object(result['recipe']);
+    return matchedDraft(result, next);
   }
 
   Future<WorkflowFrame> preview(
@@ -478,6 +495,8 @@ class CapturePlan {
   String get name => data['name'] as String;
   String get format => data['format'] as String? ?? 'jpeg';
   String get preset => data['preset'] as String? ?? '';
+  int get strength => data['strength'] as int? ?? 100;
+  bool get starredOnly => data['starredOnly'] == true;
   String get prefix => data['prefix'] as String? ?? '';
   int get edge => (data['edge'] as num?)?.toInt() ?? 3000;
   bool get watermark => data['watermark'] == true;
@@ -516,6 +535,10 @@ class CapturePlan {
         name.length > 40 ||
         !['jpeg', 'raw', 'mixed'].contains(format) ||
         ![0, 2048, 3000].contains(edge) ||
+        (data['strength'] != null && data['strength'] is! int) ||
+        strength < 0 ||
+        strength > 100 ||
+        (data['starredOnly'] != null && data['starredOnly'] is! bool) ||
         prefix.length > 30 ||
         prefix.contains(RegExp(r'[\\/:*?"<>|\x00-\x1f]')) ||
         (preset.isNotEmpty && !RegExp(r'^[a-f0-9]{64}$').hasMatch(preset))) {

@@ -347,7 +347,11 @@ extension _LocalWorkspace on _EditorPageState {
     );
   }
 
-  Future<void> leaveEditor() async {
+  Future<void> leaveEditor({bool undoAi = false, bool resetAi = false}) async {
+    if (!undoAi && aiEdit.visible) {
+      aiEdit.back();
+      return;
+    }
     if (creativeController != null) {
       closeCreative(false);
       return;
@@ -360,11 +364,44 @@ extension _LocalWorkspace on _EditorPageState {
       embeddedBack?.call();
       return;
     }
+    if (inlineColorPage != null) {
+      if (!adjustingParameter) {
+        refreshWorkspace(() => inlineColorPage = null);
+      }
+      return;
+    }
     if (quickJob != null) cancelQuick();
     if (leaving || exporting || managingTools || analyzingCleanup) return;
     final route = ModalRoute.of(context);
     if (route?.isCurrent != true) return;
     leaving = true;
+    if (undoAi) {
+      final base = widget.aiImageBase!;
+      try {
+        if (resetAi) {
+          final checked = await widget.state.core.call('source.inspect', {
+            'path': base.photo.path,
+            'owner': owner,
+            'expectedSourceSha': base.sourceSha,
+          });
+          if (checked['sourceSha'] != base.sourceSha ||
+              !mounted ||
+              !sameOwner) {
+            throw const AppFailure('原片已变化，已保留当前效果。');
+          }
+        }
+        await widget.state.undoAiReplacement(
+          widget.photo,
+          AiPhotoSource(base.photo, base.owner, base.sourceSha),
+          isCurrent: () => mounted && sameOwner && route!.isCurrent,
+        );
+      } catch (failure) {
+        leaving = false;
+        if (mounted) report(context, failure);
+        return;
+      }
+      if (!mounted) return;
+    }
     debounce?.cancel();
     previewQueue.reset();
     if (activeJob case final job?) {
@@ -392,11 +429,22 @@ extension _LocalWorkspace on _EditorPageState {
     refreshWorkspace(() => allowPop = true);
     // PopScope registers the new disposition during the next frame.
     await WidgetsBinding.instance.endOfFrame;
-    if (mounted && route?.isCurrent == true) Navigator.pop(context);
+    if (mounted && route?.isCurrent == true) {
+      final exitSource = undoAi ? null : widget.onAiExit;
+      final resetSource = resetAi ? widget.onAiReset : null;
+      final result = widget.photo;
+      Navigator.pop(context);
+      if (resetSource != null) await resetSource(result, sourceSha);
+      exitSource?.call();
+    }
   }
 
-  Future<void> resetPhoto() async {
+  Future<void> resetPhoto({({Photo photo, String sha})? removedResult}) async {
     if (!toolsEnabled) return;
+    if (widget.aiReplacement && widget.onAiReset != null) {
+      await leaveEditor(undoAi: true, resetAi: true);
+      return;
+    }
     debounce?.cancel();
     revision++;
     refreshWorkspace(() => managingTools = true);
@@ -404,6 +452,7 @@ extension _LocalWorkspace on _EditorPageState {
       await settleLocalAdjustments();
       if (!mounted || !sameOwner) return;
       checkpoint();
+      if (removedResult != null) aiEdit.resetResults[undo.last] = removedResult;
       refreshWorkspace(() {
         recipe = Recipe();
         compare = false;
@@ -428,6 +477,8 @@ extension _LocalWorkspace on _EditorPageState {
       filtersChanged();
       return;
     }
+    aiEdit.references.clear();
+    aiEdit.close();
     cancelQuick();
     retireEmbeddedTool?.call();
     editingViewport.reset();
@@ -444,7 +495,8 @@ extension _LocalWorkspace on _EditorPageState {
     if (activeJob != null) unawaited(widget.state.core.cancel(activeJob!));
     final discarded = [preview, comparison, atmosphere];
     refreshWorkspace(() {
-      preview = comparison = atmosphere = activeJob = null;
+      originalFrame = null;
+      preview = atmosphere = activeJob = null;
       atmosphereLoading = false;
       displayedOverlay = null;
       rendering = false;

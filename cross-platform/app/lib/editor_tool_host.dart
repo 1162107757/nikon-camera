@@ -74,6 +74,21 @@ extension _EmbeddedEditorTools on _EditorPageState {
               Expanded(child: panel),
             ],
           );
+          Widget fitControls(double height) {
+            final minHeight = 48 + 67 * scale + 44 + 12 * (scale - 1) + 148;
+            if (height >= minHeight) return controls;
+            return LayoutBuilder(
+              builder: (context, size) => FittedBox(
+                fit: BoxFit.fill,
+                child: SizedBox(
+                  width: size.maxWidth,
+                  height: minHeight,
+                  child: controls,
+                ),
+              ),
+            );
+          }
+
           if (editorHorizontalLayout) {
             return Row(
               children: [
@@ -83,7 +98,10 @@ extension _EmbeddedEditorTools on _EditorPageState {
                     child: photo,
                   ),
                 ),
-                SizedBox(width: bounds.maxWidth * .46, child: controls),
+                SizedBox(
+                  width: bounds.maxWidth * .46,
+                  child: fitControls(bounds.maxHeight),
+                ),
               ],
             );
           }
@@ -102,7 +120,7 @@ extension _EmbeddedEditorTools on _EditorPageState {
                   child: photo,
                 ),
               ),
-              Expanded(child: controls),
+              Expanded(child: fitControls(bounds.maxHeight - height)),
             ],
           );
         },

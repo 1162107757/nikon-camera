@@ -20,12 +20,14 @@ class EditorDetailsPage extends StatefulWidget {
     required this.owner,
     required this.recipe,
     required this.expectedSourceSha,
+    this.originalSource,
     required this.isCurrent,
     this.hasRaw = false,
   });
   final AppState state;
   final Photo photo;
   final String owner, expectedSourceSha;
+  final AiPhotoSource Function()? originalSource;
   final Json recipe;
   final bool Function() isCurrent;
   final bool hasRaw;
@@ -39,6 +41,7 @@ class _EditorDetailsPageState extends State<EditorDetailsPage> {
   ImageProvider? provider;
   String? path, job, error, failedDecode;
   bool before = false, loading = true, closed = false;
+  Photo? shownPhoto;
   bool routeClosing = false;
   int generation = 0, width = 0, height = 0;
   Size viewport = Size.zero;
@@ -116,6 +119,7 @@ class _EditorDetailsPageState extends State<EditorDetailsPage> {
     final oldPath = path;
     setState(() {
       before = original;
+      shownPhoto = null;
       loading = true;
       error = null;
       path = null;
@@ -143,18 +147,32 @@ class _EditorDetailsPageState extends State<EditorDetailsPage> {
     final id = 'photo-detail-${DateTime.now().microsecondsSinceEpoch}';
     job = id;
     try {
+      final source = !original
+          ? null
+          : widget.originalSource?.call() ??
+                (AiPhotoSource.linked(widget.photo)
+                    ? AiPhotoSource.resolve(
+                        widget.photo,
+                        widget.state,
+                        widget.owner,
+                      )
+                    : null);
+      final photo = source?.original ?? widget.photo;
+      final sha = source?.sourceSha ?? widget.expectedSourceSha;
       final inspected = await widget.state.core.call('source.inspect', {
-        'path': widget.photo.path,
+        'path': photo.path,
         'owner': widget.owner,
-        'expectedSourceSha': widget.expectedSourceSha,
+        'expectedSourceSha': sha,
       }, id);
-      if (inspected['sourceSha'] != widget.expectedSourceSha) {
+      if (inspected['sourceSha'] != sha) {
         throw const AppFailure('原图已改变，请重新打开照片。');
       }
       if (!current || token != generation) return;
-      final geometry = object(widget.recipe['geometry'] ?? {});
+      final geometry = photo.path == widget.photo.path
+          ? object(widget.recipe['geometry'] ?? {})
+          : <String, dynamic>{};
       final raw =
-          widget.photo.info['raw'] == true ||
+          photo.info['raw'] == true ||
           const [
             'nef',
             'nrw',
@@ -168,12 +186,12 @@ class _EditorDetailsPageState extends State<EditorDetailsPage> {
             'pef',
             'srw',
           ].contains(
-            p.extension(widget.photo.path).replaceFirst('.', '').toLowerCase(),
+            p.extension(photo.path).replaceFirst('.', '').toLowerCase(),
           );
       String shown;
       int? declaredWidth, declaredHeight;
       if (original && geometry.isEmpty && !raw) {
-        shown = widget.photo.path;
+        shown = photo.path;
       } else {
         final recipe = original
             ? Recipe().data
@@ -181,14 +199,14 @@ class _EditorDetailsPageState extends State<EditorDetailsPage> {
         if (original && geometry.isNotEmpty) recipe['geometry'] = geometry;
         recipe['border'] = <String, dynamic>{};
         final result = await widget.state.core.call('media.detailRender', {
-          'path': widget.photo.path,
+          'path': photo.path,
           'owner': widget.owner,
           'recipe': recipe,
-          'expectedSourceSha': widget.expectedSourceSha,
+          'expectedSourceSha': sha,
         }, id);
         final output = result['path'];
         if (output is String && ownedPath(output)) owned.add(output);
-        if (result['sourceSha'] != widget.expectedSourceSha ||
+        if (result['sourceSha'] != sha ||
             result['temporary'] != true ||
             result['fullResolution'] != true ||
             output is! String ||
@@ -254,10 +272,10 @@ class _EditorDetailsPageState extends State<EditorDetailsPage> {
       try {
         final checked = await widget.state.core.call('source.inspect', {
           'owner': widget.owner,
-          'path': widget.photo.path,
-          'expectedSourceSha': widget.expectedSourceSha,
+          'path': photo.path,
+          'expectedSourceSha': sha,
         }, id);
-        if (checked['sourceSha'] != widget.expectedSourceSha) {
+        if (checked['sourceSha'] != sha) {
           throw const AppFailure('原图已改变，请重新打开照片。');
         }
       } catch (_) {
@@ -272,6 +290,7 @@ class _EditorDetailsPageState extends State<EditorDetailsPage> {
       }
       setState(() {
         provider = next;
+        shownPhoto = photo;
         path = shown;
         width = size.width.round();
         height = size.height.round();
@@ -331,7 +350,7 @@ class _EditorDetailsPageState extends State<EditorDetailsPage> {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
         title: const Text('细节说明', style: TextStyle(fontSize: 16)),
         content: Text(
-          '${widget.photo.name}\n\n${width > 0 ? '$width×$height px\n' : ''}${path == widget.photo.path ? '调色前直接读取原文件像素。' : '当前效果使用全尺寸临时渲染文件。JPEG 为有损处理效果，不等同原文件字节。'}\n\n100% 为一张照片像素对应一个屏幕物理像素，双指可缩放、拖动可查看局部。关闭不写入版本、草稿或系统相册。',
+          '${shownPhoto?.name ?? widget.photo.name}\n\n${width > 0 ? '$width×$height px\n' : ''}${path != null && path == shownPhoto?.path ? '调色前直接读取原文件像素。' : '当前效果使用全尺寸临时渲染文件。JPEG 为有损处理效果，不等同原文件字节。'}\n\n100% 为一张照片像素对应一个屏幕物理像素，双指可缩放、拖动可查看局部。关闭不写入版本、草稿或系统相册。',
           style: const TextStyle(fontSize: 14),
         ),
         actions: [
@@ -450,7 +469,7 @@ class _EditorDetailsPageState extends State<EditorDetailsPage> {
                     style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
                   ),
                   Text(
-                    widget.photo.name,
+                    shownPhoto?.name ?? widget.photo.name,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(

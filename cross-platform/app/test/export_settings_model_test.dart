@@ -8,6 +8,8 @@ class ExportFormCore extends HueviaCore {
   final calls = <(String, Json, String?)>[];
   final cancelled = <String>[];
   String source = 'a' * 64, savedSource = 'a' * 64;
+  String? originalPath;
+  String originalSha = 'b' * 64;
   Object? listError;
   Completer<Json>? pendingRecipe;
   Json savedRecipe = {
@@ -27,8 +29,10 @@ class ExportFormCore extends HueviaCore {
     String? jobId,
   ]) async {
     calls.add((operation, exportCopy(payload), jobId));
+    final original = originalPath != null && payload['path'] == originalPath;
     switch (operation) {
       case 'media.info':
+        if (original) return {'width': 4608, 'height': 3072, 'orientation': 6};
         return {'width': 1200, 'height': 800, 'orientation': 1};
       case 'version.list':
         if (listError != null) throw listError!;
@@ -45,7 +49,7 @@ class ExportFormCore extends HueviaCore {
         final hasBorder =
             object(object(payload['recipe'])['border'] ?? {})['template'] == 3;
         return {
-          'sourceSha': source,
+          'sourceSha': original ? originalSha : source,
           'fullWidth': 1200,
           'fullHeight': hasBorder ? 934 : 800,
           'customEnabled': true,
@@ -142,6 +146,98 @@ void main() {
     form.chooseQuality(3);
     expect(items.last.recipe['presetId'], 'saved');
     expect(items.last.options['quality'], 80);
+  });
+
+  test('AI export binds original and generated versions to independent paths, image sizes and hashes', () async {
+    final core = ExportFormCore()..originalPath = '/own/original.jpg';
+    final state = ExportFormState(core);
+    final source = AiPhotoSource(
+      Photo(core.originalPath!, 'photo.jpg', {}),
+      '',
+      core.originalSha,
+    );
+    final working = Photo('/own/generated.jpg', 'generated.jpg', {
+      'aiOriginalV1': source.link,
+    });
+    final form = ExportSettings(
+      state: state,
+      owner: '',
+      photo: working,
+      recipe: Recipe().data..['localData'] = 'private-patch',
+      originalSource: () => source,
+      isCurrent: () => true,
+    );
+    addTearDown(form.dispose);
+    await form.load();
+    expect(form.error, isNull);
+    expect(form.sourceSha, core.source);
+    expect(form.original?.original.path, core.originalPath);
+    expect(
+      core.calls.singleWhere((call) => call.$1 == 'version.list').$2['path'],
+      working.path,
+    );
+    form.select('saved:one', true);
+    form.select('original', true);
+    for (final options in [
+      null,
+      {'size': 'custom', 'longEdge': 960, 'quality': 89},
+    ]) {
+      final items = await form.freezeSelected(options: options);
+      expect(items.map((item) => item.photo.path), [
+        working.path,
+        core.originalPath,
+        working.path,
+      ]);
+      expect(items.map((item) => item.options['expectedSourceSha']), [
+        core.source,
+        core.originalSha,
+        core.source,
+      ]);
+      expect(items.first.recipe['localData'], 'private-patch');
+      expect(items[1].recipe, Recipe().data);
+      expect(items.last.recipe['presetId'], 'saved');
+    }
+    for (final call in core.calls.where((c) => c.$1 == 'export.describe')) {
+      final original = call.$2['path'] == core.originalPath;
+      expect(call.$2['width'], original ? 4608 : 1200);
+      expect(call.$2['height'], original ? 3072 : 800);
+      expect(call.$2['orientation'], original ? 6 : 1);
+    }
+    core.originalSha = 'f' * 64;
+    await expectLater(
+      form.freezeSelected(
+        options: {'size': 'custom', 'longEdge': 1024, 'quality': 90},
+      ),
+      throwsA(isA<AppFailure>()),
+    );
+    await form.load();
+    expect(form.error, isNull);
+    expect(form.original, isNull);
+    expect(form.selected, {'current', 'saved:one'});
+    expect(
+      (await form.freezeSelected()).map((item) => item.photo),
+      everyElement(same(working)),
+    );
+  });
+
+  test('a missing source leaves current export available without substituting the AI file', () async {
+    final core = ExportFormCore();
+    final form = ExportSettings(
+      state: ExportFormState(core),
+      owner: '',
+      photo: const Photo('/own/generated.jpg', 'generated.jpg', {}),
+      recipe: Recipe().data,
+      originalSource: () => throw const AppFailure('missing'),
+      isCurrent: () => true,
+    );
+    addTearDown(form.dispose);
+    await form.load();
+    expect(form.error, isNull);
+    expect(form.original, isNull);
+    expect(form.variants.map((v) => v.id), ['current', 'saved:one']);
+    expect((await form.freezeSelected()).single.id, 'current');
+    expect(form.checkedOriginal, throwsA(isA<AppFailure>()));
+    await expectLater(form.resolve('original'), throwsA(isA<AppFailure>()));
   });
 
   test('a recipe being resolved pins selection and quality until the complete export snapshot is ready', () async {

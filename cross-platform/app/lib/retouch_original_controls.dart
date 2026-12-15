@@ -90,6 +90,7 @@ class RetouchOriginalSlider extends StatefulWidget {
     required this.max,
     required this.onChanged,
     this.onChangeStart,
+    this.onTryChangeStart,
     this.onChangeEnd,
     this.onChangeCancel,
     this.valueLabel,
@@ -99,14 +100,16 @@ class RetouchOriginalSlider extends StatefulWidget {
     this.valueWidth = 44,
     this.trailing,
     this.useWorkbenchTheme = false,
+    this.unavailableReason,
   });
   final String label;
   final double value, min, max, labelWidth, valueWidth;
   final Widget? trailing;
   final bool useWorkbenchTheme;
-  final String? valueLabel, semanticLabel;
+  final String? valueLabel, semanticLabel, unavailableReason;
   final String Function(double value)? formatValue;
   final ValueChanged<double>? onChanged, onChangeStart, onChangeEnd;
+  final bool Function(double value)? onTryChangeStart;
   final VoidCallback? onChangeCancel;
   @override
   State<RetouchOriginalSlider> createState() => _OriginalSliderState();
@@ -115,13 +118,50 @@ class RetouchOriginalSlider extends StatefulWidget {
 class _OriginalSliderState extends State<RetouchOriginalSlider> {
   double? pending;
   final pointers = <int>{};
-  bool dragging = false, cancelled = false;
+  bool cancelled = false;
+  ({
+    ValueChanged<double> change,
+    ValueChanged<double>? end,
+    VoidCallback? cancel,
+  })?
+  _accepted;
+
+  bool start(double value) {
+    final change = widget.onChanged;
+    if (cancelled || _accepted != null || change == null) return false;
+    if (widget.onTryChangeStart?.call(value) == false) return false;
+    _accepted = (
+      change: change,
+      end: widget.onChangeEnd,
+      cancel: widget.onChangeCancel,
+    );
+    setState(() => pending = value);
+    widget.onChangeStart?.call(value);
+    return true;
+  }
+
+  void update(double value) {
+    final accepted = _accepted;
+    if (cancelled || accepted == null) return;
+    setState(() => pending = value);
+    accepted.change(value);
+  }
+
+  void finish(double value) {
+    final accepted = _accepted;
+    if (cancelled || accepted == null) return;
+    _accepted = null;
+    accepted.end?.call(value);
+    if (mounted) setState(() => pending = null);
+  }
+
   void cancel() {
     cancelled = true;
-    if (!dragging) return;
-    dragging = false;
+    final accepted = _accepted;
+    if (accepted == null) return;
+    _accepted = null;
     setState(() => pending = null);
-    widget.onChangeCancel?.call();
+    accepted.cancel?.call();
   }
 
   void release(int pointer) {
@@ -133,11 +173,58 @@ class _OriginalSliderState extends State<RetouchOriginalSlider> {
     }
   }
 
+  Widget _workbenchInteraction(Slider slider) => Stack(
+    children: [
+      slider,
+      Positioned.fill(
+        child: LayoutBuilder(
+          builder: (context, bounds) {
+            final track = _OriginalSliderTrack.bounds(bounds.biggest);
+            final rtl = Directionality.of(context) == TextDirection.rtl;
+            double valueAt(Offset at) {
+              if (track.width <= 0) return widget.value;
+              final fraction = ((at.dx - track.left) / track.width).clamp(
+                0.0,
+                1.0,
+              );
+              return widget.min +
+                  (rtl ? 1 - fraction : fraction) * (widget.max - widget.min);
+            }
+
+            return GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              excludeFromSemantics: true,
+              dragStartBehavior: DragStartBehavior.down,
+              onTapUp: (details) {
+                final value = valueAt(details.localPosition);
+                if (!start(widget.value)) return;
+                update(value);
+                finish(value);
+              },
+              onHorizontalDragStart: (details) {
+                if (start(widget.value)) update(valueAt(details.localPosition));
+              },
+              onHorizontalDragUpdate: (details) =>
+                  update(valueAt(details.localPosition)),
+              onHorizontalDragEnd: (_) => finish(pending ?? widget.value),
+              onHorizontalDragCancel: () {
+                // Losing to a tap or the list is not cancellation of an edit.
+                if (_accepted != null) cancel();
+              },
+            );
+          },
+        ),
+      ),
+    ],
+  );
+
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    final interactive = widget.onChanged != null || _accepted != null;
+    final workbenchDisabled = widget.useWorkbenchTheme && !interactive;
     final ink = widget.useWorkbenchTheme
-        ? colors.onSurface
+        ? (workbenchDisabled ? colors.onSurfaceVariant : colors.onSurface)
         : retouchOriginalText;
     final accent = widget.useWorkbenchTheme
         ? colors.primary
@@ -153,7 +240,18 @@ class _OriginalSliderState extends State<RetouchOriginalSlider> {
         : widget.min < 0 && value > 0
         ? '+${value.round()}'
         : '${value.round()}';
-    return SizedBox(
+    final slider = Slider(
+      value: value,
+      min: widget.min,
+      max: widget.max,
+      padding: EdgeInsets.zero,
+      semanticFormatterCallback: (_) =>
+          '${widget.semanticLabel ?? widget.label}，$label',
+      onChanged: interactive ? update : null,
+      onChangeStart: interactive ? start : null,
+      onChangeEnd: interactive ? finish : null,
+    );
+    final row = SizedBox(
       height: 48,
       child: Row(
         children: [
@@ -183,7 +281,7 @@ class _OriginalSliderState extends State<RetouchOriginalSlider> {
                 disabledThumbColor: widget.useWorkbenchTheme
                     ? track
                     : Colors.white,
-                activeTrackColor: accent,
+                activeTrackColor: workbenchDisabled ? track : accent,
                 inactiveTrackColor: track,
                 showValueIndicator: ShowValueIndicator.never,
               ),
@@ -198,37 +296,9 @@ class _OriginalSliderState extends State<RetouchOriginalSlider> {
                   cancel();
                   release(event.pointer);
                 },
-                child: Slider(
-                  value: value,
-                  min: widget.min,
-                  max: widget.max,
-                  padding: EdgeInsets.zero,
-                  semanticFormatterCallback: (_) =>
-                      '${widget.semanticLabel ?? widget.label}，$label',
-                  onChanged: widget.onChanged == null
-                      ? null
-                      : (value) {
-                          if (cancelled) return;
-                          setState(() => pending = value);
-                          widget.onChanged!(value);
-                        },
-                  onChangeStart: widget.onChanged == null
-                      ? null
-                      : (value) {
-                          if (cancelled) return;
-                          dragging = true;
-                          setState(() => pending = value);
-                          widget.onChangeStart?.call(value);
-                        },
-                  onChangeEnd: widget.onChanged == null
-                      ? null
-                      : (value) {
-                          if (cancelled) return;
-                          dragging = false;
-                          widget.onChangeEnd?.call(value);
-                          if (mounted) setState(() => pending = null);
-                        },
-                ),
+                child: widget.useWorkbenchTheme && interactive
+                    ? _workbenchInteraction(slider)
+                    : slider,
               ),
             ),
           ),
@@ -245,7 +315,7 @@ class _OriginalSliderState extends State<RetouchOriginalSlider> {
                       : null,
                   style: TextStyle(
                     fontSize: 12,
-                    color: accent,
+                    color: workbenchDisabled ? ink : accent,
                     fontFamily: widget.useWorkbenchTheme ? 'monospace' : null,
                     height: 1,
                   ),
@@ -254,11 +324,20 @@ class _OriginalSliderState extends State<RetouchOriginalSlider> {
         ],
       ),
     );
+    if (!workbenchDisabled) return row;
+    return Tooltip(message: widget.unavailableReason ?? '当前不可调节', child: row);
   }
 }
 
 class _OriginalSliderTrack extends SliderTrackShape {
   const _OriginalSliderTrack();
+  static Rect bounds(Size size) => Rect.fromLTRB(
+    math.min(14, size.width / 2),
+    size.height / 2 - 1,
+    math.max(14, size.width - 14),
+    size.height / 2 + 1,
+  );
+
   @override
   Rect getPreferredRect({
     required RenderBox parentBox,
@@ -266,12 +345,7 @@ class _OriginalSliderTrack extends SliderTrackShape {
     required SliderThemeData sliderTheme,
     bool isEnabled = false,
     bool isDiscrete = false,
-  }) => Rect.fromLTRB(
-    offset.dx + math.min(14, parentBox.size.width / 2),
-    offset.dy + parentBox.size.height / 2 - 1,
-    offset.dx + math.max(14, parentBox.size.width - 14),
-    offset.dy + parentBox.size.height / 2 + 1,
-  );
+  }) => bounds(parentBox.size).shift(offset);
   @override
   void paint(
     PaintingContext context,
@@ -1586,32 +1660,42 @@ class RetouchOriginalLightPad extends StatefulWidget {
     required this.y,
     required this.onChanged,
     this.onChangeStart,
+    this.onTryChangeStart,
     this.onChangeEnd,
     this.onCancel,
   });
   final double x, y;
   final ValueChanged<Offset>? onChanged;
   final VoidCallback? onChangeStart, onChangeEnd, onCancel;
+  final bool Function()? onTryChangeStart;
   @override
   State<RetouchOriginalLightPad> createState() => _OriginalLightPadState();
 }
 
 class _OriginalLightPadState extends State<RetouchOriginalLightPad> {
   final pointers = <int>{};
-  int? active;
+  ({
+    int pointer,
+    ValueChanged<Offset> change,
+    VoidCallback? end,
+    VoidCallback? cancel,
+  })?
+  _gesture;
   Offset? pending;
-  bool dragging = false;
-  void cancel() {
-    if (!dragging) return;
+
+  void finish({bool cancel = false}) {
+    final gesture = _gesture;
+    if (gesture == null) return;
     setState(() {
-      dragging = false;
-      active = null;
+      _gesture = null;
       pending = null;
     });
-    widget.onCancel?.call();
+    (cancel ? gesture.cancel : gesture.end)?.call();
   }
 
   void update(Offset point, Size size) {
+    final gesture = _gesture;
+    if (gesture == null) return;
     final radius = math.max(1.0, math.min(size.width, size.height) * .42);
     var x = ((point.dx - size.width / 2) / radius * 100)
         .clamp(-100, 100)
@@ -1625,8 +1709,9 @@ class _OriginalLightPadState extends State<RetouchOriginalLightPad> {
       y = (y * 100 / magnitude).roundToDouble();
     }
     final value = Offset(x, y);
+    if (value == (pending ?? Offset(widget.x, widget.y))) return;
     setState(() => pending = value);
-    widget.onChanged?.call(value);
+    gesture.change(value);
   }
 
   @override
@@ -1635,57 +1720,71 @@ class _OriginalLightPadState extends State<RetouchOriginalLightPad> {
     child: LayoutBuilder(
       builder: (context, bounds) {
         final value = pending ?? Offset(widget.x, widget.y);
+        final interactive = widget.onChanged != null || _gesture != null;
         return Semantics(
           label: '拖动光点调整补光方向，也可使用左右和上下精确调节',
           value: '${value.dx.round()}, ${value.dy.round()}',
-          enabled: widget.onChanged != null,
+          enabled: interactive,
           child: RawGestureDetector(
-            gestures: widget.onChanged == null
+            gestures: !interactive
                 ? const {}
                 : {
                     EagerGestureRecognizer:
                         GestureRecognizerFactoryWithHandlers<
                           EagerGestureRecognizer
-                        >(EagerGestureRecognizer.new, (_) {}),
+                        >(
+                          () => EagerGestureRecognizer(
+                            allowedButtonsFilter: (buttons) =>
+                                buttons == kPrimaryButton,
+                          ),
+                          (_) {},
+                        ),
                   },
             child: Listener(
               behavior: HitTestBehavior.opaque,
               onPointerDown: (event) {
+                if (event.buttons != kPrimaryButton) return;
                 pointers.add(event.pointer);
-                if (widget.onChanged == null) return;
                 if (pointers.length > 1) {
-                  cancel();
+                  finish(cancel: true);
                   return;
                 }
-                active = event.pointer;
-                setState(() => dragging = true);
+                final change = widget.onChanged;
+                if (change == null ||
+                    widget.onTryChangeStart?.call() == false) {
+                  return;
+                }
+                setState(
+                  () => _gesture = (
+                    pointer: event.pointer,
+                    change: change,
+                    end: widget.onChangeEnd,
+                    cancel: widget.onCancel,
+                  ),
+                );
                 widget.onChangeStart?.call();
                 update(event.localPosition, bounds.biggest);
               },
               onPointerMove: (event) {
-                if (dragging &&
-                    event.pointer == active &&
-                    widget.onChanged != null) {
+                if (event.pointer == _gesture?.pointer) {
                   update(event.localPosition, bounds.biggest);
                 }
               },
               onPointerUp: (event) {
                 pointers.remove(event.pointer);
-                if (!dragging || event.pointer != active) return;
-                setState(() {
-                  dragging = false;
-                  active = null;
-                  pending = null;
-                });
-                widget.onChangeEnd?.call();
+                if (event.pointer == _gesture?.pointer) finish();
               },
               onPointerCancel: (event) {
                 pointers.remove(event.pointer);
-                cancel();
+                if (event.pointer == _gesture?.pointer) finish(cancel: true);
               },
               child: CustomPaint(
                 size: bounds.biggest,
-                painter: _OriginalLightPosition(value, dragging),
+                painter: _OriginalLightPosition(
+                  value,
+                  _gesture != null,
+                  interactive,
+                ),
               ),
             ),
           ),
@@ -1696,9 +1795,9 @@ class _OriginalLightPadState extends State<RetouchOriginalLightPad> {
 }
 
 class _OriginalLightPosition extends CustomPainter {
-  const _OriginalLightPosition(this.value, this.dragging);
+  const _OriginalLightPosition(this.value, this.dragging, this.enabled);
   final Offset value;
-  final bool dragging;
+  final bool dragging, enabled;
   @override
   void paint(Canvas canvas, Size size) {
     final radius = math.max(1.0, math.min(size.width, size.height) * .42);
@@ -1735,14 +1834,22 @@ class _OriginalLightPosition extends CustomPainter {
       light,
       17,
       Paint()
-        ..color = dragging ? const Color(0x44ffe335) : const Color(0x22ffe335),
+        ..color = !enabled
+            ? Colors.transparent
+            : dragging
+            ? const Color(0x44ffe335)
+            : const Color(0x22ffe335),
     );
-    canvas.drawCircle(light, 6, Paint()..color = retouchOriginalAccent);
+    canvas.drawCircle(
+      light,
+      6,
+      Paint()..color = enabled ? retouchOriginalAccent : retouchOriginalMuted,
+    );
   }
 
   @override
   bool shouldRepaint(_OriginalLightPosition old) =>
-      old.value != value || old.dragging != dragging;
+      old.value != value || old.dragging != dragging || old.enabled != enabled;
 }
 
 class RetouchOriginalGlyph extends StatelessWidget {

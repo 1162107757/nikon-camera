@@ -1,5 +1,50 @@
 part of 'editor.dart';
 
+Widget _editorMenuToolContents(
+  HueIconKind icon,
+  String label, {
+  required Color foreground,
+  bool edited = false,
+}) => Column(
+  mainAxisAlignment: MainAxisAlignment.center,
+  mainAxisSize: MainAxisSize.min,
+  children: [
+    Stack(
+      clipBehavior: Clip.none,
+      children: [
+        HueIcon(icon, size: 23, color: foreground),
+        if (edited)
+          const Positioned(
+            right: -5,
+            top: -3,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: _editorYellow,
+                shape: BoxShape.circle,
+              ),
+              child: SizedBox.square(dimension: 4),
+            ),
+          ),
+      ],
+    ),
+    const SizedBox(height: 6),
+    Text(
+      label,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: TextStyle(fontSize: 11, color: foreground),
+    ),
+  ],
+);
+
+String _editorColorPanelTitle(int page) => switch (page) {
+  2 => '色彩 · 调色盘',
+  5 => '光线 · 曲线',
+  6 => '色彩 · HSL',
+  7 => '质感 · 去灰',
+  _ => throw ArgumentError.value(page, 'page'),
+};
+
 extension _EditorMenuDock on _EditorPageState {
   double get menuDockHeight {
     final scale = MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 2.0);
@@ -8,6 +53,7 @@ extension _EditorMenuDock on _EditorPageState {
 
   void selectAdjustmentGroup(EditorAdjustmentGroup group) {
     if (!toolsEnabled || adjustingParameter) return;
+    aiEdit.close();
     refreshWorkspace(() {
       adjustmentGroup = group;
       inlineColorPage = null;
@@ -19,19 +65,26 @@ extension _EditorMenuDock on _EditorPageState {
     if (adjustmentToolsScroll.hasClients) adjustmentToolsScroll.jumpTo(0);
   }
 
+  void openEditorMenuTool(int index) {
+    switch (index) {
+      case -8:
+        editSelection();
+      case -10:
+      case -11:
+        unawaited(openLegacyTools(initialTool: index == -10 ? 2 : 1));
+      case -12:
+        unawaited(openCreative('local'));
+      default:
+        unawaited(advancedTool(-index));
+    }
+  }
+
   Widget menuAdjustmentDock(double scale, bool compact) {
     if (creativeController != null) return creativeDock();
     if (inlineColorPage case final page?) return inlineColorDock(page);
-    final parameters = {
-      for (final row in (widget.state.core.schema['parameters'] as List).map(
-        object,
-      ))
-        row['index'] as int: row,
-    };
-    final selected = parameters[parameterIndex]!;
     final canNavigate = toolsEnabled && !adjustingParameter;
     Widget groupButton(EditorAdjustmentGroup group) {
-      final active = group == adjustmentGroup;
+      final active = !aiEdit.visible && group == adjustmentGroup;
       return Expanded(
         child: TextButton(
           key: ValueKey('editor-adjustment-group-${group.name}'),
@@ -58,14 +111,34 @@ extension _EditorMenuDock on _EditorPageState {
       );
     }
 
+    final groups = Row(
+      children: [
+        for (final group in EditorAdjustmentGroup.values) groupButton(group),
+        if ((defaultTargetPlatform == TargetPlatform.android ||
+                defaultTargetPlatform == TargetPlatform.iOS) &&
+            widget.workbench == null)
+          aiEdit.groupButton(canNavigate),
+      ],
+    );
+    // AI owns the entire dock below the tabs, including the slider and scope row.
+    if (aiEdit.visible) {
+      return Column(
+        children: [
+          groups,
+          Expanded(child: Builder(builder: aiEdit.build)),
+        ],
+      );
+    }
+    final parameters = {
+      for (final row in (widget.state.core.schema['parameters'] as List).map(
+        object,
+      ))
+        row['index'] as int: row,
+    };
+    final selected = parameters[parameterIndex]!;
     return Column(
       children: [
-        Row(
-          children: [
-            for (final group in EditorAdjustmentGroup.values)
-              groupButton(group),
-          ],
-        ),
+        groups,
         Expanded(
           child: SingleChildScrollView(
             key: PageStorageKey(
@@ -91,18 +164,8 @@ extension _EditorMenuDock on _EditorPageState {
                           onTap: !canNavigate
                               ? null
                               : () {
-                                  if (index == -8) {
-                                    editSelection();
-                                  } else if (index == -10 || index == -11) {
-                                    unawaited(
-                                      openLegacyTools(
-                                        initialTool: index == -10 ? 2 : 1,
-                                      ),
-                                    );
-                                  } else if (index == -12) {
-                                    unawaited(openCreative('local'));
-                                  } else if (index < 0) {
-                                    unawaited(advancedTool(-index));
+                                  if (index < 0) {
+                                    openEditorMenuTool(index);
                                   } else {
                                     refreshWorkspace(() {
                                       parameterIndex = index;
@@ -116,55 +179,22 @@ extension _EditorMenuDock on _EditorPageState {
                               : null,
                           child: Padding(
                             padding: const EdgeInsets.symmetric(vertical: 6),
-                            child: Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Stack(
-                                  clipBehavior: Clip.none,
-                                  children: [
-                                    HueIcon(
-                                      index < 0
-                                          ? editorAdvancedToolIcon(index)
-                                          : parameterIcon(
-                                              parameters[index]!['name']
-                                                  as String,
-                                            ),
-                                      size: 23,
-                                      color: index == parameterIndex
-                                          ? _editorYellow
-                                          : _editorMuted,
+                            child: _editorMenuToolContents(
+                              index < 0
+                                  ? editorAdvancedToolIcon(index)
+                                  : parameterIcon(
+                                      parameters[index]!['name'] as String,
                                     ),
-                                    if (index >= 0 &&
-                                        adjustmentRecipe.values[index] !=
-                                            Recipe.defaultAdjustmentValue)
-                                      const Positioned(
-                                        right: -5,
-                                        top: -3,
-                                        child: DecoratedBox(
-                                          decoration: BoxDecoration(
-                                            color: _editorYellow,
-                                            shape: BoxShape.circle,
-                                          ),
-                                          child: SizedBox.square(dimension: 4),
-                                        ),
-                                      ),
-                                  ],
-                                ),
-                                const SizedBox(height: 6),
-                                Text(
-                                  index < 0
-                                      ? editorMenuSpecialLabels[index]!
-                                      : parameters[index]!['label'] as String,
-                                  maxLines: 1,
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    color: index == parameterIndex
-                                        ? _editorYellow
-                                        : _editorMuted,
-                                  ),
-                                ),
-                              ],
+                              index < 0
+                                  ? editorMenuSpecialLabels[index]!
+                                  : parameters[index]!['label'] as String,
+                              foreground: index == parameterIndex
+                                  ? _editorYellow
+                                  : _editorMuted,
+                              edited:
+                                  index >= 0 &&
+                                  adjustmentRecipe.values[index] !=
+                                      Recipe.defaultAdjustmentValue,
                             ),
                           ),
                         ),
@@ -290,56 +320,19 @@ extension _EditorMenuDock on _EditorPageState {
     );
   }
 
-  Widget inlineColorDock(int page) {
-    final title = {
-      2: '色彩 · 调色盘',
-      5: '光线 · 曲线',
-      6: '色彩 · HSL',
-      7: '质感 · 去灰',
-    }[page]!;
-    return Column(
-      key: const Key('editor-inline-color-panel'),
-      children: [
-        SizedBox(
-          height: 36,
-          child: Row(
-            children: [
-              TextButton.icon(
-                key: const Key('editor-inline-color-back'),
-                onPressed: toolsEnabled && !adjustingParameter
-                    ? () => refreshWorkspace(() => inlineColorPage = null)
-                    : null,
-                style: TextButton.styleFrom(
-                  foregroundColor: _editorWhite,
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                ),
-                icon: const Icon(Icons.chevron_left, size: 18),
-                label: Text(title, style: const TextStyle(fontSize: 12)),
-              ),
-              const Spacer(),
-              if (page == 5 && MediaQuery.textScalerOf(context).scale(1) < 1.5)
-                const Padding(
-                  padding: EdgeInsets.only(right: 12),
-                  child: Text(
-                    '拖动控制点',
-                    style: TextStyle(fontSize: 10, color: _editorMuted),
-                  ),
-                ),
-            ],
-          ),
-        ),
-        Expanded(
-          child: legacyColorControls(
-            page,
-            paletteHeight: 108,
-            compactPalette: true,
-            compactEditor: true,
-            showPaletteReadouts: false,
-            onUndo: undo.isEmpty ? null : () => history(false),
-            onRedo: redo.isEmpty ? null : () => history(true),
-          ),
-        ),
-      ],
-    );
-  }
+  Widget inlineColorDock(int page) => EditorColorPanel(
+    key: const Key('editor-inline-color-panel'),
+    backKey: const Key('editor-inline-color-back'),
+    title: _editorColorPanelTitle(page),
+    hint: page == 5 ? '拖动控制点' : null,
+    onBack: toolsEnabled && !adjustingParameter
+        ? () => refreshWorkspace(() => inlineColorPage = null)
+        : null,
+    controls: compactColorControls(
+      page,
+      showPaletteReadouts: false,
+      onUndo: undo.isEmpty ? null : () => history(false),
+      onRedo: redo.isEmpty ? null : () => history(true),
+    ),
+  );
 }

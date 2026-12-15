@@ -232,6 +232,16 @@ class ExportSave extends ChangeNotifier {
           );
           check();
           item.receipt = receipt;
+          if (targetId == null &&
+              !await state.recordAiAlbumExport(
+                item.input.photo,
+                item.version!,
+                receipt,
+                owner,
+              )) {
+            receipt['appAlbumUpdated'] = false;
+          }
+          check();
           state.reportPresetUse(item.input.recipe);
           item.phase = targetId == null ? '已保存到相册' : '已保存到文件夹';
           changed();

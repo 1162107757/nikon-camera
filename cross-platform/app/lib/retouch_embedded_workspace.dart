@@ -225,10 +225,31 @@ extension _EmbeddedPortraitWorkspace on _RetouchWorkspaceState {
           return layout(
             context,
             photo,
-            workbenchPortraitRail
+            skinToolActive
+                ? WorkbenchPortraitSubpanel(
+                    preferredHeight: 330,
+                    child: buildPortraitSkinPanel(),
+                  )
+                : workbenchPortraitRail
                 ? buildWorkbenchPortraitPanel()
                 : buildWorkbenchPortraitSubpanel(),
           );
+        }
+        if (skinToolActive) {
+          final panel = EditingToolPanel(
+            preferredHeight: 312,
+            child: buildPortraitSkinPanel(),
+          );
+          return layout?.call(context, photo, panel) ??
+              Column(
+                children: [
+                  Expanded(child: photo),
+                  SizedBox(
+                    height: math.min(312, bounds.maxHeight * .56),
+                    child: panel,
+                  ),
+                ],
+              );
         }
         final dockKey = embeddedDockKey;
         final overview = !patchMode && choosingGroup;

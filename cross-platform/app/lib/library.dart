@@ -5,6 +5,8 @@ import 'package:share_plus/share_plus.dart';
 import 'package:go_router/go_router.dart';
 
 import 'domain.dart';
+import 'activation_access.dart';
+import 'ai_recipe_feed.dart';
 import 'theme.dart';
 import 'widgets.dart';
 import 'legacy_presets.dart';
@@ -22,9 +24,11 @@ class LibraryPage extends StatefulWidget {
     required this.state,
     this.openPresetId = '',
     this.openRequest = '',
+    this.businessAllowed = true,
   });
   final AppState state;
   final String openPresetId, openRequest;
+  final bool businessAllowed;
   @override
   State<LibraryPage> createState() => _LibraryPageState();
 }
@@ -130,6 +134,7 @@ class _LibraryPageState extends State<LibraryPage> {
   }
 
   void selectSource(int value) {
+    if (value != 0 && !requireActiveAccess(context, widget.state)) return;
     if (value == tab) return;
     filters[tab] = (category: category, format: format, download: download);
     final selected =
@@ -138,6 +143,10 @@ class _LibraryPageState extends State<LibraryPage> {
     generation++;
     pendingLoad = null;
     setState(() {
+      if (value == 2 || tab == 2) {
+        searching = false;
+        query = '';
+      }
       tab = value;
       category = selected.category;
       format = selected.format;
@@ -172,6 +181,8 @@ class _LibraryPageState extends State<LibraryPage> {
   }
 
   Future<void> rememberFilters({bool? showCameraNames}) async {
+    // Keep the original two-way preset preferences independent of AI recipes.
+    if (tab == 2 || !widget.state.core.businessEnabled) return;
     filters[tab] = (category: category, format: format, download: download);
     Json row(int index) {
       final value =
@@ -212,6 +223,7 @@ class _LibraryPageState extends State<LibraryPage> {
     if (id.isEmpty || request.isEmpty) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted ||
+          !widget.state.core.businessEnabled ||
           widget.openPresetId != id ||
           widget.openRequest != request) {
         return;
@@ -266,6 +278,17 @@ class _LibraryPageState extends State<LibraryPage> {
       widget.state.addListener(refreshState);
       resetOnlineOwner();
     }
+    if (oldWidget.businessAllowed && !widget.businessAllowed) {
+      searchDelay?.cancel();
+      generation++;
+      pendingLoad = null;
+      busy = false;
+      error = null;
+    } else if (!oldWidget.businessAllowed &&
+        widget.businessAllowed &&
+        tab == 1) {
+      unawaited(load());
+    }
   }
 
   @override
@@ -278,6 +301,7 @@ class _LibraryPageState extends State<LibraryPage> {
 
   void selectOnlineOrder(bool popular) {
     if (showPopular == popular) return;
+    if (!requireActiveAccess(context, widget.state)) return;
     searchDelay?.cancel();
     generation++;
     pendingLoad = null;
@@ -294,6 +318,7 @@ class _LibraryPageState extends State<LibraryPage> {
   }
 
   void searchChanged(String value) {
+    if (tab == 1 && !widget.state.core.businessEnabled) return;
     searchDelay?.cancel();
     generation++;
     setState(() {
@@ -313,7 +338,12 @@ class _LibraryPageState extends State<LibraryPage> {
   }
 
   Future<void> load({bool next = false, bool refresh = false}) async {
-    if (!mounted || tab != 1 || currentSessionIdentity.$2) return;
+    if (!mounted ||
+        !widget.state.core.businessEnabled ||
+        tab != 1 ||
+        currentSessionIdentity.$2) {
+      return;
+    }
     if (next && (!hasMore || busy || requestInFlight)) return;
     if (requestInFlight) {
       generation++;
@@ -329,6 +359,7 @@ class _LibraryPageState extends State<LibraryPage> {
         tab == 1 &&
         request == generation &&
         identical(requestState, widget.state) &&
+        requestState.core.businessEnabled &&
         requestOwner == currentSessionIdentity &&
         !requestOwner.$2;
     setState(() {
@@ -422,9 +453,13 @@ class _LibraryPageState extends State<LibraryPage> {
     }
   }
 
-  Future<void> retryOnline() => load(next: failedNext, refresh: true);
+  Future<void> retryOnline() async {
+    if (!requireActiveAccess(context, widget.state)) return;
+    await load(next: failedNext, refresh: true);
+  }
 
   Future<void> import() async {
+    if (!requireActiveAccess(context, widget.state)) return;
     final selected = await hueDialog<bool>(
       context: context,
       builder: (dialog) {
@@ -502,7 +537,7 @@ class _LibraryPageState extends State<LibraryPage> {
   }
 
   Future<void> importFile() async {
-    if (importing) return;
+    if (importing || !requireActiveAccess(context, widget.state)) return;
     setState(() => importing = true);
     try {
       final preset = await widget.state.pickPreset();
@@ -514,39 +549,45 @@ class _LibraryPageState extends State<LibraryPage> {
     }
   }
 
-  Future<void> detail(Preset preset) => hueRootPage<void>(
-    context,
-    MaterialPageRoute(
-      builder: (page) => LegacyPresetDetails(
-        state: widget.state,
-        preset: preset,
-        onCategory: () => editCategory(preset),
-        onRemove: () {
-          Navigator.pop(page);
-          unawaited(remove(preset));
-        },
-        onShare: () async {
-          try {
-            final file = await widget.state.core.call('library.export', {
-              'id': preset.id,
-            });
-            if (!mounted) return;
-            await SharePlus.instance.share(
-              ShareParams(
-                sharePositionOrigin: shareAnchor(context),
-                files: [XFile(file['path'] as String)],
-                fileNameOverrides: [file['name'] as String],
-              ),
-            );
-          } catch (failure) {
-            if (mounted) report(context, failure);
-          }
-        },
-        onSaved: () => Navigator.pop(page),
+  Future<void> detail(Preset preset) async {
+    if (!requireActiveAccess(context, widget.state)) return;
+    await hueRootPage<void>(
+      context,
+      MaterialPageRoute(
+        builder: (page) => LegacyPresetDetails(
+          state: widget.state,
+          preset: preset,
+          onCategory: () => editCategory(preset),
+          onRemove: () {
+            Navigator.pop(page);
+            unawaited(remove(preset));
+          },
+          onShare: () async {
+            if (!requireActiveAccess(page, widget.state)) return;
+            try {
+              final file = await widget.state.core.call('library.export', {
+                'id': preset.id,
+              });
+              if (!mounted) return;
+              await SharePlus.instance.share(
+                ShareParams(
+                  sharePositionOrigin: shareAnchor(context),
+                  files: [XFile(file['path'] as String)],
+                  fileNameOverrides: [file['name'] as String],
+                ),
+              );
+            } catch (failure) {
+              if (mounted) report(context, failure);
+            }
+          },
+          onSaved: () => Navigator.pop(page),
+        ),
       ),
-    ),
-  );
+    );
+  }
+
   Future<void> presetActions(Preset preset) async {
+    if (!requireActiveAccess(context, widget.state)) return;
     final owner = widget.state.session['user']?['id'] as String? ?? '';
     final pinned = preset.pinned;
     bool current() =>
@@ -576,6 +617,7 @@ class _LibraryPageState extends State<LibraryPage> {
   }
 
   Future<void> editCategory(Preset preset) async {
+    if (!requireActiveAccess(context, widget.state)) return;
     final owner = widget.state.session['user']?['id'] as String? ?? '';
     final input = TextEditingController(text: preset.category);
     final value = await hueDialog<String>(
@@ -614,6 +656,7 @@ class _LibraryPageState extends State<LibraryPage> {
   }
 
   Future<void> remove(Preset preset) async {
+    if (!requireActiveAccess(context, widget.state)) return;
     final owner = widget.state.session['user']?['id'] as String? ?? '';
     final value = await hueDialog<bool>(
       context: context,
@@ -660,6 +703,27 @@ class _LibraryPageState extends State<LibraryPage> {
 
   @override
   Widget build(BuildContext context) {
+    const sources = [1, 2, 0];
+    final sourceSwitch = Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 20),
+      child: CapsuleSwitch(
+        labels: const ['在线预设', 'AI 配方', '我的预设'],
+        selected: sources.indexOf(tab),
+        onSelected: (value) => selectSource(sources[value]),
+      ),
+    );
+    if (tab == 2) {
+      return AiRecipeFeed(
+        key: ValueKey((
+          widget.state,
+          currentSessionIdentity,
+          widget.businessAllowed,
+        )),
+        state: widget.state,
+        sourceSwitch: sourceSwitch,
+        enabled: widget.businessAllowed && !currentSessionIdentity.$2,
+      );
+    }
     final source = tab == 0 ? widget.state.presets : online;
     final saved = widget.state.presets
         .map((preset) => preset.data['sha256'] ?? preset.id)
@@ -754,7 +818,12 @@ class _LibraryPageState extends State<LibraryPage> {
             HueIconButton(
               kind: HueIconKind.search,
               label: '搜索预设',
-              onPressed: () => setState(() => searching = true),
+              onPressed: () {
+                if (tab == 1 && !requireActiveAccess(context, widget.state)) {
+                  return;
+                }
+                setState(() => searching = true);
+              },
             ),
             HueIconButton(
               kind: HueIconKind.plus,
@@ -764,7 +833,13 @@ class _LibraryPageState extends State<LibraryPage> {
                   ? null
                   : tab == 0
                   ? import
-                  : () => openSubmissionEditor(context, widget.state, null),
+                  : () {
+                      if (requireActiveAccess(context, widget.state)) {
+                        unawaited(
+                          openSubmissionEditor(context, widget.state, null),
+                        );
+                      }
+                    },
             ),
           ],
         ],
@@ -775,14 +850,7 @@ class _LibraryPageState extends State<LibraryPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 20),
-                  child: CapsuleSwitch(
-                    labels: const ['在线预设', '我的预设'],
-                    selected: 1 - tab,
-                    onSelected: (value) => selectSource(1 - value),
-                  ),
-                ),
+                sourceSwitch,
                 const SizedBox(height: 10),
                 SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
@@ -958,8 +1026,13 @@ class _LibraryPageState extends State<LibraryPage> {
           ),
         ],
         body: RefreshIndicator(
-          onRefresh: () =>
-              tab == 0 ? widget.state.refreshLibrary() : load(refresh: true),
+          onRefresh: () async {
+            if (tab == 0) {
+              await widget.state.refreshLibrary();
+            } else if (requireActiveAccess(context, widget.state)) {
+              await load(refresh: true);
+            }
+          },
           child: rows.isEmpty
               ? LayoutBuilder(
                   builder: (context, bounds) => SingleChildScrollView(
@@ -1038,7 +1111,14 @@ class _LibraryPageState extends State<LibraryPage> {
                                       }
                                     : tab == 0
                                     ? import
-                                    : load,
+                                    : () {
+                                        if (requireActiveAccess(
+                                          context,
+                                          widget.state,
+                                        )) {
+                                          unawaited(load());
+                                        }
+                                      },
                                 child: Text(
                                   activeFilters && error == null
                                       ? '清除筛选'

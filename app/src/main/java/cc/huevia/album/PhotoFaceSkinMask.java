@@ -15,18 +15,26 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.function.BooleanSupplier;
+import java.util.function.BiFunction;
 import org.tensorflow.lite.DataType;
 import org.tensorflow.lite.Interpreter;
 import org.tensorflow.lite.InterpreterApi;
 
 /** On-device semantic face-skin coverage. Hands/body skin and hair are different classes. */
 public final class PhotoFaceSkinMask {
-    private static final int INPUT=256,CLASSES=6,FACE_SKIN=3;
+    private static final int INPUT=256,CLASSES=6,HAIR=1,FACE_SKIN=3;
     private static final int[] SEEDS={1,4,50,101,205,280,330,425,151,9,199};
     private PhotoFaceSkinMask(){}
 
     public static java.util.List<PhotoPortrait.Face> refine(Context context,Bitmap analysis,
             java.util.List<PhotoPortrait.Face> faces,BooleanSupplier cancel)throws IOException{
+        return refine(context,analysis,faces,cancel,null);
+    }
+
+    /** Retain the hair class during the same semantic pass when the editor can use it. */
+    public static java.util.List<PhotoPortrait.Face> refine(Context context,Bitmap analysis,
+            java.util.List<PhotoPortrait.Face> faces,BooleanSupplier cancel,
+            BiFunction<PhotoPortrait.Face,PhotoPortrait.SkinMask,PhotoPortrait.Face> withHair)throws IOException{
         if(context==null||analysis==null||analysis.isRecycled()||faces==null||cancel==null||faces.size()>PhotoPortrait.MAX_FACES)
             throw new IllegalArgumentException("面部皮肤选区参数无效。");
         for(PhotoPortrait.Face face:faces)if(face==null||face.landmarks==null)throw new IllegalArgumentException("面部关键点缺失。");
@@ -54,9 +62,10 @@ public final class PhotoFaceSkinMask {
                 input.rewind();output.clear();check(cancel);interpreter.run(input,output);check(cancel);
                 int size=PhotoPortrait.SkinMask.SIZE;float[] weights=new float[size*size];boolean[] candidate=new boolean[weights.length];
                 double[] scores=new double[CLASSES];
+                byte[] hair=withHair==null?null:new byte[size*size];
                 // SEGMENTER_METADATA requires SOFTMAX: the direct model output is logits.
                 for(int y=0;y<size;y++){check(cancel);for(int x=0;x<size;x++){
-                    double amount=0;int winners=0;
+                    double amount=0,hairAmount=0;int winners=0;
                     for(int dy=0;dy<2;dy++)for(int dx=0;dx<2;dx++){
                         int offset=((2*y+dy)*INPUT+2*x+dx)*CLASSES*Float.BYTES;double max=Double.NEGATIVE_INFINITY;
                         for(int c=0;c<CLASSES;c++){scores[c]=output.getFloat(offset+c*Float.BYTES);if(!Double.isFinite(scores[c]))throw new IOException("面部皮肤模型输出无效。");max=Math.max(max,scores[c]);}
@@ -64,8 +73,10 @@ public final class PhotoFaceSkinMask {
                         double faceProbability=scores[FACE_SKIN]/sum,other=0;
                         for(int c=0;c<CLASSES;c++)if(c!=FACE_SKIN)other=Math.max(other,scores[c]/sum);
                         if(faceProbability>other){winners++;double margin=Math.min(1,(faceProbability-other)/.25);amount+=margin*margin*(3-2*margin);}
+                        if(hair!=null && scores[HAIR]/sum>.5)hairAmount+=Math.min(1,(scores[HAIR]/sum-.5)*4);
                     }
                     int i=y*size+x;weights[i]=(float)(amount/4);candidate[i]=winners>0&&weights[i]>.01;
+                    if(hair!=null)hair[i]=(byte)Math.round(hairAmount*255/4);
                 }}
                 double left=frame.localX(0),top=frame.localY(0),right=frame.localX(INPUT),bottom=frame.localY(INPUT);
                 // Keep components anchored to this face. A second face in the generous crop
@@ -82,7 +93,9 @@ public final class PhotoFaceSkinMask {
                     if(another)continue;int alpha=(int)Math.round(weights[i]*255);coverage[i]=(byte)alpha;if(alpha>16)covered++;
                 }}
                 if(covered<32)throw new IOException("未能确认面部皮肤，请手动补选。");
-                result.add(face.withSkinMask(new PhotoPortrait.SkinMask(left,top,right,bottom,coverage)));
+                PhotoPortrait.Face refined=face.withSkinMask(new PhotoPortrait.SkinMask(left,top,right,bottom,coverage));
+                if(withHair!=null)refined=withHair.apply(refined,new PhotoPortrait.SkinMask(left,top,right,bottom,hair));
+                result.add(refined);
             }
             return Collections.unmodifiableList(result);
         }catch(LinkageError|RuntimeException failure){throw new IOException("面部皮肤选区暂不可用，请重试或手动补选。",failure);}

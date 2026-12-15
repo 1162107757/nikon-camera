@@ -52,7 +52,7 @@ class ExportUiCore extends ExportFormCore {
       if (pendingInspection != null) return pendingInspection!.future;
       return {
         'path': imageFile.path,
-        'sourceSha': source,
+        'sourceSha': payload['path'] == originalPath ? originalSha : source,
         'format': originalFormat,
       };
     }
@@ -103,6 +103,7 @@ void main() {
     Size size = const Size(412, 892),
     double textScale = 1,
     String name = 'own.png',
+    bool generated = false,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
@@ -111,9 +112,15 @@ void main() {
     final core = ExportUiCore();
     core.originalFormat = name.endsWith('.jpg') ? 'JPG' : 'PNG';
     final actual = ExportFormState(core);
+    final input = Photo(core.imageFile.path, name, {});
+    final source = AiPhotoSource(input, '', core.originalSha);
+    if (generated) core.originalPath = input.path;
     final form = ExportSettings(
       state: actual,
-      photo: Photo(core.imageFile.path, name, {}),
+      photo: generated
+          ? Photo(core.copy(), 'AI.jpg', {'aiOriginalV1': source.link})
+          : input,
+      originalSource: generated ? () => source : null,
       owner: '',
       recipe: {
         'schema': 1,
@@ -148,6 +155,52 @@ void main() {
     await tester.pumpAndSettle();
     return (core, form);
   }
+
+  testWidgets(
+    'AI original preview and raw file confirmation use the pre-generation photo without publishing',
+    (tester) async {
+      final (core, form) = await open(tester, name: 'own.jpg', generated: true);
+      await tester.tap(find.text('原图'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('当前编辑'));
+      await tester.pumpAndSettle();
+      expect(form.selected, {'original'});
+      await tester.tap(find.text('更多设置'));
+      await reach(tester, find.text('完整尺寸'));
+      expect(find.text('own.jpg'), findsOneWidget);
+      await tester.ensureVisible(find.text('查看成品预览'));
+      await tester.tap(find.text('查看成品预览'));
+      await tester.pumpAndSettle();
+      final preview = core.calls
+          .singleWhere((c) => c.$1 == 'media.exportPreview')
+          .$2;
+      expect(preview['path'], core.originalPath);
+      expect(preview['expectedSourceSha'], core.originalSha);
+      expect(preview['recipe'], Recipe().data);
+      await tester.tap(find.text('完成'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('JPEG').last);
+      await tester.tap(find.text('JPEG').last);
+      await reach(tester, find.text('保存 JPEG 原始文件？'));
+      final checked = core.calls
+          .singleWhere((c) => c.$1 == 'source.inspect')
+          .$2;
+      expect(checked['path'], core.originalPath);
+      expect(checked['expectedSourceSha'], core.originalSha);
+      await tester.tap(find.text('取消'));
+      await tester.pumpAndSettle();
+      expect(
+        core.calls.where(
+          (c) => [
+            'media.export',
+            'gallery.publishOriginal',
+            'draft.save',
+          ].contains(c.$1),
+        ),
+        isEmpty,
+      );
+    },
+  );
 
   testWidgets(
     'original JPEG confirmation can be cancelled without saving or changing settings',

@@ -2,9 +2,12 @@ import 'camera_conversion_report.dart';
 
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:path/path.dart' as path;
 
+import 'camera_trial_picker.dart';
+import 'camera_trial_store.dart';
 import 'domain.dart';
 import 'preset_display_name.dart';
 import 'theme.dart';
@@ -41,6 +44,9 @@ class _CameraSlotsPageState extends State<CameraSlotsPage> {
   Json parameters = {}, resultRecord = {};
   bool presetUseReported = false;
   bool resultVisible = false;
+  CameraTrialWrite? trialWrite;
+  String? trialRecordError;
+  String trialConfirmationId = '';
   bool restartAfterDeletion = false;
   String resultKind = 'write',
       resultName = '',
@@ -66,10 +72,13 @@ class _CameraSlotsPageState extends State<CameraSlotsPage> {
       widget.initialPreset != null ||
       sourcePath != null ||
       sourceTarget != null;
-  bool get modernPresetSource =>
-      {'NP2', 'NP3'}.contains(widget.initialPreset?.format) ||
-      RegExp(r'\.np[23]$')
-          .hasMatch((sourceName ?? sourcePath ?? '').toLowerCase());
+  bool get modernPresetSource {
+    final filename = sourcePath ?? sourceName;
+    return filename == null
+        ? {'NP2', 'NP3'}.contains(widget.initialPreset?.format)
+        : RegExp(r'\.np[23]$', caseSensitive: false).hasMatch(filename);
+  }
+
   Json? get selectedSlot {
     for (final slot in slots) {
       if (slot['target'] == selectedTarget) return slot;
@@ -82,6 +91,8 @@ class _CameraSlotsPageState extends State<CameraSlotsPage> {
       action['pending'] == true ||
       action['parametersPending'] == true ||
       (resultVisible && resultError.isNotEmpty);
+
+  bool get trialsEnabled => defaultTargetPlatform == TargetPlatform.android;
 
   @override
   void initState() {
@@ -166,6 +177,7 @@ class _CameraSlotsPageState extends State<CameraSlotsPage> {
         slots.isNotEmpty) {
       selectedTarget = slots.first['target'] as int;
     }
+    await recordTrialOperation(action);
   }
 
   bool get verifiedDeletion =>
@@ -187,6 +199,101 @@ class _CameraSlotsPageState extends State<CameraSlotsPage> {
               resultRecord['presetVerified'] != false &&
               (resultRecord['phase'] == 'verified' ||
                   resultRecord['phase'] == 'verifiedByReadback')));
+
+  Future<void> recordTrialOperation(Json operation) async {
+    if (!trialsEnabled ||
+        !{'verified', 'verifiedByReadback'}.contains(operation['phase'])) {
+      return;
+    }
+    final operationId = operation['actionId'];
+    final cameraId = operation['trialCameraId'];
+    final trustedPhotoCameraId = operation['trustedPhotoCameraId'];
+    final slot = operation['targetLabel'];
+    final model = operation['model'];
+    final time = operation['time'];
+    if (operationId is! String ||
+        operationId.isEmpty ||
+        cameraId is! String ||
+        cameraId.isEmpty ||
+        slot is! String ||
+        time is! int) {
+      return;
+    }
+    final writtenAt = DateTime.fromMillisecondsSinceEpoch(time);
+    final preset = widget.initialPreset;
+    final presetSha = preset == null ? '' : cameraTrialPresetSha(preset);
+    final thisImport =
+        operation['kind'] == 'write' &&
+        trialConfirmationId.isNotEmpty &&
+        operation['confirmationId'] == trialConfirmationId &&
+        preset != null &&
+        presetSha.isNotEmpty &&
+        trustedPhotoCameraId is String &&
+        trustedPhotoCameraId.isNotEmpty &&
+        model is String &&
+        model.isNotEmpty;
+    final write = thisImport
+        ? CameraTrialWrite(
+            id: operationId,
+            presetSha: presetSha,
+            presetName: preset.name,
+            format: preset.format,
+            cameraId: cameraId,
+            photoCameraIds: [trustedPhotoCameraId],
+            model: model,
+            slot: slot,
+            writtenAt: writtenAt,
+            conversion: {
+              if (operation['sourceSha256'] case final String sha)
+                'sourceSha256': sha,
+              if (operation['readbackSha256'] case final String sha)
+                'readbackSha256': sha,
+              if (operation['compatibility'] is Map)
+                'compatibility': operation['compatibility'],
+            },
+          )
+        : null;
+    try {
+      await CameraTrialStore(widget.state).recordSlot(
+        operationId: operationId,
+        cameraId: cameraId,
+        slot: slot,
+        verifiedAt: writtenAt,
+        write: write,
+      );
+      if (current && write != null) {
+        trialWrite = write;
+        trialRecordError = null;
+      }
+    } catch (_) {
+      if (current && write != null) {
+        trialRecordError = '试拍入口保存失败，可重试。';
+      }
+    }
+  }
+
+  Future<void> openTrial() async {
+    final write = trialWrite;
+    if (write == null || busy || choosing || !current) return;
+    setState(() => choosing = true);
+    var returnToPreset = false;
+    var saved = false;
+    try {
+      await core.call('camera.slots.close', {'session': session});
+      if (!mounted || !current) return;
+      session = '';
+      data = {...data}..remove('session');
+      saved = await openCameraTrialPicker(context, widget.state, write);
+      if (!mounted || !current) return;
+      if (saved) report(context, '试拍已保存到我的实拍');
+      returnToPreset = true;
+    } catch (failure) {
+      if (mounted && current) report(context, failure);
+    } finally {
+      if (mounted) setState(() => choosing = false);
+    }
+    if (returnToPreset && current) await finish(saved);
+  }
 
   void reportVerifiedPresetUse() {
     final preset = widget.initialPreset;
@@ -249,6 +356,7 @@ class _CameraSlotsPageState extends State<CameraSlotsPage> {
         resultRecord = action;
         resultError = '';
       }
+      await recordTrialOperation(action);
     });
     if (current && resultVisible && verifiedDeletion) {
       await continueAfterDeletion();
@@ -271,16 +379,17 @@ class _CameraSlotsPageState extends State<CameraSlotsPage> {
 
   Future<void> prepareAction(Json slot, String kind) async {
     Json payload = {'session': session, 'target': slot['target'], 'kind': kind};
-    if (kind == 'write' && widget.initialPreset != null) {
-      final file = await core.call('library.export', {
-        'id': widget.initialPreset!.id,
-        'owner': owner,
-      });
-      if (!current) return;
-      payload['path'] = file['path'];
-    } else if (kind == 'write') {
+    final preset = widget.initialPreset;
+    if (kind == 'write') {
       if (sourcePath != null) {
         payload['path'] = sourcePath;
+      } else if (preset != null) {
+        final file = await core.call('library.export', {
+          'id': preset.id,
+          'owner': owner,
+        });
+        if (!current) return;
+        payload['path'] = file['path'];
       } else if (sourceTarget != null) {
         payload['source'] = sourceTarget;
       } else {
@@ -378,6 +487,9 @@ class _CameraSlotsPageState extends State<CameraSlotsPage> {
     );
     if (!current || confirmed != true) return;
     resultRecord = {};
+    trialWrite = null;
+    trialRecordError = null;
+    trialConfirmationId = confirmation['confirmationId'] as String? ?? '';
     resultKind = kind;
     presetUseReported = false;
     resultName = confirmation['name'] as String? ?? presetName;
@@ -395,6 +507,7 @@ class _CameraSlotsPageState extends State<CameraSlotsPage> {
       if (!current) return;
       data = value;
       resultRecord = action;
+      await recordTrialOperation(action);
     });
     if (!attempted) return;
     if (current) {
@@ -549,7 +662,7 @@ class _CameraSlotsPageState extends State<CameraSlotsPage> {
     );
   }
 
-  Future<void> finish() async {
+  Future<void> finish([bool trialSaved = false]) async {
     if (busy || choosing || leaving) return;
     leaving = true;
     try {
@@ -559,7 +672,7 @@ class _CameraSlotsPageState extends State<CameraSlotsPage> {
     } catch (failure) {
       error = '$failure';
     }
-    if (mounted) Navigator.of(context).pop();
+    if (mounted) Navigator.of(context).pop(trialSaved ? true : null);
   }
 
   Future<void> acknowledge() async {
@@ -1064,6 +1177,7 @@ class _CameraSlotsPageState extends State<CameraSlotsPage> {
     final parametersPending =
         resultRecord['parametersPending'] == true ||
         (parameterResult['uncertain'] == true && !parametersManuallyChecked);
+    final canRecordTrial = verified && trialWrite != null;
     return Column(
       children: [
         if (busy) const LinearProgressIndicator(minHeight: 2),
@@ -1141,6 +1255,8 @@ class _CameraSlotsPageState extends State<CameraSlotsPage> {
                     child: Text(
                       resultKind == 'delete'
                           ? '删除后无法由应用撤销。'
+                          : canRecordTrial
+                          ? '在相机上选择 $resultTarget 拍一张，传回原始 JPEG 后即可记录试拍。'
                           : '请在相机中选择 $resultTarget，并试拍确认效果。',
                       textAlign: TextAlign.center,
                       style: TextStyle(fontSize: 14, color: p.secondary),
@@ -1229,10 +1345,30 @@ class _CameraSlotsPageState extends State<CameraSlotsPage> {
                   child: const Text('我已在相机手动核对'),
                 ),
               ],
-              FilledButton(
-                onPressed: busy || choosing ? null : finish,
-                child: const Text('完成'),
-              ),
+              if (verified && trialRecordError != null) ...[
+                Text(trialRecordError!, textAlign: TextAlign.center),
+                TextButton(
+                  onPressed: busy || choosing
+                      ? null
+                      : () => run(() => recordTrialOperation(resultRecord)),
+                  child: const Text('重试保存试拍入口'),
+                ),
+              ],
+              if (canRecordTrial) ...[
+                FilledButton(
+                  key: const ValueKey('camera-slot-start-trial'),
+                  onPressed: busy || choosing || !current ? null : openTrial,
+                  child: const Text('记录试拍'),
+                ),
+                TextButton(
+                  onPressed: busy || choosing ? null : finish,
+                  child: const Text('稍后试拍'),
+                ),
+              ] else
+                FilledButton(
+                  onPressed: busy || choosing ? null : finish,
+                  child: const Text('完成'),
+                ),
             ],
           ),
           note: verified ? '不会自动切换相机当前预设' : '未确认结果前不会再次写入',

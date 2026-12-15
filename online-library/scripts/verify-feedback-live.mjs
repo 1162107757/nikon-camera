@@ -39,6 +39,16 @@ export async function verifyFeedbackLive(origin = 'https://admin.huevia.cc', { f
   assert.ok(records.includes('/api/feedback'), 'Feedback list is not connected');
   assert.ok(records.includes('/diagnostics'), 'Feedback attachment action is not connected');
   checks.push('feedbackListAndDiagnostics');
+  // A stale request client accepts the option but still decodes JSON into a
+  // plain object, which cannot be passed to URL.createObjectURL.
+  const apiImport = /import\s*\{[^}]*\bapi\b[^}]*\}\s*from\s*["']([^"']+)["']/.exec(app);
+  assert.ok(apiImport, 'Admin request client is not imported');
+  const client = await asset(apiImport[1]);
+  assert.match(records, /\/diagnostics`\s*,\s*\{[^}]*\bdownload\s*:\s*true\b/, 'Feedback download flag is missing');
+  assert.match(client, /function\s+request\s*\([^)]*\bdownload\b/, 'Admin request client ignores download option');
+  const blob = client.search(/if\s*\(\s*download\s*&&\s*response\.ok\s*\)\s*return\s+response\.blob\(\)/);
+  assert.ok(blob >= 0 && blob < client.indexOf('response.json()'), 'Successful downloads must return a Blob before JSON decoding');
+  checks.push('feedbackDownloadClient');
   const styles = await asset('./support.css');
   assert.ok(styles.includes('.support-feedback-body'), 'Feedback content styles are missing');
   checks.push('feedbackStyles');

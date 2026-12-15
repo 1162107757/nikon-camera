@@ -3,8 +3,10 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:huevia/camera_workbench_layout.dart';
 import 'package:huevia/domain.dart';
 import 'package:huevia/editor.dart';
+import 'package:huevia/editor_color_panel.dart';
 import 'package:huevia/editor_menu_model.dart';
 import 'package:huevia/editing_viewport.dart';
 import 'package:huevia/curve_control.dart';
@@ -17,6 +19,7 @@ import 'package:huevia/theme.dart';
 import 'editor_color_workspace_test.dart' show ColorWorkspaceCore, frames;
 import 'editor_realtime_preview_test.dart' show RealtimeCore, RealtimeState;
 import 'retouch_workspace_test.dart' show PortraitMenuCore;
+import 'selection_editor_test.dart' show seed;
 
 class PrototypeMenuCore extends ColorWorkspaceCore {
   PrototypeMenuCore() {
@@ -63,6 +66,7 @@ class PrototypeMenuCore extends ColorWorkspaceCore {
         'regions': [],
       };
     }
+    if (op == 'local.seedRegion') return {'seed': seed()};
     if (op == 'media.borderInfo') return {'model': 'Nikon Z 6II'};
     if (op.startsWith('media.retouch') ||
         op.startsWith('toneCards.') ||
@@ -84,11 +88,15 @@ class MenuRoutes extends NavigatorObserver {
   }
 }
 
-Future<void> untilMenu(WidgetTester tester, bool Function() ready) async {
+Future<void> untilMenu(
+  WidgetTester tester,
+  bool Function() ready, {
+  String? reason,
+}) async {
   for (var i = 0; i < 70 && !ready(); i++) {
     await frames(tester, count: 1);
   }
-  expect(ready(), true);
+  expect(ready(), true, reason: reason);
 }
 
 Future<
@@ -103,6 +111,7 @@ openMenu(
   WidgetTester tester, {
   Size size = const Size(400, 800),
   double textScale = 1,
+  bool workbench = false,
   PrototypeMenuCore? suppliedCore,
 }) async {
   tester.view.physicalSize = size;
@@ -135,6 +144,13 @@ openMenu(
           'height': 1,
         }),
         viewportState: viewport,
+        workbench: workbench
+            ? EditorWorkbenchChrome(
+                filmstrip: const SizedBox(key: Key('menu-test-filmstrip')),
+                controller: EditorWorkbenchController(),
+                onEditing: () {},
+              )
+            : null,
       ),
     ),
   );
@@ -192,6 +208,223 @@ Future<void> menuTool(WidgetTester tester, int id) async {
 }
 
 void main() {
+  testWidgets(
+    'portrait workbench direction applies visible fill on the first real drag',
+    (tester) async {
+      final h = await openMenu(
+        tester,
+        workbench: true,
+        size: const Size(390, 740),
+        textScale: 1.25,
+      );
+      final portrait = h.core.portrait;
+      await tester.tap(find.byKey(const ValueKey('workbench-mode-8')));
+      final more = find.text('更多人像工具');
+      final fold = find.byKey(
+        const PageStorageKey('workbench-portrait-details-更多人像工具'),
+      );
+      await untilMenu(
+        tester,
+        () =>
+            fold.evaluate().isNotEmpty &&
+            tester.widget<ExpansionTile>(fold).enabled,
+      );
+      await tester.ensureVisible(more);
+      await tester.pump();
+      await tester.tap(more.hitTestable());
+      final lightPad = find.byType(RetouchOriginalLightPad);
+      await untilMenu(tester, () => lightPad.evaluate().isNotEmpty);
+      await frames(tester, count: 5);
+      await untilMenu(
+        tester,
+        () =>
+            tester.widget<RetouchOriginalLightPad>(lightPad).onChanged != null,
+        reason:
+            'An enabled face should allow light direction before adding fill',
+      );
+      await Scrollable.ensureVisible(tester.element(lightPad), alignment: .5);
+      await frames(tester, count: 2);
+      final viewport = tester.getRect(
+        find.byKey(const Key('workbench-portrait-scroll')),
+      );
+      expect(
+        viewport.contains(tester.getCenter(lightPad)),
+        isTrue,
+        reason:
+            'Light pad ${tester.getRect(lightPad)} should be inside $viewport',
+      );
+      List<Json> directionEdits() => [
+        for (final (operation, args) in portrait.calls)
+          if (operation == 'media.retouchChange' &&
+              args['action'] == 'face' &&
+              object(args['value']).containsKey('LIGHT_X'))
+            object(args['value']),
+      ];
+      final center = tester.getCenter(lightPad);
+      await tester.tapAt(center);
+      await frames(tester, count: 2);
+      expect(directionEdits(), isEmpty);
+      expect(
+        tester.widget<RetouchOriginalLightPad>(lightPad).onChanged,
+        isNotNull,
+      );
+      final drag = await tester.startGesture(tester.getCenter(lightPad));
+      await drag.moveBy(
+        const Offset(24, -16),
+        timeStamp: const Duration(milliseconds: 25),
+      );
+      await frames(tester, count: 2);
+      expect(directionEdits(), isNotEmpty);
+      await drag.up(timeStamp: const Duration(milliseconds: 45));
+      await untilMenu(tester, () {
+        final pad = tester.widget<RetouchOriginalLightPad>(lightPad);
+        return pad.onChanged != null && pad.x > 0 && pad.y < 0;
+      });
+      expect(directionEdits().first['FILL'], 30);
+      expect(directionEdits().first['LIGHT_X'], greaterThan(0));
+      expect(directionEdits().first['LIGHT_Y'], lessThan(0));
+      final firstCount = directionEdits().length;
+      await tester.tapAt(tester.getCenter(lightPad) + const Offset(-22, 17));
+      await untilMenu(tester, () {
+        final pad = tester.widget<RetouchOriginalLightPad>(lightPad);
+        return pad.onChanged != null && pad.x < 0 && pad.y > 0;
+      });
+      expect(directionEdits().length, greaterThan(firstCount));
+      expect(directionEdits().last.containsKey('FILL'), isFalse);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('system Back returns from the ordinary inline colour panel', (
+    tester,
+  ) async {
+    await openMenu(tester);
+    await tester.tap(find.text('调节'));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('editor-adjustment-group-light')));
+    await tester.pump();
+    await menuTool(tester, -5);
+    expect(find.byType(CurveControl), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await untilMenu(tester, () => find.byType(CurveControl).evaluate().isEmpty);
+    expect(find.byType(EditorPage), findsOneWidget);
+    expect(find.byKey(const Key('editor-menu-tool--5')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'workbench secondary, footer and system Back return to the same advanced list',
+    (tester) async {
+      await openMenu(tester, workbench: true, size: const Size(960, 560));
+      final adjustment = find.byKey(const Key('workbench-mode-1'));
+      await tester.tap(adjustment);
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('workbench-adjustment-section-3')));
+      await tester.pump();
+      final curves = find.byKey(const Key('workbench-advanced-tool--5'));
+      Future<void> openCurves() async {
+        await tester.ensureVisible(curves);
+        await tester.tap(curves.hitTestable());
+        await untilMenu(
+          tester,
+          () => find.byType(CurveControl).evaluate().isNotEmpty,
+        );
+      }
+
+      await openCurves();
+      expect(tester.widget<TextButton>(adjustment).onPressed, isNotNull);
+      await tester.tap(adjustment);
+      await untilMenu(tester, () => curves.evaluate().isNotEmpty);
+      expect(find.byType(CurveControl), findsNothing);
+      await openCurves();
+      await tester.binding.handlePopRoute();
+      await untilMenu(tester, () => curves.evaluate().isNotEmpty);
+      expect(find.byType(CurveControl), findsNothing);
+      expect(find.byKey(const Key('menu-test-filmstrip')), findsOneWidget);
+      final subject = find.byKey(const Key('workbench-advanced-tool--12'));
+      await tester.ensureVisible(subject);
+      await tester.tap(subject.hitTestable());
+      final subjectPanel = find.text('智能局部预设');
+      await untilMenu(tester, () => subjectPanel.evaluate().isNotEmpty);
+      expect(tester.widget<TextButton>(adjustment).onPressed, isNotNull);
+      final back = find.byType(WorkbenchSubtoolBack).hitTestable();
+      expect(back, findsOneWidget);
+      expect(find.byTooltip('返回上一级').hitTestable(), findsOneWidget);
+      expect(find.byType(EditorToolBackButton), findsNothing);
+      final header = find.ancestor(
+        of: subjectPanel,
+        matching: find.byType(WorkbenchToolHeader),
+      );
+      expect(header, findsOneWidget);
+      final theme = Theme.of(tester.element(header));
+      final expected = WorkbenchColors(theme.brightness);
+      expect(theme.colorScheme.surface, expected.surface);
+      expect(theme.colorScheme.primary, expected.accent);
+      await tester.tap(back);
+      await untilMenu(tester, () => subject.evaluate().isNotEmpty);
+      expect(subjectPanel, findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'workbench brush, gradients and patch use workbench headers and return to advanced',
+    (tester) async {
+      await openMenu(tester, workbench: true, size: const Size(960, 560));
+      await tester.tap(find.byKey(const Key('workbench-mode-1')));
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('workbench-adjustment-section-3')));
+      await tester.pump();
+
+      final inspector = find.byKey(const Key('workbench-tool-inspector'));
+      final headers = find.descendant(
+        of: inspector,
+        matching: find.byType(WorkbenchToolHeader),
+      );
+      for (final (index, title, control) in [
+        (-8, '选区画笔', find.byKey(const Key('workbench-selection-apply'))),
+        (-10, '线性渐变', find.byKey(const ValueKey('legacy-apply'))),
+        (-11, '径向渐变', find.byKey(const ValueKey('legacy-apply'))),
+        (-9, '修补', find.text('移除最后一个修补')),
+      ]) {
+        final entry = find.byKey(ValueKey('workbench-advanced-tool-$index'));
+        await tester.ensureVisible(entry);
+        await tester.tap(entry.hitTestable());
+        final headerTitle = find.descendant(
+          of: headers,
+          matching: find.text(title),
+        );
+        await untilMenu(
+          tester,
+          () => headerTitle.hitTestable().evaluate().isNotEmpty,
+          reason: '$title did not open in the workbench inspector',
+        );
+        expect(headerTitle.hitTestable(), findsOneWidget);
+        expect(
+          find.descendant(of: inspector, matching: control),
+          findsOneWidget,
+        );
+        expect(entry, findsNothing);
+        expect(find.byType(EditorToolBackButton), findsNothing);
+        expect(find.byTooltip('返回项目列表'), findsNothing);
+        final back = find.descendant(
+          of: headers,
+          matching: find.byType(WorkbenchSubtoolBack),
+        );
+        expect(back, findsOneWidget);
+        expect(find.byTooltip('返回上一级').hitTestable(), findsOneWidget);
+        await tester.tap(back.hitTestable());
+        await untilMenu(
+          tester,
+          () => entry.evaluate().isNotEmpty,
+          reason: '$title did not return to the advanced tools',
+        );
+        expect(headerTitle, findsNothing);
+        expect(tester.takeException(), isNull);
+      }
+    },
+  );
+
   test('all seventeen adjustment parameters remain available exactly once', () {
     final all = EditorAdjustmentGroup.values
         .expand((g) => g.items)

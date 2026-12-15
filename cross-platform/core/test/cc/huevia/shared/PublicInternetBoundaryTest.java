@@ -2,7 +2,9 @@ package cc.huevia.shared;
 
 import cc.huevia.account.*;
 import cc.huevia.album.PhotoEditStore;
+import cc.huevia.library.PresetFile;
 import cc.huevia.library.SharedJson;
+import cc.huevia.ncp.CameraPresetProjectionTest;
 import cc.huevia.ncp.NcpCompatibilityFixtures;
 import cc.huevia.ncp.Np2Fixtures;
 import java.io.*;
@@ -71,6 +73,7 @@ final class PublicInternetBoundaryTest {
             try{runtime.requestPublic("account.qq","{}",()->true);throw new AssertionError("Cancelled call performed work");}catch(InterruptedIOException expected){yes(true);}
             yes(SharedRuntime.accountNetworkOperation("account.qq")&&SharedRuntime.accountNetworkOperation("account.logout"));
             yes(SharedRuntime.publicNetworkOperation("online.page")&&SharedRuntime.publicNetworkOperation("online.preview")&&SharedRuntime.publicNetworkOperation("community.get"));
+            yes(SharedRuntime.publicNetworkOperation("online.cameraSource"));
             yes(!SharedRuntime.publicNetworkOperation("online.download")&&!SharedRuntime.publicNetworkOperation("community.write")&&!SharedRuntime.accountNetworkOperation("camera.connect"));
             onlinePresetOwnership(runtime,directory);
             System.out.println("PASS "+checks+" public network dispatch checks; runtime monitor stays free, logout generation and owner guards stay authoritative");
@@ -87,15 +90,38 @@ final class PublicInternetBoundaryTest {
                 "fileUrl","https://example.invalid/preset.ncp","byteLength",bytes.length,"sha256",hash,"fileFormat","NCP");
         String signedDownload=SharedJson.encode(SharedRuntime.map("owner",OWNER,"preset",preset));
         String guestDownload=SharedJson.encode(SharedRuntime.map("owner","","preset",preset));
+        for(byte[] original:Arrays.asList(bytes,Np2Fixtures.std(),CameraPresetProjectionTest.np3(0xc1,4,false,false))){
+            PresetFile expected=PresetFile.validate(original);
+            String sha=PhotoEditStore.hash(original);
+            Files.write(cache.resolve(sha+(expected.fileFormat.equals("NP3")?".np3":".ncp")),original);
+            Map<String,Object> descriptor=new LinkedHashMap<>(preset);
+            descriptor.put("fileFormat",expected.fileFormat);
+            descriptor.put("byteLength",original.length);
+            descriptor.put("sha256",sha);
+            String request=SharedJson.encode(SharedRuntime.map("owner",OWNER,"preset",descriptor));
+            Map<String,Object> source=SharedJson.object(runtime.requestPublic("online.cameraSource",request,()->false));
+            yes(Arrays.equals(original,Base64.getDecoder().decode((String)source.get("fileBase64"))));
+            yes(expected.fileFormat.equals(source.get("fileFormat")));
+            yes(expected.registrationName.equals(source.get("cameraName")));
+        }
+        yes(((List<?>)SharedJson.object(runtime.request("library.list","{}")).get("items")).isEmpty());
+        try{runtime.requestPublic("online.cameraSource",guestDownload,()->false);throw new AssertionError("Old online camera owner accepted");}
+        catch(AccountException failure){yes("SESSION_CHANGED".equals(failure.code));}
+        AtomicInteger sourceChecks=new AtomicInteger();
+        try{runtime.requestPublic("online.cameraSource",signedDownload,()->sourceChecks.incrementAndGet()==2);throw new AssertionError("Cancelled online camera source accepted");}
+        catch(InterruptedIOException expected){yes(sourceChecks.get()==2);}
+        sourceChecks.set(0);
+        try {
+            runtime.requestPublic("online.cameraSource",signedDownload,()->{
+                if(sourceChecks.incrementAndGet()==3)replaceSession(runtime);
+                return false;
+            });
+            throw new AssertionError("Online camera source survived a replaced account session");
+        }catch(AccountException failure){yes("SESSION_CHANGED".equals(failure.code));}
         AtomicInteger progress=new AtomicInteger();
         try {
             runtime.request("online.download",signedDownload,()->{
-                if(progress.incrementAndGet()==2){
-                    try{
-                        runtime.requestPublic("account.logout","{}",()->false);
-                        runtime.requestPublic("account.qq",SharedJson.encode(SharedRuntime.map("owner","","accessToken","synthetic-qq-provider-token")),()->false);
-                    }catch(IOException failure){throw new UncheckedIOException(failure);}
-                }
+                if(progress.incrementAndGet()==2)replaceSession(runtime);
                 return false;
             },value->{});
             throw new AssertionError("Online download survived a replaced account session");
@@ -105,7 +131,15 @@ final class PublicInternetBoundaryTest {
         yes(Boolean.TRUE.equals(saved.get("added")));
         yes(ASSET.equals(((Map<?,?>)saved.get("record")).get("discussionId")));
         yes(Boolean.FALSE.equals(SharedJson.object(runtime.request("online.download",signedDownload)).get("added")));
+        Map<String,Object> mismatched=new LinkedHashMap<>(preset);
+        mismatched.put("fileFormat","NP2");
+        try{
+            runtime.requestPublic("online.cameraSource",SharedJson.encode(SharedRuntime.map("owner",OWNER,"preset",mismatched)),()->false);
+            throw new AssertionError("An online preset with mismatched format was accepted");
+        }catch(IOException failure){yes(failure.getMessage().contains("格式"));}
         runtime.requestPublic("account.logout","{}",()->false);
+        Map<String,Object> guestSource=SharedJson.object(runtime.requestPublic("online.cameraSource",guestDownload,()->false));
+        yes(Arrays.equals(bytes,Base64.getDecoder().decode((String)guestSource.get("fileBase64"))));
         try{runtime.request("online.download",guestDownload);throw new AssertionError("Guest download was accepted");}
         catch(AccountException failure){yes("AUTH_REQUIRED".equals(failure.code));}
         yes(((List<?>)SharedJson.object(runtime.request("library.list","{}")).get("items")).isEmpty());
@@ -114,5 +148,11 @@ final class PublicInternetBoundaryTest {
         Map<String,Object> imported=SharedJson.object(runtime.request("library.import",SharedJson.encode(SharedRuntime.map("owner","","path",local.toString(),"name","guest-local.np2"))));
         yes(Boolean.TRUE.equals(imported.get("added")));
         yes(((List<?>)SharedJson.object(runtime.request("library.list","{}")).get("items")).size()==1);
+    }
+    private static void replaceSession(SharedRuntime runtime) {
+        try{
+            runtime.requestPublic("account.logout","{}",()->false);
+            runtime.requestPublic("account.qq",SharedJson.encode(SharedRuntime.map("owner","","accessToken","synthetic-qq-provider-token")),()->false);
+        }catch(IOException failure){throw new UncheckedIOException(failure);}
     }
 }

@@ -228,6 +228,19 @@ class PortraitMenuCore extends HueviaCore {
           final skin = portrait['skin'] as Json;
           skin.addAll(value);
           if (value.containsKey('toneRgb')) skin['toneId'] = 10;
+        case 'skinSelection':
+          portrait['skinSelection'] = {
+            ...object(portrait['skinSelection'] ?? {}),
+            ...value,
+          };
+        case 'toneBalance':
+          portrait['toneBalance'] = {
+            ...value,
+            'faceIndex': payload['index'],
+            'faceAnchor': [.5, .5],
+            'neckAnchor': [.5, .72],
+            'handAnchor': value['hand'],
+          };
         case 'clearPortrait':
           portrait['faces'] = [];
           portrait['heals'] = [];
@@ -380,6 +393,90 @@ void main() {
       .where((c) => c.$1 == 'media.retouchChange' && c.$2['action'] == action)
       .map((c) => c.$2)
       .toList();
+
+  String portraitWorkspaceLocal(WidgetTester tester) {
+    final dynamic editor = tester.state(find.byType(RetouchWorkspace));
+    return editor.data['localData'] as String;
+  }
+
+  testWidgets(
+    'Skin mask brush sends source coordinates and Back restores the entry',
+    (tester) async {
+      await open(tester, enterFace: false);
+      await tester.tap(find.text('皮肤'));
+      await settle(tester);
+      final before = portraitWorkspaceLocal(tester);
+      await tester.ensureVisible(find.text('皮肤选区'));
+      await tester.tap(find.text('皮肤选区'));
+      await settle(tester);
+      await tester.tap(find.text('边缘'));
+      await settle(tester);
+      expect(
+        core.calls.any(
+          (call) =>
+              call.$1 == 'media.retouchAnalyze' &&
+              call.$2['mode'] == 'overlay' &&
+              call.$2['appearance'] == 'edge' &&
+              call.$2['global'] == true,
+        ),
+        isTrue,
+      );
+      await tester.tap(find.text('补选'));
+      await settle(tester);
+      final photo = find.bySemanticsLabel('待编辑照片：人像样片');
+      final center = tester.getCenter(photo);
+      await tester.dragFrom(center, const Offset(18, 12));
+      await settle(tester);
+      final value = object(changes('skinSelection').last['value']);
+      expect(value['erase'], false);
+      expect(value['width'], 8);
+      expect(value['height'], 8);
+      final points = value['points'] as List;
+      expect(points.length, greaterThanOrEqualTo(4));
+      expect(points.every((p) => p is num && p >= 0 && p <= 1), isTrue);
+      expect(portraitWorkspaceLocal(tester), isNot(before));
+      await tester.tap(find.byKey(const Key('portrait-skin-tool-back')));
+      await settle(tester);
+      expect(portraitWorkspaceLocal(tester), before);
+      expect(find.byKey(const Key('portrait-skin-tool-apply')), findsNothing);
+      expect(core.calls.where((call) => call.$1 == 'draft.save'), isEmpty);
+    },
+    timeout: const Timeout(Duration(seconds: 45)),
+  );
+
+  testWidgets(
+    'Portrait balance samples the selected hand and applies as one edit',
+    (tester) async {
+      await open(tester, enterFace: false);
+      await tester.tap(find.text('皮肤'));
+      await settle(tester);
+      final before = portraitWorkspaceLocal(tester);
+      await tester.ensureVisible(find.text('肤色统一'));
+      await tester.tap(find.text('肤色统一'));
+      await settle(tester);
+      final automatic = changes('toneBalance').last;
+      expect(automatic['index'], 0);
+      expect(object(automatic['value'])['targets'], ['neck']);
+      expect(object(automatic['value'])['useFaceReference'], true);
+      await tester.ensureVisible(find.text('手部').first);
+      await tester.tap(find.widgetWithText(TextButton, '手部'));
+      await settle(tester);
+      await tester.tap(find.bySemanticsLabel('待编辑照片：人像样片'));
+      await settle(tester);
+      final touched = object(changes('toneBalance').last['value']);
+      expect(touched['targets'], ['neck', 'hand']);
+      final hand = touched['hand'] as List;
+      expect(hand[0] as double, closeTo(.5, .08));
+      expect(hand[1] as double, closeTo(.5, .08));
+      await tester.tap(find.byKey(const Key('portrait-skin-tool-apply')));
+      await settle(tester);
+      expect(portraitWorkspaceLocal(tester), isNot(before));
+      await tester.tap(find.bySemanticsLabel('撤销'));
+      await settle(tester);
+      expect(portraitWorkspaceLocal(tester), before);
+    },
+    timeout: const Timeout(Duration(seconds: 45)),
+  );
 
   testWidgets(
     'Original portrait menu changes face enabled state and deletes only the selected face',

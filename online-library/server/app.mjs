@@ -13,6 +13,8 @@ import { renderReleaseDownloadError } from './release-download-error.mjs';
 import { createAppUsageRoutes } from './app-usage.mjs';
 import { createSupportRoutes } from './support.mjs';
 import { createSupportInbox } from './support-inbox.mjs';
+import { createActivationRoutes } from './activation.mjs';
+import { createAiRecipeRoutes } from './ai-recipes.mjs';
 
 const ADMIN_DIR = fileURLToPath(new URL('../admin/', import.meta.url));
 const MAX_UPLOAD = 4 * 1024 * 1024;
@@ -99,7 +101,7 @@ function browserOrigins(publicOrigin, additionalOrigins) {
   return origins;
 }
 
-export function createHandler({ store, storage, releaseStorage = storage, environmentId, publicBaseUrl, allowedBrowserOrigins = [], basePath = '/preset-library', secureCookies = true, adminDir = ADMIN_DIR, qqVerifier = null, challengeService = null, challengeSecret, trustedProxyHops = 0, trustedProxyAddresses, trustedForwardedProxyAddresses }) {
+export function createHandler({ store, storage, releaseStorage = storage, environmentId, publicBaseUrl, allowedBrowserOrigins = [], basePath = '/preset-library', secureCookies = true, adminDir = ADMIN_DIR, qqVerifier = null, challengeService = null, challengeSecret, trustedProxyHops = 0, trustedProxyAddresses, trustedForwardedProxyAddresses, activationSigningPrivateKey }) {
   const prefix = basePath.replace(/\/$/, '');
   const publicBase = new URL(publicBaseUrl);
   // Explicit browser entrypoints do not change canonical asset URLs or trust request Host headers.
@@ -119,6 +121,8 @@ export function createHandler({ store, storage, releaseStorage = storage, enviro
   const usageRoutes = createAppUsageRoutes({ store, trustedProxyHops, trustedProxyAddresses, trustedForwardedProxyAddresses });
   const supportRoutes = createSupportRoutes({ store, basePath });
   const supportInbox = createSupportInbox({ store, abuse: challenge, bearerToken, allowedOrigins });
+  const activation = createActivationRoutes({ store, signer: activationSigningPrivateKey, abuse: challenge, bearerToken, allowedOrigins });
+  const recipes = createAiRecipeRoutes({ store, storage, prefix, publicBase, allowedOrigins, bearerToken, abuse: challenge });
   const qqStatus = () => qqVerifier?.status() || { configured: false, provider: 'qq', message: 'QQ 登录尚未配置，请先申请 QQ 互联移动应用并配置 AppID。' };
   const sessionView = session => ({ authenticated: Boolean(session), user: session ? { username: session.username } : null,
     csrfToken: session?.csrf_token || '', catalogUrl, environmentId });
@@ -157,6 +161,8 @@ export function createHandler({ store, storage, releaseStorage = storage, enviro
       // CloudBase gateways may preserve the route prefix or strip it.
       if (prefix && (path === prefix || path.startsWith(prefix + '/'))) path = path.slice(prefix.length) || '/';
       const routeContext = { path, url, session: null, json, readBody, readJson };
+      if (await recipes.publicRoute(req, res, routeContext)) return;
+      if (await activation.publicRoute(req, res, routeContext)) return;
       if (await supportInbox.publicRoute(req, res, routeContext)) return;
       if (await supportRoutes.publicRoute(req, res, routeContext)) return;
       if (await usageRoutes.publicRoute(req, res, routeContext)) return;
@@ -321,6 +327,8 @@ export function createHandler({ store, storage, releaseStorage = storage, enviro
           } finally { release(); }
         }
         const adminContext = { ...routeContext, session };
+        if (await recipes.adminRoute(req, res, adminContext)) return;
+        if (await activation.adminRoute(req, res, adminContext)) return;
         if (await supportInbox.adminRoute(req, res, adminContext)) return;
         if (await supportRoutes.adminRoute(req, res, adminContext)) return;
         if (await usageRoutes.adminRoute(req, res, adminContext)) return;

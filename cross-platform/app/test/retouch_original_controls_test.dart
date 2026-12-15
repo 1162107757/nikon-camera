@@ -15,6 +15,129 @@ Widget host(Widget child, {double scale = 1}) => MaterialApp(
 
 void main() {
   testWidgets(
+    'Workbench portrait slider confirms taps and lets vertical scroll pass',
+    (tester) async {
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+      var starts = 0, commits = 0;
+      final updates = <double>[];
+      await tester.pumpWidget(
+        host(
+          Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(
+              width: 320,
+              height: 230,
+              child: ListView(
+                controller: controller,
+                children: [
+                  const SizedBox(height: 72),
+                  RetouchOriginalSlider(
+                    label: '眼下阴影',
+                    value: 0,
+                    min: 0,
+                    max: 100,
+                    useWorkbenchTheme: true,
+                    onTryChangeStart: (_) {
+                      starts++;
+                      return true;
+                    },
+                    onChanged: updates.add,
+                    onChangeEnd: (_) => commits++,
+                  ),
+                  const SizedBox(height: 400),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      final slider = find.byType(Slider);
+      final vertical = await tester.startGesture(tester.getCenter(slider));
+      await tester.pump(const Duration(milliseconds: 120));
+      await vertical.moveBy(const Offset(0, -50));
+      await vertical.moveBy(const Offset(0, -20));
+      await vertical.up();
+      await tester.pumpAndSettle();
+      expect(controller.offset, greaterThan(0));
+      expect(starts, 0);
+      expect(updates, isEmpty);
+      expect(commits, 0);
+
+      controller.jumpTo(0);
+      await tester.pump();
+      final track = tester.getRect(slider);
+      await tester.tapAt(track.center);
+      await tester.pump();
+      expect(starts, 1);
+      expect(updates.single, closeTo(50, 1));
+      expect(commits, 1);
+
+      await tester.dragFrom(track.center, const Offset(40, 0));
+      await tester.pumpAndSettle();
+      expect(starts, 2);
+      expect(updates.last, greaterThan(50));
+      expect(commits, 2);
+    },
+  );
+
+  testWidgets(
+    'Rejected portrait slider does not update, commit, or cancel another gesture',
+    (tester) async {
+      var owner = 0;
+      final updates = <int>[], commits = <int>[], cancels = <int>[];
+      Widget slider(int id) => RetouchOriginalSlider(
+        key: ValueKey(id),
+        label: '重复的提亮入口',
+        value: 25,
+        min: 0,
+        max: 100,
+        useWorkbenchTheme: true,
+        onTryChangeStart: (_) {
+          if (owner != 0) return false;
+          owner = id;
+          return true;
+        },
+        onChanged: (_) => updates.add(id),
+        onChangeEnd: (_) {
+          commits.add(id);
+          owner = 0;
+        },
+        onChangeCancel: () {
+          cancels.add(id);
+          owner = 0;
+        },
+      );
+
+      await tester.pumpWidget(host(Column(children: [slider(1), slider(2)])));
+      Offset center(int id) => tester.getCenter(
+        find.descendant(
+          of: find.byKey(ValueKey(id)),
+          matching: find.byType(Slider),
+        ),
+      );
+      final first = await tester.startGesture(center(1), pointer: 1);
+      await first.moveBy(const Offset(35, 0));
+      expect(owner, 1);
+      final second = await tester.startGesture(center(2), pointer: 2);
+      await second.moveBy(const Offset(35, 0));
+      await second.up();
+      expect(owner, 1);
+      expect(updates, everyElement(1));
+      expect(commits, isEmpty);
+      expect(cancels, isEmpty);
+      await first.up();
+      await tester.pumpAndSettle();
+      expect(commits, [1]);
+      expect(owner, 0);
+
+      await tester.tapAt(center(2));
+      await tester.pumpAndSettle();
+      expect(commits, [1, 2]);
+    },
+  );
+
+  testWidgets(
     'sibling slider-first release cannot revive a disabled photo tap',
     (tester) async {
       final probe = _SiblingEditingProbe();

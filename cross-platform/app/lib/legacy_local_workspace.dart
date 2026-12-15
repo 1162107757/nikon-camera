@@ -7,6 +7,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:path/path.dart' as p;
 
+import 'camera_workbench_layout.dart';
 import 'domain.dart';
 import 'editing_detail_preview.dart';
 import 'editing_viewport.dart';
@@ -255,8 +256,11 @@ class _LegacyBodyState extends State<_LegacyBody> {
 
   Future<void> choose() async {
     if (!editable || editor.tracking || editor.adjusting) return;
+    final anchorContext = chooserAnchor.currentContext ?? context;
+    final palette = WorkbenchColors.maybeOf(anchorContext);
     final value = await showMenu<String>(
-      context: context,
+      context: palette == null ? context : anchorContext,
+      color: palette?.surface,
       position: menuPosition(chooserAnchor),
       items: [
         for (var i = 0; i < editor.masks.length; i++)
@@ -287,8 +291,11 @@ class _LegacyBodyState extends State<_LegacyBody> {
   Future<void> more() async {
     if (!editable || editor.tracking || editor.adjusting) return;
     final selected = editor.mask ?? editor.clone;
+    final anchorContext = moreAnchor.currentContext ?? context;
+    final palette = WorkbenchColors.maybeOf(anchorContext);
     final value = await showMenu<String>(
-      context: context,
+      context: palette == null ? context : anchorContext,
+      color: palette?.surface,
       position: menuPosition(moreAnchor),
       items: [
         PopupMenuItem(
@@ -327,6 +334,11 @@ class _LegacyBodyState extends State<_LegacyBody> {
     }
   }
 
+  VoidCallback? get applyAction =>
+      editable && !editor.tracking && !editor.adjusting && preview.ready
+      ? () => finish(preview.result)
+      : null;
+
   Widget header() => SizedBox(
     height: 52,
     child: Row(
@@ -362,16 +374,7 @@ class _LegacyBodyState extends State<_LegacyBody> {
                 ),
                 padding: EdgeInsets.zero,
               ),
-              onPressed:
-                  editable &&
-                      !editor.tracking &&
-                      !editor.adjusting &&
-                      preview.ready
-                  ? () {
-                      final result = preview.result;
-                      finish(result);
-                    }
-                  : null,
+              onPressed: applyAction,
               child: const Text('应用', style: TextStyle(fontSize: 13)),
             ),
           ),
@@ -380,7 +383,10 @@ class _LegacyBodyState extends State<_LegacyBody> {
     ),
   );
 
-  Widget controls(double scale) {
+  Widget controls(double scale, {BuildContext? panelContext}) {
+    final palette = panelContext == null
+        ? null
+        : WorkbenchColors.maybeOf(panelContext);
     final m = editor.mask, c = editor.clone, parameter = editor.parameter;
     final sizeMaximum = m?['kind'] == 'radial'
         ? 1000.0
@@ -412,13 +418,18 @@ class _LegacyBodyState extends State<_LegacyBody> {
         ? '${value >= 0 ? '+' : ''}${value.round()}'
         : '${value.round()}';
     const labels = ['曝光', '冷暖', '饱和', '大小', '羽化'];
+    const tools = ['画笔', '径向', '渐变', '修复'];
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12),
+      padding: EdgeInsets.symmetric(horizontal: palette == null ? 12 : 10),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
+          if (palette != null) ...[
+            _workbenchGradientTools(palette),
+            const SizedBox(height: 4),
+          ],
           SizedBox(
-            height: 48,
+            height: palette == null ? 48 : 40,
             child: SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               child: Row(
@@ -426,21 +437,33 @@ class _LegacyBodyState extends State<_LegacyBody> {
                   for (var i = 0; i < 5; i++)
                     if ((i >= 3 || m != null) && !(i == 3 && editor.tool == 2))
                       SizedBox(
-                        width: 60 * math.min(1.4, scale),
-                        height: 48,
-                        child: TextButton(
-                          onPressed: editable
-                              ? () => editor.chooseParameter(i)
-                              : null,
-                          style: TextButton.styleFrom(
-                            padding: EdgeInsets.zero,
-                            foregroundColor: i == parameter
-                                ? workspaceYellow
-                                : workspaceMuted,
-                          ),
-                          child: Text(
-                            labels[i],
-                            style: const TextStyle(fontSize: 13),
+                        width:
+                            (palette == null ? 60 : 46) * math.min(1.4, scale),
+                        height: palette == null ? 48 : 40,
+                        child: Semantics(
+                          selected: i == parameter,
+                          child: TextButton(
+                            onPressed: editable
+                                ? () => editor.chooseParameter(i)
+                                : null,
+                            style: TextButton.styleFrom(
+                              padding: EdgeInsets.zero,
+                              foregroundColor: i == parameter
+                                  ? palette?.accent ?? workspaceYellow
+                                  : palette?.muted ?? workspaceMuted,
+                              backgroundColor: i == parameter
+                                  ? palette?.selection
+                                  : null,
+                              shape: palette == null
+                                  ? null
+                                  : RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(7),
+                                    ),
+                            ),
+                            child: Text(
+                              labels[i],
+                              style: const TextStyle(fontSize: 13),
+                            ),
                           ),
                         ),
                       ),
@@ -456,15 +479,16 @@ class _LegacyBodyState extends State<_LegacyBody> {
                   width: 48,
                   child: Text(
                     labels[parameter],
-                    style: const TextStyle(fontSize: 12),
+                    style: TextStyle(fontSize: 12, color: palette?.muted),
                   ),
                 ),
                 Expanded(
                   child: SliderTheme(
-                    data: SliderTheme.of(context).copyWith(
-                      activeTrackColor: workspaceYellow,
-                      inactiveTrackColor: const Color(0x66ffffff),
-                      thumbColor: Colors.white,
+                    data: SliderTheme.of(panelContext ?? context).copyWith(
+                      activeTrackColor: palette?.accent ?? workspaceYellow,
+                      inactiveTrackColor:
+                          palette?.line ?? const Color(0x66ffffff),
+                      thumbColor: palette?.accent ?? Colors.white,
                       trackHeight: 2,
                       thumbShape: const RoundSliderThumbShape(
                         enabledThumbRadius: 7,
@@ -495,33 +519,78 @@ class _LegacyBodyState extends State<_LegacyBody> {
                   child: Text(
                     readout,
                     textAlign: TextAlign.end,
-                    style: const TextStyle(fontSize: 12),
+                    style: TextStyle(fontSize: 12, color: palette?.muted),
                   ),
                 ),
               ],
             ),
           ),
-          SizedBox(
-            height: 72 + 28 * (scale - 1),
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  for (var i = 0; i < 4; i++)
-                    WorkspaceTool(
-                      icon: ['brush', 'radial', 'linear', 'clone'][i],
-                      tooltip: ['画笔', '径向', '渐变', '修复'][i],
-                      label: ['画笔', '径向', '渐变', '修复'][i],
-                      width: 64,
-                      height: 72 + 28 * (scale - 1),
-                      selected: editor.tool == i,
-                      onPressed: editable ? () => editor.selectTool(i) : null,
-                    ),
-                ],
+          if (palette == null)
+            SizedBox(
+              height: 72 + 28 * (scale - 1),
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    for (var i = 0; i < tools.length; i++)
+                      WorkspaceTool(
+                        icon: ['brush', 'radial', 'linear', 'clone'][i],
+                        tooltip: tools[i],
+                        label: tools[i],
+                        width: 64,
+                        height: 72 + 28 * (scale - 1),
+                        selected: editor.tool == i,
+                        onPressed: editable ? () => editor.selectTool(i) : null,
+                      ),
+                  ],
+                ),
               ),
             ),
-          ),
         ],
+      ),
+    );
+  }
+
+  Widget _workbenchGradientTools(WorkbenchColors palette) {
+    const labels = ['画笔', '径向', '线性', '修复'];
+    return Material(
+      color: palette.film,
+      borderRadius: BorderRadius.circular(9),
+      child: Padding(
+        padding: const EdgeInsets.all(3),
+        child: Row(
+          children: [
+            for (final (index, label) in labels.indexed)
+              Expanded(
+                child: Semantics(
+                  selected: editor.tool == index,
+                  child: TextButton(
+                    onPressed: editable ? () => editor.selectTool(index) : null,
+                    style: TextButton.styleFrom(
+                      foregroundColor: editor.tool == index
+                          ? palette.accent
+                          : palette.muted,
+                      backgroundColor: editor.tool == index
+                          ? palette.selection
+                          : null,
+                      minimumSize: const Size(0, 38),
+                      padding: const EdgeInsets.symmetric(horizontal: 2),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(7),
+                      ),
+                      textStyle: const TextStyle(fontSize: 12),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -712,92 +781,126 @@ class _LegacyBodyState extends State<_LegacyBody> {
     );
   }
 
-  Widget embeddedBody(BuildContext context) => LayoutBuilder(
-    builder: (context, box) {
-      final scale = math.max(
-        1.0,
-        MediaQuery.textScalerOf(context).scale(13) / 13,
-      );
-      final panel = SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            header(),
-            Row(
-              children: [
-                Expanded(
-                  child: TextButton(
-                    key: chooserAnchor,
-                    onPressed: editable ? choose : null,
-                    child: Text(
-                      selectionName,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
+  Widget _embeddedPanel(BuildContext panelContext) {
+    final palette = WorkbenchColors.maybeOf(panelContext);
+    final scale = math.max(
+      1.0,
+      MediaQuery.textScalerOf(panelContext).scale(13) / 13,
+    );
+    final body = SingleChildScrollView(
+      primary: palette == null ? null : false,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (palette == null) header(),
+          Row(
+            children: [
+              Expanded(
+                child: TextButton(
+                  key: chooserAnchor,
+                  onPressed: editable ? choose : null,
+                  child: Text(
+                    selectionName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
                 ),
-                WorkspaceTool(
-                  icon: 'add',
-                  tooltip: editor.tool == 3 ? '新建修复' : '新建蒙版',
-                  onPressed: editable && editor.canAdd
-                      ? editor.newSelection
-                      : null,
-                ),
-                WorkspaceTool(
-                  key: moreAnchor,
-                  icon: 'more',
-                  tooltip: '更多',
-                  onPressed: editable ? more : null,
-                ),
-              ],
-            ),
-            controls(scale),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                WorkspaceTool(
-                  icon: 'undo',
-                  tooltip: '撤销',
-                  onPressed: editable && editor.undo.isNotEmpty
-                      ? () => editor.history(false)
-                      : null,
-                ),
-                WorkspaceTool(
-                  icon: 'redo',
-                  tooltip: '重做',
-                  onPressed: editable && editor.redo.isNotEmpty
-                      ? () => editor.history(true)
-                      : null,
-                ),
-                WorkspaceTool(
-                  icon: 'fit',
-                  tooltip: '适合屏幕',
-                  onPressed: editable ? () => stage.currentState?.fit() : null,
-                ),
-                WorkspaceTool(
-                  icon: 'eye',
-                  tooltip: '显示蒙版',
-                  selected: overlay,
-                  onPressed: editable
-                      ? () => setState(() => overlay = !overlay)
-                      : null,
-                ),
-              ],
-            ),
-            Padding(
-              padding: const EdgeInsets.all(8),
-              child: Text(
-                editor.tool == 3 && !editor.sourceSet
-                    ? '点击选择取样位置'
-                    : preview.busy
-                    ? '预览中…'
-                    : '双指缩放与移动',
-                style: const TextStyle(color: workspaceMuted, fontSize: 12),
               ),
+              WorkspaceTool(
+                icon: 'add',
+                tooltip: editor.tool == 3 ? '新建修复' : '新建蒙版',
+                onPressed: editable && editor.canAdd
+                    ? editor.newSelection
+                    : null,
+              ),
+              WorkspaceTool(
+                key: moreAnchor,
+                icon: 'more',
+                tooltip: '更多',
+                onPressed: editable ? more : null,
+              ),
+            ],
+          ),
+          controls(scale, panelContext: palette == null ? null : panelContext),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              WorkspaceTool(
+                icon: 'undo',
+                tooltip: '撤销',
+                onPressed: editable && editor.undo.isNotEmpty
+                    ? () => editor.history(false)
+                    : null,
+              ),
+              WorkspaceTool(
+                icon: 'redo',
+                tooltip: '重做',
+                onPressed: editable && editor.redo.isNotEmpty
+                    ? () => editor.history(true)
+                    : null,
+              ),
+              WorkspaceTool(
+                icon: 'fit',
+                tooltip: '适合屏幕',
+                onPressed: editable ? () => stage.currentState?.fit() : null,
+              ),
+              WorkspaceTool(
+                icon: 'eye',
+                tooltip: '显示蒙版',
+                selected: overlay,
+                onPressed: editable
+                    ? () => setState(() => overlay = !overlay)
+                    : null,
+              ),
+            ],
+          ),
+          Padding(
+            padding: const EdgeInsets.all(8),
+            child: Text(
+              editor.tool == 3 && !editor.sourceSet
+                  ? '点击选择取样位置'
+                  : preview.busy
+                  ? '预览中…'
+                  : '双指缩放与移动',
+              style: TextStyle(
+                color: palette?.muted ?? workspaceMuted,
+                fontSize: 12,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (palette == null) return body;
+    return Column(
+      children: [
+        WorkbenchToolHeader(
+          title: switch (editor.tool) {
+            1 => '径向渐变',
+            2 => '线性渐变',
+            3 => '修复',
+            _ => '局部画笔',
+          },
+          actions: [
+            FilledButton(
+              key: const ValueKey('legacy-apply'),
+              onPressed: applyAction,
+              style: FilledButton.styleFrom(
+                minimumSize: const Size(48, 36),
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+              ),
+              child: const Text('应用'),
             ),
           ],
         ),
-      );
+        Expanded(child: body),
+      ],
+    );
+  }
+
+  Widget embeddedBody(BuildContext context) => LayoutBuilder(
+    builder: (context, box) {
+      final panel = Builder(builder: _embeddedPanel);
       final photo = imageStage();
       return config.embeddedLayoutBuilder?.call(context, photo, panel) ??
           Column(

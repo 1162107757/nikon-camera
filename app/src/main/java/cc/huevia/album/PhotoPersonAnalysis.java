@@ -15,6 +15,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.function.BooleanSupplier;
+import java.util.function.BiFunction;
 import org.tensorflow.lite.DataType;
 import org.tensorflow.lite.Interpreter;
 import org.tensorflow.lite.InterpreterApi;
@@ -28,8 +29,12 @@ public final class PhotoPersonAnalysis {
     }
     private static final java.util.LinkedHashMap<String,Result> CACHE=new java.util.LinkedHashMap<String,Result>(4,.75f,true){protected boolean removeEldestEntry(java.util.Map.Entry<String,Result> entry){return size()>4;}};
     public static Result analyze(Context context,Bitmap bitmap,BooleanSupplier cancel)throws IOException{
-        check(cancel);String key=key(bitmap,cancel);synchronized(CACHE){Result ready=CACHE.get(key);if(ready!=null)return ready;}
-        Result result=compute(context,bitmap,java.util.Collections.emptyList(),cancel);check(cancel);synchronized(CACHE){CACHE.put(key,result);}return result;
+        return analyze(context,bitmap,cancel,null);
+    }
+    public static Result analyze(Context context,Bitmap bitmap,BooleanSupplier cancel,
+            BiFunction<PhotoPortrait.Face,PhotoPortrait.SkinMask,PhotoPortrait.Face> withHair)throws IOException{
+        check(cancel);String key=key(bitmap,cancel)+(withHair==null?"":":hair");synchronized(CACHE){Result ready=CACHE.get(key);if(ready!=null)return ready;}
+        Result result=compute(context,bitmap,java.util.Collections.emptyList(),cancel,withHair);check(cancel);synchronized(CACHE){CACHE.put(key,result);}return result;
     }
     private static String key(Bitmap b,BooleanSupplier cancel)throws IOException{
         if(b==null||b.isRecycled())throw new IOException("人物照片无效。");
@@ -37,7 +42,8 @@ public final class PhotoPersonAnalysis {
     }
     private static final int INPUT=256,CLASSES=6;
     private PhotoPersonAnalysis(){}
-    private static Result compute(Context context,Bitmap analysis,List<PhotoPortrait.Face> knownFaces,BooleanSupplier cancel)throws IOException{
+    private static Result compute(Context context,Bitmap analysis,List<PhotoPortrait.Face> knownFaces,BooleanSupplier cancel,
+            BiFunction<PhotoPortrait.Face,PhotoPortrait.SkinMask,PhotoPortrait.Face> withHair)throws IOException{
         if(context==null||analysis==null||analysis.isRecycled()||cancel==null)throw new IllegalArgumentException("皮肤识别参数无效。");
         check(cancel);Bitmap sample=null;byte[] coverage,foreground;int size=PhotoPortrait.BodySkinMask.SIZE;
         try(Interpreter interpreter=new Interpreter(FaceSkinModel.load(context,cancel),new Interpreter.Options().setNumThreads(2).setUseNNAPI(false)
@@ -81,7 +87,7 @@ public final class PhotoPersonAnalysis {
         if(knownFaces!=null)for(PhotoPortrait.Face f:knownFaces)if(f!=null&&f.landmarks!=null)features.add(f);
         try{
             List<PhotoPortrait.Face> detected=PhotoPortraitDetection.detect(analysis,cancel);
-            if(!detected.isEmpty())features=new ArrayList<>(PhotoFaceSkinMask.refine(context,analysis,PhotoFaceLandmarks.refine(context,analysis,detected,cancel),cancel));
+            if(!detected.isEmpty())features=new ArrayList<>(PhotoFaceSkinMask.refine(context,analysis,PhotoFaceLandmarks.refine(context,analysis,detected,cancel),cancel,withHair));
         }catch(Exception|LinkageError|OutOfMemoryError optionalFailure){check(cancel);}
         check(cancel);
         if(!features.isEmpty())for(int y=0;y<size;y++){check(cancel);for(int x=0;x<size;x++){

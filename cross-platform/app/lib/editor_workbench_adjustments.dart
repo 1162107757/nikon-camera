@@ -28,28 +28,32 @@ class _WorkbenchAdjustmentPane extends StatefulWidget {
 }
 
 class _WorkbenchAdjustmentPaneState extends State<_WorkbenchAdjustmentPane> {
-  static const _sectionStorage = 'workbench-adjustment-section';
-  final _scroll = ScrollController();
-  _WorkbenchAdjustmentSection _section = _WorkbenchAdjustmentSection.light;
-  bool _restoredSection = false;
+  final _scrolls = <_WorkbenchAdjustmentSection, ScrollController>{};
+  late var _section =
+      _controller?._adjustmentSection ?? _WorkbenchAdjustmentSection.light;
   int? _dragging;
 
   _EditorPageState get editor => widget.editor;
+  EditorWorkbenchController? get _controller =>
+      editor.widget.workbench?.controller;
 
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (_restoredSection) return;
-    _restoredSection = true;
-    final saved = PageStorage.maybeOf(context)
-        ?.readState(context, identifier: _sectionStorage);
-    if (saved is _WorkbenchAdjustmentSection) _section = saved;
-  }
+  ScrollController _scrollFor(_WorkbenchAdjustmentSection section) =>
+      _scrolls.putIfAbsent(section, () {
+        final scroll = ScrollController(
+          initialScrollOffset: _controller?._adjustmentOffsets[section] ?? 0,
+          keepScrollOffset: false,
+        );
+        scroll.addListener(() {
+          if (scroll.hasClients) {
+            _controller?._adjustmentOffsets[section] = scroll.offset;
+          }
+        });
+        return scroll;
+      });
 
   void _selectSection(_WorkbenchAdjustmentSection section) {
     if (_section == section || _dragging != null) return;
-    PageStorage.maybeOf(context)
-        ?.writeState(context, section, identifier: _sectionStorage);
+    _controller?._adjustmentSection = section;
     setState(() => _section = section);
   }
 
@@ -84,13 +88,16 @@ class _WorkbenchAdjustmentPaneState extends State<_WorkbenchAdjustmentPane> {
 
   @override
   void dispose() {
-    _scroll.dispose();
+    for (final scroll in _scrolls.values) {
+      scroll.dispose();
+    }
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    final scroll = _scrollFor(_section);
     final parameters = {
       for (final row
           in (editor.widget.state.core.schema['parameters'] as List? ?? []).map(
@@ -100,24 +107,36 @@ class _WorkbenchAdjustmentPaneState extends State<_WorkbenchAdjustmentPane> {
     };
     final values = editor.adjustmentRecipe.values;
     final canUseTools = editor.toolsEnabled && _dragging == null;
-    final canChooseScope = canUseTools ? editor.showRegionScope : null;
+    final advanced = _section == _WorkbenchAdjustmentSection.advanced;
+    final scope = _tool(
+      '调节范围：${editor.adjustmentScope}',
+      Icons.crop_free_rounded,
+      colors,
+      canUseTools ? editor.showRegionScope : null,
+      key: editor.scopeAnchor,
+    );
     return ScrollConfiguration(
       behavior: ScrollConfiguration.of(context)
           .copyWith(overscroll: false, scrollbars: false),
       child: Column(
         children: [
           _sectionPicker(context, colors),
+          if (advanced)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+              child: scope,
+            ),
           Expanded(
             child: ClipRect(
               key: const Key('workbench-adjustment-viewport'),
               child: Scrollbar(
                 key: const Key('workbench-adjustment-scroll'),
-                controller: _scroll,
+                controller: scroll,
                 radius: const Radius.circular(3),
                 thickness: 3,
                 child: SingleChildScrollView(
                   key: PageStorageKey('workbench-adjustment-${_section.name}'),
-                  controller: _scroll,
+                  controller: scroll,
                   primary: false,
                   clipBehavior: Clip.hardEdge,
                   padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
@@ -143,17 +162,11 @@ class _WorkbenchAdjustmentPaneState extends State<_WorkbenchAdjustmentPane> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          if (editor.selectedRegionId != null) ...[
-                            _tool(
-                              '调节范围：${editor.adjustmentScope}',
-                              Icons.crop_free_rounded,
-                              colors,
-                              canChooseScope,
-                              key: editor.scopeAnchor,
-                            ),
+                          if (!advanced && editor.selectedRegionId != null) ...[
+                            scope,
                             const SizedBox(height: 6),
                           ],
-                          if (_section == _WorkbenchAdjustmentSection.advanced)
+                          if (advanced)
                             _advancedTools(colors, canUseTools)
                           else
                             for (final index in _section.parameters)
@@ -266,48 +279,78 @@ class _WorkbenchAdjustmentPaneState extends State<_WorkbenchAdjustmentPane> {
   Widget _advancedTools(ColorScheme colors, bool enabled) {
     return LayoutBuilder(
       builder: (context, bounds) {
-        const gap = 6.0;
-        final labelsWidth = MediaQuery.textScalerOf(context).scale(12) * 3;
-        final columns = bounds.maxWidth >= 2 * (labelsWidth + 66) ? 2 : 1;
+        const gap = 4.0;
+        final minWidth = math.max(
+          64.0,
+          MediaQuery.textScalerOf(context).scale(11) * 3 + 16,
+        );
+        final columns = ((bounds.maxWidth + gap) / (minWidth + gap))
+            .floor()
+            .clamp(1, 3);
         final width = (bounds.maxWidth - gap * (columns - 1)) / columns;
         return Wrap(
           spacing: gap,
           runSpacing: gap,
           children: [
-            for (final (label, icon, action)
-                in <(String, IconData, VoidCallback)>[
-                  (
-                    '曲线',
-                    Icons.show_chart_rounded,
-                    () => editor.advancedTool(5),
-                  ),
-                  ('HSL', Icons.tune_rounded, () => editor.advancedTool(6)),
-                  ('调色盘', Icons.palette_outlined, () => editor.advancedTool(2)),
-                  ('去灰', Icons.deblur_rounded, () => editor.advancedTool(7)),
-                  (
-                    '局部',
-                    Icons.filter_center_focus_rounded,
-                    editor.editSelection,
-                  ),
-                  (
-                    '修补',
-                    Icons.healing_outlined,
-                    () => editor.openRetouch(patch: true),
-                  ),
-                ])
+            for (final (index, label, action) in <(int, String, VoidCallback)>[
+              for (final index in [
+                -5,
+                -6,
+                -2,
+                -7,
+                ...EditorAdjustmentGroup.local.items,
+              ])
+                (
+                  index,
+                  editorMenuSpecialLabels[index]!,
+                  () => editor.openEditorMenuTool(index),
+                ),
+              (-9, '修补', () => editor.openRetouch(patch: true)),
+            ])
               SizedBox(
                 width: width,
-                child: _tool(label, icon, colors, enabled ? action : null),
-              ),
-            if (editor.selectedRegionId == null)
-              SizedBox(
-                width: bounds.maxWidth,
-                child: _tool(
-                  '调节范围',
-                  Icons.crop_free_rounded,
-                  colors,
-                  enabled ? editor.showRegionScope : null,
-                  key: editor.scopeAnchor,
+                child: Semantics(
+                  button: true,
+                  enabled: enabled,
+                  child: InkWell(
+                    key: ValueKey('workbench-advanced-tool-$index'),
+                    onTap: enabled ? action : null,
+                    borderRadius: BorderRadius.circular(8),
+                    child: Ink(
+                      decoration: BoxDecoration(
+                        color: colors.surfaceContainer,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 4,
+                        vertical: 8,
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          HueIcon(
+                            editorAdvancedToolIcon(index),
+                            size: 19,
+                            color: enabled
+                                ? colors.primary
+                                : colors.onSurfaceVariant,
+                          ),
+                          const SizedBox(height: 5),
+                          Text(
+                            label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: enabled
+                                  ? colors.onSurface
+                                  : colors.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 ),
               ),
           ],
@@ -345,6 +388,7 @@ class _WorkbenchAdjustmentPaneState extends State<_WorkbenchAdjustmentPane> {
             Tooltip(
               message: '点击输入数值，长按恢复此项',
               child: InkWell(
+                key: ValueKey('workbench-adjustment-value-$index'),
                 onTap: canTapLabel
                     ? () => editor.exactParameter(parameter)
                     : null,
@@ -353,26 +397,37 @@ class _WorkbenchAdjustmentPaneState extends State<_WorkbenchAdjustmentPane> {
                     ? () => editor.resetAdjustment(index)
                     : null,
                 borderRadius: BorderRadius.circular(6),
-                child: Ink(
-                  decoration: BoxDecoration(
-                    color: value == 0
-                        ? colors.surfaceContainer
-                        : colors.primaryContainer,
-                    borderRadius: BorderRadius.circular(6),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(
+                    minWidth: 48,
+                    minHeight: 36,
                   ),
-                  padding: const EdgeInsets.symmetric(
-                    vertical: 3,
-                    horizontal: 7,
-                  ),
-                  child: Text(
-                    editor.parameterValue(parameter, value),
-                    style: TextStyle(
-                      fontFamily: 'monospace',
-                      fontSize: 12,
-                      fontWeight: FontWeight.w500,
-                      color: value == 0
-                          ? colors.onSurfaceVariant
-                          : colors.onPrimaryContainer,
+                  child: Align(
+                    alignment: AlignmentDirectional.centerEnd,
+                    widthFactor: 1,
+                    heightFactor: 1,
+                    child: Ink(
+                      decoration: BoxDecoration(
+                        color: value == 0
+                            ? colors.surfaceContainer
+                            : colors.primaryContainer,
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      padding: const EdgeInsets.symmetric(
+                        vertical: 3,
+                        horizontal: 7,
+                      ),
+                      child: Text(
+                        editor.parameterValue(parameter, value),
+                        style: TextStyle(
+                          fontFamily: 'monospace',
+                          fontSize: 12,
+                          fontWeight: FontWeight.w500,
+                          color: value == 0
+                              ? colors.onSurfaceVariant
+                              : colors.onPrimaryContainer,
+                        ),
+                      ),
                     ),
                   ),
                 ),

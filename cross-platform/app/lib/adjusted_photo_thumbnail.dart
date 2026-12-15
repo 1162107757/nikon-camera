@@ -12,7 +12,7 @@ import 'domain.dart';
 class _ThumbnailFrame {
   const _ThumbnailFrame(this.bytes, [this.edge = 512]);
   final Uint8List? bytes;
-  final int edge;
+  final int? edge;
 }
 
 /// Bounded, read-only work for visible thumbnails. No originals are imported,
@@ -58,10 +58,12 @@ class _ThumbnailCache {
     required AppState state,
     required String owner,
     required Photo photo,
+    required Photo? aiResult,
     required Json? recipe,
     required String key,
     required String job,
     required int edge,
+    required bool fullFrame,
     required bool Function() current,
   }) {
     final result = tail.then((_) async {
@@ -71,27 +73,49 @@ class _ThumbnailCache {
       if (!current()) return null;
       final hit = cached(key, owner);
       if (hit != null) return hit;
-      final saved = await state.core.call('draft.load', {
+      Future<Json> draft(Photo input) => state.core.call('draft.load', {
         'owner': owner,
-        'path': photo.path,
+        'path': input.path,
       }, job);
+      var input = photo;
+      var saved = await draft(photo);
       if (!current()) return null;
+      final sourceSha = saved['sourceSha'];
+      if (aiResult != null &&
+          sourceSha is String &&
+          state.activeAiResult(photo, owner, sourceSha: sourceSha)?.path ==
+              aiResult.path) {
+        // A replacement is a new editing base. Only its own draft applies.
+        input = aiResult;
+        saved = await draft(input);
+        if (!current()) return null;
+      }
       final settings =
           recipe ?? (saved['recipe'] == null ? null : object(saved['recipe']));
       Uint8List? image;
-      if (settings != null) {
+      final rawOriginal =
+          fullFrame && input.info['raw'] == true && settings == null;
+      if (settings != null || rawOriginal || input != photo) {
         final sha = saved['sourceSha'];
         if (sha is! String || !RegExp(r'^[a-f0-9]{64}$').hasMatch(sha)) {
           throw const AppFailure('调整预览的原图身份无效。');
         }
-        final rendered = await state.core.call('media.reviewPreview', {
-          'owner': owner,
-          'path': photo.path,
-          'recipe': settings,
-          'maxEdge': edge,
-          'snapshot': true,
-          'expectedSourceSha': sha,
-        }, job);
+        final Json rendered;
+        try {
+          rendered = await state.core.call('media.reviewPreview', {
+            'owner': owner,
+            'path': input.path,
+            'recipe': settings ?? Recipe().data,
+            'maxEdge': edge,
+            'snapshot': true,
+            'expectedSourceSha': sha,
+          }, job);
+        } on AppFailure {
+          // A RAW without a full camera JPEG can still have a usable catalog
+          // preview. Never substitute that for a saved edit.
+          if (!rawOriginal || !current()) rethrow;
+          return const _ThumbnailFrame(null);
+        }
         final file = rendered['path'];
         if (file is! String ||
             !p.isAbsolute(file) ||
@@ -116,7 +140,9 @@ class _ThumbnailCache {
         }
       }
       if (!current() || this.owner != owner) return null;
-      final frame = _ThumbnailFrame(image, edge);
+      // Native previews already respect the requested long edge. Specifying
+      // only cacheWidth would enlarge portrait frames beyond that bound.
+      final frame = _ThumbnailFrame(image, fullFrame ? null : edge);
       evict(key);
       frames[key] = frame;
       bytes += image?.length ?? 0;
@@ -140,6 +166,8 @@ class AdjustedPhotoThumbnail extends StatefulWidget {
     this.recipe,
     this.owner,
     this.edge = 512,
+    this.fit = BoxFit.cover,
+    this.useSourceDraft = false,
   });
   final AppState state;
   final Json row;
@@ -148,6 +176,9 @@ class AdjustedPhotoThumbnail extends StatefulWidget {
   final Json? recipe;
   final String? owner;
   final int edge;
+  final BoxFit fit;
+  // The workbench saves its draft on the camera original, even for RAW.
+  final bool useSourceDraft;
   @override
   State<AdjustedPhotoThumbnail> createState() => _AdjustedPhotoThumbnailState();
 }
@@ -246,12 +277,23 @@ class _AdjustedPhotoThumbnailState extends State<AdjustedPhotoThumbnail> {
         widget.row,
       );
     }
-    if (photo?.info['raw'] == true) {
-      photo = widget.state.workingPhotoFor(photo!);
+    Photo? aiResult;
+    if (photo != null && !widget.useSourceDraft) {
+      // Explicit recipes describe a particular source, not the album's edit.
+      if (widget.recipe == null) {
+        aiResult = widget.state.activeAiResult(photo, owner);
+      }
+      if (aiResult == null && photo.info['raw'] == true) {
+        photo = widget.state.workingPhotoFor(photo);
+        if (photo != null && widget.recipe == null) {
+          aiResult = widget.state.activeAiResult(photo, owner);
+        }
+      }
     }
     if (photo == null) {
       retire();
       identity = null;
+      failed = false;
       frame = const _ThumbnailFrame(null);
       return;
     }
@@ -267,8 +309,11 @@ class _AdjustedPhotoThumbnailState extends State<AdjustedPhotoThumbnail> {
             jsonEncode([
               owner,
               photo.path,
+              aiResult?.path,
               widget.state.core.editRevision.value,
               widget.edge,
+              widget.fit.name,
+              widget.useSourceDraft,
               recipeKey,
             ]),
           ),
@@ -276,8 +321,9 @@ class _AdjustedPhotoThumbnailState extends State<AdjustedPhotoThumbnail> {
         .toString();
     if (identity == key) return;
     retire();
-    if (source != photo.path || expectedOwner != owner) frame = null;
-    source = photo.path;
+    final displayPath = aiResult?.path ?? photo.path;
+    if (source != displayPath || expectedOwner != owner) frame = null;
+    source = displayPath;
     expectedOwner = owner;
     identity = key;
     failed = false;
@@ -303,10 +349,12 @@ class _AdjustedPhotoThumbnailState extends State<AdjustedPhotoThumbnail> {
             state: widget.state,
             owner: owner,
             photo: photo,
+            aiResult: aiResult,
             recipe: frozenRecipe,
             key: key,
             job: currentJob,
             edge: widget.edge,
+            fullFrame: widget.fit == BoxFit.contain,
             current: current,
           )
           .then(
@@ -358,13 +406,15 @@ class _AdjustedPhotoThumbnailState extends State<AdjustedPhotoThumbnail> {
     if (bytes != null) {
       return Image.memory(
         bytes,
-        fit: BoxFit.cover,
+        fit: widget.fit,
         gaplessPlayback: true,
-        cacheWidth: widget.edge,
+        cacheWidth: frame!.edge,
         errorBuilder: (_, _, _) => retry(),
       );
     }
-    if (frame != null || !active) return widget.original;
+    if (frame != null || !active && !widget.useSourceDraft) {
+      return widget.original;
+    }
     return const Center(child: Icon(Icons.photo_outlined));
   }
 }

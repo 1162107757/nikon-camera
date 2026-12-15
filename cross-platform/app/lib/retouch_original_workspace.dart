@@ -3,7 +3,7 @@ part of 'retouch_workspace.dart';
 // Layout, labels and dimensions follow PhotoPortraitDialog / PhotoWorkspaceUi.
 extension _OriginalPortraitWorkspace on _RetouchWorkspaceState {
   String get currentOverlayKey =>
-      '${data?['localData']}|$selected|${tab == 1 && (skinParameter != 'tone' || tonePerFace != true)}|${editingRegionId ?? ''}';
+      '${data?['localData']}|$selected|${tab == 1 && (skinParameter != 'tone' || tonePerFace != true)}|${editingRegionId ?? ''}|${skinSession?.tool}|${skinSession?.view}';
   void clearPortraitOverlay() {
     portraitOverlayRevision++;
     if (portraitOverlayJob != null) {
@@ -22,6 +22,9 @@ extension _OriginalPortraitWorkspace on _RetouchWorkspaceState {
         !showOverlay ||
         tab == 2 ||
         photoSampling ||
+        skinToolPicking ||
+        skinSession?.tool == _PortraitSkinTool.tone ||
+        skinSession?.view == _SkinSelectionView.hidden ||
         comparing ||
         data == null) {
       clearPortraitOverlay();
@@ -43,8 +46,13 @@ extension _OriginalPortraitWorkspace on _RetouchWorkspaceState {
         if (editingRegionId?.isNotEmpty == true) 'regionId': editingRegionId,
         if (tonePerFace != null) 'tonePerFace': tonePerFace,
         'mode': 'overlay',
+        ...portraitImageSize,
         'index': faces.isEmpty ? -1 : selected,
-        'global': tab == 1 && (skinParameter != 'tone' || tonePerFace != true),
+        'global':
+            skinToolActive ||
+            tab == 1 && (skinParameter != 'tone' || tonePerFace != true),
+        if (skinSession?.tool == _PortraitSkinTool.selection)
+          'appearance': skinSession!.view.name,
       }, id);
       if (!current ||
           token != portraitOverlayRevision ||
@@ -725,15 +733,16 @@ extension _OriginalPortraitWorkspace on _RetouchWorkspaceState {
       keepFitOnResize: widget.workbench,
       // Drawing has priority in PhotoStage; a normal zoomed image remains draggable.
       singleFingerPan: true,
-      navigationEnabled: !photoSampling,
+      navigationEnabled: !photoSampling && !skinToolPicking,
       drawing:
           brushRadiusStart == null &&
           !busy &&
           !choosingGroup &&
-          (manual ||
+          (skinToolDrawing ||
+              manual ||
               (tab == 0 && faceMode == 1 && selectionBrush > 0) ||
               (tab == 2 && showOverlay)),
-      tapSlop: photoSampling
+      tapSlop: photoSampling || skinToolPicking
           ? 24
           : healMode
           ? 20
@@ -762,7 +771,7 @@ extension _OriginalPortraitWorkspace on _RetouchWorkspaceState {
               !busy &&
               !comparing &&
               !photoSampling &&
-              points.isEmpty &&
+              (points.isEmpty || skinToolDrawing) &&
               lightStart == null &&
               scalarStart == null)
             IgnorePointer(
@@ -776,7 +785,8 @@ extension _OriginalPortraitWorkspace on _RetouchWorkspaceState {
             child: CustomPaint(
               painter: _RetouchOverlay(
                 faces:
-                    showOverlay &&
+                    !skinToolActive &&
+                        showOverlay &&
                         !comparing &&
                         !photoSampling &&
                         !choosingGroup &&
@@ -784,7 +794,7 @@ extension _OriginalPortraitWorkspace on _RetouchWorkspaceState {
                     ? faces
                     : [],
                 selected: selected,
-                points: points.toList(),
+                points: skinToolActive ? [] : points.toList(),
                 radius: radius,
                 body: tab == 2 && showOverlay && !comparing
                     ? bodyGestureDraft ?? area
@@ -800,6 +810,21 @@ extension _OriginalPortraitWorkspace on _RetouchWorkspaceState {
               ),
             ),
           ),
+          if (!comparing && skinToolDrawing && points.isNotEmpty)
+            IgnorePointer(
+              child: CustomPaint(
+                painter: _PortraitSkinBrushPainter(
+                  points.toList(),
+                  skinSession!.radius,
+                  erase: skinSession!.brush == _SkinSelectionBrush.erase,
+                ),
+              ),
+            ),
+          if (!comparing &&
+              skinSession?.tool == _PortraitSkinTool.tone &&
+              skinSession!.showParts &&
+              !skinToolPicking)
+            buildTonePartMarks(),
         ],
       ),
     );
@@ -819,8 +844,10 @@ extension _OriginalPortraitWorkspace on _RetouchWorkspaceState {
     originalGestureLocal = data!['localData'] as String;
     originalGestureFace = selected;
     originalGestureTool = bodyTool;
-    originalGestureRadius = radius;
-    if (manual || (tab == 0 && faceMode == 1 && selectionBrush > 0)) {
+    originalGestureRadius = skinToolDrawing ? skinSession!.radius : radius;
+    if (skinToolDrawing ||
+        manual ||
+        (tab == 0 && faceMode == 1 && selectionBrush > 0)) {
       refreshPortrait(() {
         points.clear();
         points.add(at);
@@ -943,7 +970,16 @@ extension _OriginalPortraitWorkspace on _RetouchWorkspaceState {
       endOriginalScalar();
       return;
     }
-    if (adding && path.isNotEmpty) {
+    if (skinToolDrawing && path.isNotEmpty) {
+      await perform(
+        'media.retouchChange',
+        skinRequest('skinSelection', {
+          'points': path.expand((point) => [point.dx, point.dy]).toList(),
+          'radius': originalGestureRadius,
+          'erase': skinSession!.brush == _SkinSelectionBrush.erase,
+        }),
+      );
+    } else if (adding && path.isNotEmpty) {
       final start = path.first, end = path.last;
       var cx = (start.dx + end.dx) / 2,
           cy = (start.dy + end.dy) / 2,
@@ -982,6 +1018,10 @@ extension _OriginalPortraitWorkspace on _RetouchWorkspaceState {
         comparing ||
         compareWanted ||
         brushRadiusStart != null) {
+      return;
+    }
+    if (skinToolActive) {
+      if (skinToolPicking) unawaited(pickPortraitSkinPoint(at));
       return;
     }
     if (photoSampling) {
@@ -1039,21 +1079,86 @@ extension _OriginalPortraitWorkspace on _RetouchWorkspaceState {
     }());
   }
 
-  void beginOriginalLight() {
-    if (busy ||
-        !current ||
-        chosen['enabled'] == false ||
-        data == null ||
-        scalarStart != null ||
-        lightStart != null) {
-      return;
-    }
+  static const _directionalFill = 30;
+
+  bool get _hasDirectionalFill =>
+      (chosen['FILL'] as num? ?? 0) > 0 ||
+      (chosen['NATURAL'] as num? ?? 0) >= 4 ||
+      (skin['NATURAL'] as num? ?? 0) >= 4;
+
+  Json _withDirectionalFill(Json values) {
+    if (_hasDirectionalFill) return values;
+    final changed = ['LIGHT_X', 'LIGHT_Y'].any(
+      (key) => values.containsKey(key) && values[key] != (chosen[key] ?? 0),
+    );
+    return changed ? {...values, 'FILL': _directionalFill} : values;
+  }
+
+  bool get canStartOriginalLight =>
+      canStartOriginalScalar && faces.isNotEmpty && chosen['enabled'] != false;
+
+  bool beginOriginalLight(Object owner) {
+    if (!canStartOriginalLight) return false;
     lightStart = data;
+    lightOwner = owner;
     detailInvalidation.value++;
     lightFrameStart = frame;
     clearPortraitOverlay();
     lightTarget = selected;
     lightEnded = lightCancelled = false;
+    return true;
+  }
+
+  Widget originalLightDirection({bool workbench = false}) {
+    final owner = Object(), epoch = operationEpoch;
+    bool ownsGesture() =>
+        operationCurrent(epoch) && identical(lightOwner, owner);
+    final missingFace = faces.isEmpty
+        ? '请先识别人脸或手动添加人脸'
+        : chosen['enabled'] == false
+        ? '请先启用当前人脸'
+        : null;
+    final hint =
+        missingFace ??
+        (lightEnded && lightStart != null ? '正在生成补光预览…' : null) ??
+        (lightStart == null ? originalScalarUnavailableReason : null) ??
+        (_hasDirectionalFill
+            ? '拖动光点调整补光方向'
+            : '调整方向会开启 $_directionalFill% 柔光补光');
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        RetouchOriginalLightPad(
+          x: (chosen['LIGHT_X'] as num?)?.toDouble() ?? 0,
+          y: (chosen['LIGHT_Y'] as num?)?.toDouble() ?? 0,
+          onChanged: canStartOriginalLight
+              ? (value) {
+                  if (ownsGesture()) updateOriginalLight(value);
+                }
+              : null,
+          onTryChangeStart: () =>
+              operationCurrent(epoch) && beginOriginalLight(owner),
+          onChangeEnd: () {
+            if (ownsGesture()) endOriginalLight();
+          },
+          onCancel: () {
+            if (ownsGesture()) endOriginalLight(cancel: true);
+          },
+        ),
+        Builder(
+          builder: (context) => Text(
+            hint,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 11,
+              color: workbench
+                  ? Theme.of(context).colorScheme.onSurfaceVariant
+                  : retouchOriginalMuted,
+            ),
+          ),
+        ),
+      ],
+    );
   }
 
   void updateOriginalLight(Offset value) {
@@ -1082,7 +1187,10 @@ extension _OriginalPortraitWorkspace on _RetouchWorkspaceState {
         await perform('media.retouchChange', {
           'action': 'face',
           'index': lightTarget,
-          'value': {'LIGHT_X': value.dx.round(), 'LIGHT_Y': value.dy.round()},
+          'value': _withDirectionalFill({
+            'LIGHT_X': value.dx.round(),
+            'LIGHT_Y': value.dy.round(),
+          }),
         }, remember: false);
         if (!operationCurrent(epoch)) break;
         if (error != null) {
@@ -1114,15 +1222,20 @@ extension _OriginalPortraitWorkspace on _RetouchWorkspaceState {
     final epoch = operationEpoch;
     final before = lightStart;
     if (before == null || !operationCurrent(epoch)) return;
-    await finishGesturePreview(
-      before,
-      lightFrameStart,
-      cancelled: () => lightCancelled,
-      remember: true,
-    );
+    if (before['localData'] != data?['localData']) {
+      await finishGesturePreview(
+        before,
+        lightFrameStart,
+        cancelled: () => lightCancelled,
+        remember: true,
+      );
+    }
     if (!operationCurrent(epoch)) return;
-    lightStart = lightFrameStart = null;
-    lightPending = null;
+    refreshPortrait(() {
+      lightStart = lightFrameStart = null;
+      lightPending = null;
+      lightOwner = null;
+    });
     unawaited(refreshPortraitOverlay());
   }
 
@@ -1733,14 +1846,15 @@ extension _OriginalPortraitWorkspace on _RetouchWorkspaceState {
     ),
   );
 
-  void beginOriginalScalar(String key) {
-    if (busy ||
-        !current ||
-        data == null ||
-        scalarStart != null ||
-        lightStart != null) {
-      return;
-    }
+  bool get canStartOriginalScalar =>
+      current &&
+      data != null &&
+      !busy &&
+      scalarStart == null &&
+      lightStart == null;
+
+  bool beginOriginalScalar(String key, {Object? owner}) {
+    if (!canStartOriginalScalar) return false;
     scalarStart = data;
     detailInvalidation.value++;
     scalarFrameStart = frame;
@@ -1748,8 +1862,13 @@ extension _OriginalPortraitWorkspace on _RetouchWorkspaceState {
     scalarRemember = tonePreviewStart == null;
     scalarWork = null;
     scalarKey = key;
+    scalarOwner = owner;
     scalarEnded = scalarCancelled = false;
+    return true;
   }
+
+  String? get originalScalarUnavailableReason =>
+      busy || scalarStart != null || lightStart != null ? '正在处理，请稍候' : null;
 
   void updateOriginalScalar(String key, Json request) {
     if (!current ||
@@ -1817,8 +1936,11 @@ extension _OriginalPortraitWorkspace on _RetouchWorkspaceState {
       remember: scalarRemember,
     );
     if (!operationCurrent(epoch)) return;
-    scalarStart = scalarFrameStart = scalarPending = null;
-    scalarKey = null;
+    refreshPortrait(() {
+      scalarStart = scalarFrameStart = scalarPending = null;
+      scalarKey = null;
+      scalarOwner = null;
+    });
     unawaited(refreshPortraitOverlay());
   }
 
@@ -1833,13 +1955,20 @@ extension _OriginalPortraitWorkspace on _RetouchWorkspaceState {
     bool permitted = true,
   }) {
     final epoch = operationEpoch;
-    final identity = '$action-$key-$selected-$bodyTool';
+    final face = selected, tool = bodyTool;
+    final identity = '$action-$key-$face-$tool';
+    final owner = Object();
+    final faceUnavailable = action != 'face'
+        ? null
+        : faces.isEmpty
+        ? '请先识别人脸或手动添加人脸'
+        : chosen['enabled'] == false
+        ? '请先启用当前人脸'
+        : null;
     final enabled =
-        permitted &&
-        current &&
-        (!busy || scalarKey == identity) &&
-        (scalarStart == null || scalarKey == identity) &&
-        (action != 'face' || (faces.isNotEmpty && chosen['enabled'] != false));
+        permitted && faceUnavailable == null && canStartOriginalScalar;
+    bool ownsGesture() =>
+        operationCurrent(epoch) && identical(scalarOwner, owner);
     final value =
         (((source[key] as num?)?.toDouble() ?? 0) * (fraction ? 100 : 1)).clamp(
           min,
@@ -1847,36 +1976,37 @@ extension _OriginalPortraitWorkspace on _RetouchWorkspaceState {
         );
     Json request(double v) => {
       'action': action,
-      if (action == 'face') 'index': selected,
+      if (action == 'face') 'index': face,
       'value': {
-        if (action == 'body') 'tool': bodyTool,
-        key: fraction ? v / 100 : v.round(),
+        if (action == 'body') 'tool': tool,
+        ..._withDirectionalFill({key: fraction ? v / 100 : v.round()}),
       },
     };
     return RetouchOriginalSlider(
       key: ValueKey('original-$identity'),
       useWorkbenchTheme: workbenchPortraitLayout,
+      unavailableReason: faceUnavailable ?? originalScalarUnavailableReason,
       label: label,
       value: value,
       min: min,
       max: max,
-      onChangeStart: (_) {
-        if (operationCurrent(epoch)) beginOriginalScalar(identity);
-      },
+      onTryChangeStart: (_) =>
+          operationCurrent(epoch) &&
+          beginOriginalScalar(identity, owner: owner),
       onChanged: enabled
           ? (v) {
-              if (operationCurrent(epoch)) {
+              if (ownsGesture()) {
                 updateOriginalScalar(identity, request(v));
               }
             }
           : null,
       onChangeEnd: (v) {
-        if (!operationCurrent(epoch)) return;
+        if (!ownsGesture()) return;
         updateOriginalScalar(identity, request(v));
         endOriginalScalar();
       },
       onChangeCancel: () {
-        if (operationCurrent(epoch)) endOriginalScalar(cancel: true);
+        if (ownsGesture()) endOriginalScalar(cancel: true);
       },
     );
   }
@@ -1921,20 +2051,7 @@ extension _OriginalPortraitWorkspace on _RetouchWorkspaceState {
         ),
     if (faceMode == 0 &&
         ['FILL', 'LIGHT_X', 'LIGHT_Y'].contains(faceParameter)) ...[
-      RetouchOriginalLightPad(
-        x: (chosen['LIGHT_X'] as num?)?.toDouble() ?? 0,
-        y: (chosen['LIGHT_Y'] as num?)?.toDouble() ?? 0,
-        onChanged:
-            !current ||
-                faces.isEmpty ||
-                chosen['enabled'] == false ||
-                (busy && !lightRunning)
-            ? null
-            : updateOriginalLight,
-        onChangeStart: beginOriginalLight,
-        onChangeEnd: () => endOriginalLight(),
-        onCancel: () => endOriginalLight(cancel: true),
-      ),
+      originalLightDirection(),
       Row(
         children: [
           for (final f in [('光源左右', 'LIGHT_X'), ('光源上下', 'LIGHT_Y')])
@@ -2081,6 +2198,8 @@ extension _OriginalPortraitWorkspace on _RetouchWorkspaceState {
 
   List<Widget> originalSkinControls() => [
     if (widget.menuLayout) originalSkinToolRail(),
+    if (editingRegionId?.isNotEmpty != true)
+      ...portraitSkinEntries(workbenchPortraitIdle),
     if (skinParameter == 'tone') ...[
       if (!photoSampling) ...[
         Row(
@@ -2544,7 +2663,8 @@ extension _OriginalPortraitWorkspace on _RetouchWorkspaceState {
             ),
           ),
         ),
-      if (!workbenchPortraitLayout &&
+      if (!skinToolActive &&
+          !workbenchPortraitLayout &&
           !choosingGroup &&
           (tab == 0 ||
               (tab == 1 && skinParameter == 'tone' && tonePerFace == true)))
@@ -2609,7 +2729,10 @@ extension _OriginalPortraitWorkspace on _RetouchWorkspaceState {
     child: PopScope(
       canPop:
           exitRequested ||
-          (toolIntent == 'overview' && bodyStart == null && !patchChildOpen),
+          (!skinToolActive &&
+              toolIntent == 'overview' &&
+              bodyStart == null &&
+              !patchChildOpen),
       onPopInvokedWithResult: (didPop, result) {
         if (didPop) {
           cancelWorkspace(pop: false);
@@ -2693,11 +2816,15 @@ extension _OriginalPortraitWorkspace on _RetouchWorkspaceState {
                               originalGestureDown != null
                           ? null
                           : () {
-                              unawaited(finishToneSelection());
-                              if (bodyStart != null) {
-                                unawaited(finishOriginalBody(true));
+                              if (skinToolActive) {
+                                closePortraitSkinTool(apply: true);
                               } else {
-                                applyWorkspace();
+                                unawaited(finishToneSelection());
+                                if (bodyStart != null) {
+                                  unawaited(finishOriginalBody(true));
+                                } else {
+                                  applyWorkspace();
+                                }
                               }
                             },
                       child: const Text('应用'),
@@ -2731,40 +2858,42 @@ extension _OriginalPortraitWorkspace on _RetouchWorkspaceState {
                     photoSampling: photoSampling,
                     tonePreviewing: false,
                   );
-                  final dock = RetouchOriginalDock(
-                    choosingGroup: choosingGroup,
-                    controls: tab == 0
-                        ? originalFaceControls()
-                        : tab == 1
-                        ? originalSkinControls()
-                        : originalBodyControls(),
-                    entries: [
-                      for (final f in [
-                        (1, '皮肤', 'skin'),
-                        (0, '面部', 'face'),
-                        if (editingRegionId?.isNotEmpty != true)
-                          (2, '塑形', 'body'),
-                        (3, '自然精修', 'natural'),
-                        if (editingRegionId?.isNotEmpty != true)
-                          (4, '修补', 'heal'),
-                      ])
-                        RetouchOriginalToolButton(
-                          label: f.$2,
-                          icon: f.$3,
-                          entry: true,
-                          onPressed: busy || data == null
-                              ? null
-                              : () => unawaited(
-                                  f.$1 == 4
-                                      ? openOriginalPatch()
-                                      : originalSection(
-                                          f.$1 == 3 ? 1 : f.$1,
-                                          natural: f.$1 == 3,
-                                        ),
-                                ),
-                        ),
-                    ],
-                  );
+                  final dock = skinToolActive
+                      ? buildPortraitSkinPanel()
+                      : RetouchOriginalDock(
+                          choosingGroup: choosingGroup,
+                          controls: tab == 0
+                              ? originalFaceControls()
+                              : tab == 1
+                              ? originalSkinControls()
+                              : originalBodyControls(),
+                          entries: [
+                            for (final f in [
+                              (1, '皮肤', 'skin'),
+                              (0, '面部', 'face'),
+                              if (editingRegionId?.isNotEmpty != true)
+                                (2, '塑形', 'body'),
+                              (3, '自然精修', 'natural'),
+                              if (editingRegionId?.isNotEmpty != true)
+                                (4, '修补', 'heal'),
+                            ])
+                              RetouchOriginalToolButton(
+                                label: f.$2,
+                                icon: f.$3,
+                                entry: true,
+                                onPressed: busy || data == null
+                                    ? null
+                                    : () => unawaited(
+                                        f.$1 == 4
+                                            ? openOriginalPatch()
+                                            : originalSection(
+                                                f.$1 == 3 ? 1 : f.$1,
+                                                natural: f.$1 == 3,
+                                              ),
+                                      ),
+                              ),
+                          ],
+                        );
                   if (metrics.side) {
                     return Row(
                       children: [
@@ -2777,7 +2906,9 @@ extension _OriginalPortraitWorkspace on _RetouchWorkspaceState {
                     children: [
                       Expanded(child: originalStage()),
                       SizedBox(
-                        height: !choosingGroup && tab == 2
+                        height: skinToolActive
+                            ? math.min(312, bounds.maxHeight * .56)
+                            : !choosingGroup && tab == 2
                             ? retouchOriginalBodyDockHeight(
                                 Size(bounds.maxWidth, bounds.maxHeight),
                                 MediaQuery.textScalerOf(context).scale(10) / 10,

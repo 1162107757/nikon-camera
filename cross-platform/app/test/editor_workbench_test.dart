@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -67,73 +68,170 @@ class _WorkbenchCore extends MenuCore {
   }
 }
 
-void main() {
-  testWidgets(
-    'Workbench portrait entry points use focused panels through rotation',
-    (tester) async {
-      tester.view.physicalSize = const Size(390, 780);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      final directory = Directory.systemTemp.createTempSync('workbench-tools-');
-      Directory('${directory.path}/previews').createSync();
-      final source = File('${directory.path}/portrait.png');
-      source.writeAsBytesSync(
-        base64Decode(
-          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP48OHDfwAJdAPQXHvArAAAAABJRU5ErkJggg==',
-        ),
-      );
-      final state = AppState(_WorkbenchCore(directory.path));
-      final messenger =
-          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-      const events = MethodChannel('cc.huevia/events');
-      messenger.setMockMethodCallHandler(events, (_) async => null);
-      addTearDown(() async {
-        await tester.pumpWidget(const SizedBox());
-        state.dispose();
-        tester.binding.imageCache.clear();
-        tester.binding.imageCache.clearLiveImages();
-        messenger.setMockMethodCallHandler(events, null);
-        await tester.runAsync(() async {
-          for (var attempt = 0; attempt < 8; attempt++) {
-            try {
-              await directory.delete(recursive: true);
-              break;
-            } on FileSystemException catch (failure) {
-              if (!Platform.isWindows || failure.osError?.errorCode != 32) {
-                rethrow;
-              }
-              await Future<void>.delayed(const Duration(milliseconds: 20));
-            }
+Future<void> _openLightPortraitWorkbench(
+  WidgetTester tester,
+  Key rollKey,
+) async {
+  tester.view.physicalSize = const Size(390, 780);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+  final directory = Directory.systemTemp.createTempSync('workbench-tools-');
+  Directory('${directory.path}/previews').createSync();
+  final source = File('${directory.path}/portrait.png');
+  source.writeAsBytesSync(
+    base64Decode(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP48OHDfwAJdAPQXHvArAAAAABJRU5ErkJggg==',
+    ),
+  );
+  final state = AppState(_WorkbenchCore(directory.path));
+  final messenger =
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+  const events = MethodChannel('cc.huevia/events');
+  messenger.setMockMethodCallHandler(events, (_) async => null);
+  addTearDown(() async {
+    await tester.pumpWidget(const SizedBox());
+    state.dispose();
+    tester.binding.imageCache.clear();
+    tester.binding.imageCache.clearLiveImages();
+    messenger.setMockMethodCallHandler(events, null);
+    await tester.runAsync(() async {
+      for (var attempt = 0; attempt < 8; attempt++) {
+        try {
+          await directory.delete(recursive: true);
+          break;
+        } on FileSystemException catch (failure) {
+          if (!Platform.isWindows || failure.osError?.errorCode != 32) {
+            rethrow;
           }
-        });
-      });
-      const rollKey = Key('portrait-entry-test-filmstrip');
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: hueviaTheme(Brightness.light),
-          home: EditorPage(
-            state: state,
-            photo: Photo(source.path, 'portrait.png', {
-              'width': 1,
-              'height': 1,
-            }),
-            workbench: EditorWorkbenchChrome(
-              controller: EditorWorkbenchController(),
-              filmstrip: const SizedBox(key: rollKey),
-              onEditing: () {},
-            ),
-          ),
-        ),
-      );
-      Future<void> settle() async {
-        for (var frame = 0; frame < 12; frame++) {
-          await tester.runAsync(
-            () => Future<void>.delayed(const Duration(milliseconds: 12)),
-          );
-          await tester.pump(const Duration(milliseconds: 45));
+          await Future<void>.delayed(const Duration(milliseconds: 20));
         }
       }
+    });
+  });
+  await tester.pumpWidget(
+    MaterialApp(
+      theme: hueviaTheme(Brightness.light),
+      home: EditorPage(
+        state: state,
+        photo: Photo(source.path, 'portrait.png', {'width': 1, 'height': 1}),
+        workbench: EditorWorkbenchChrome(
+          controller: EditorWorkbenchController(),
+          filmstrip: SizedBox(key: rollKey),
+          onEditing: () {},
+        ),
+      ),
+    ),
+  );
+}
+
+Future<void> _settleWorkbench(WidgetTester tester) async {
+  for (var frame = 0; frame < 12; frame++) {
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 12)),
+    );
+    await tester.pump(const Duration(milliseconds: 45));
+  }
+}
+
+void main() {
+  for (final (index, label) in [
+    (7, '色温'),
+    (9, '饱和度'),
+    (8, '色调'),
+    (10, '自然饱和度'),
+  ]) {
+    testWidgets(
+      'Light portrait Workbench accepts physical adjustment gestures for $label',
+      (tester) async {
+        await _openLightPortraitWorkbench(
+          tester,
+          const Key('color-test-filmstrip'),
+        );
+        await _settleWorkbench(tester);
+        await tester.tap(find.byKey(const ValueKey('workbench-mode-1')));
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey('workbench-adjustment-section-1')),
+        );
+        await tester.pumpAndSettle();
+
+        final slider = find.byKey(
+          ValueKey('workbench-adjustment-slider-$index-true'),
+        );
+        await tester.ensureVisible(slider);
+        await tester.pumpAndSettle();
+        if (index == 7) {
+          final scroll = Scrollable.of(tester.element(slider)).position;
+          final initialOffset = scroll.pixels;
+          await tester.dragFrom(tester.getCenter(slider), const Offset(0, -65));
+          await tester.pumpAndSettle();
+          expect(scroll.pixels, greaterThan(initialOffset));
+          expect(tester.widget<Slider>(slider).value, 0);
+          await tester.ensureVisible(slider);
+          await tester.pumpAndSettle();
+        }
+
+        final bounds = tester.getRect(slider);
+        final high = Offset(bounds.left + bounds.width * .8, bounds.center.dy);
+        await tester.tapAt(high);
+        await tester.pump(kDoubleTapTimeout + const Duration(milliseconds: 1));
+        await tester.pumpAndSettle();
+        expect(tester.widget<Slider>(slider).value, greaterThan(0));
+
+        final finger = await tester.startGesture(high);
+        const frame = Duration(milliseconds: 16);
+        await finger.moveBy(Offset(-bounds.width * .28, 0), timeStamp: frame);
+        await tester.pump(frame);
+        await finger.moveBy(
+          Offset(-bounds.width * .27, 0),
+          timeStamp: frame * 2,
+        );
+        await tester.pump(frame);
+        expect(tester.widget<Slider>(slider).value, lessThan(0));
+        await finger.up(timeStamp: frame * 3);
+        await tester.pumpAndSettle();
+
+        await tester.tapAt(high);
+        await tester.pump(const Duration(milliseconds: 60));
+        await tester.tapAt(high);
+        await tester.pumpAndSettle();
+        expect(tester.widget<Slider>(slider).value, 0);
+        if (index == 7) {
+          final value = find.byKey(
+            const ValueKey('workbench-adjustment-value-7'),
+          );
+          await tester.ensureVisible(value);
+          await tester.pumpAndSettle();
+          final button = tester.getRect(value);
+          expect(button.width, greaterThanOrEqualTo(48));
+          expect(button.height, greaterThanOrEqualTo(36));
+          final chip = find.descendant(of: value, matching: find.byType(Ink));
+          final side = Offset(button.left + 4, button.center.dy);
+          expect(tester.getRect(chip).contains(side), isFalse);
+          await tester.tapAt(side);
+          await tester.pumpAndSettle();
+          final dialog = find.byType(AlertDialog);
+          expect(
+            find.descendant(of: dialog, matching: find.byType(TextField)),
+            findsOneWidget,
+          );
+          await tester.tap(
+            find.descendant(of: dialog, matching: find.text('取消')),
+          );
+          await tester.pumpAndSettle();
+        }
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  testWidgets(
+    'Workbench more portrait tools expand inline and focused tools survive rotation',
+    (tester) async {
+      const rollKey = Key('portrait-entry-test-filmstrip');
+      await _openLightPortraitWorkbench(tester, rollKey);
+      Future<void> settle() => _settleWorkbench(tester);
 
       await settle();
       await tester.tap(find.byKey(const ValueKey('workbench-mode-1')));
@@ -195,12 +293,64 @@ void main() {
         );
       }
 
-      await openEntry(
-        '更多人像工具',
-        '面部工具',
-        find.byKey(const ValueKey('workbench-portrait-tool-mode-0')),
+      final more = find.byKey(
+        const PageStorageKey('workbench-portrait-details-更多人像工具'),
       );
-      await backToPortrait();
+      final moreTitle = find.text('更多人像工具');
+      Finder moreControl(String label) =>
+          find.descendant(of: more, matching: find.text(label));
+      Future<void> toggleMore() async {
+        await tester.ensureVisible(moreTitle);
+        await tester.tap(moreTitle);
+        await settle();
+        expect(nested, findsNothing);
+        expect(
+          find.byKey(const Key('workbench-portrait-scroll')),
+          findsOneWidget,
+        );
+        expect(roll, findsOneWidget);
+        expect(viewer, findsOneWidget);
+      }
+
+      expect(tester.widget<ExpansionTile>(more).title, isA<Text>());
+      expect(moreControl('眼部与牙齿'), findsNothing);
+      await toggleMore();
+      for (final label in [
+        '肤色与细节',
+        '眼部与牙齿',
+        '补光方向',
+        '人脸管理',
+        '人脸选区',
+        '手动祛痘',
+        '自然精修',
+        '涂抹局部范围',
+        '修补',
+        '重置人像精修',
+      ]) {
+        expect(moreControl(label), findsOneWidget);
+      }
+      final pointMode = moreControl('开启点按模式');
+      await tester.ensureVisible(pointMode);
+      await tester.tap(pointMode);
+      await settle();
+      expect(nested, findsNothing);
+      expect(moreControl('退出点按模式'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: more,
+          matching: find.byKey(
+            const ValueKey('workbench-portrait-heal-history'),
+          ),
+        ),
+        findsOneWidget,
+      );
+      await toggleMore();
+      expect(moreControl('眼部与牙齿'), findsNothing);
+      await toggleMore();
+      expect(moreControl('开启点按模式'), findsOneWidget);
+      expect(moreControl('退出点按模式'), findsNothing);
+      await toggleMore();
+
       await openEntry('手动添加人脸', '手动添加人脸', find.text('取消手动添加'));
       await backToPortrait();
       await openEntry(

@@ -27,7 +27,8 @@ public final class CommunityHttpTransport implements AccountRepository.Transport
     public CommunityHttpTransport(String contentType,boolean personal) { this.contentType = contentType;this.personal=personal; }
     public void setInstallationId(String value) { installationId = value; }
     @Override public AccountRepository.Response request(String method, String path, String token, byte[] body) throws IOException {
-        if (path == null || !path.matches((personal?"/personal/":"/community/")+"[A-Za-z0-9_/?=&%.+\\-]*") || path.contains("..")
+        boolean recipes = !personal && path != null && path.startsWith("/ai-recipes/");
+        if (path == null || !path.matches((personal?"/personal/":recipes?"/ai-recipes/":"/community/")+"[A-Za-z0-9_/?=&%.+\\-]*") || path.contains("..")
                 || !java.util.Arrays.asList("GET", "POST", "PUT", "DELETE").contains(method)
                 || (token != null && !token.matches("[A-Za-z0-9_-]{43}")) || (body != null && body.length > 4 * 1024 * 1024))
             throw new IOException("请求内容无效。");
@@ -50,7 +51,7 @@ public final class CommunityHttpTransport implements AccountRepository.Transport
             if (status >= 300 && status < 400) throw new IOException("服务地址异常，请稍后重试。");
             String encoding = connection.getContentEncoding();
             if (encoding != null && !encoding.isEmpty() && !"identity".equalsIgnoreCase(encoding)) throw new IOException("服务响应无效。");
-            int maximum = personal?2*1024*1024:512 * 1024; long length = connection.getContentLengthLong();
+            int maximum = (personal||recipes)?2*1024*1024:512 * 1024; long length = connection.getContentLengthLong();
             if (length > maximum) throw new IOException("服务响应过大。");
             String type = connection.getContentType();
             if (status != 204 && (type == null || !type.toLowerCase(Locale.ROOT).startsWith("application/json"))) throw new IOException("服务响应无效。");

@@ -7,10 +7,10 @@ const _editorFilterSurface = Color(0xe5232b26);
 const _editorActionSurface = Color(0x9c101412);
 
 extension _LegacyWorkspace on _EditorPageState {
-  Future<bool> openRetouch({bool patch = false}) async {
+  Future<bool> openRetouch({bool patch = false, int section = 3}) async {
     final active = editorPortraitMenuTask;
     if (active != null) return active;
-    final task = runRetouchWorkspace(patch: patch);
+    final task = runRetouchWorkspace(patch: patch, section: section);
     editorPortraitMenuTask = task;
     try {
       return await task;
@@ -21,7 +21,10 @@ extension _LegacyWorkspace on _EditorPageState {
     }
   }
 
-  Future<bool> runRetouchWorkspace({bool patch = false}) async {
+  Future<bool> runRetouchWorkspace({
+    bool patch = false,
+    int section = 3,
+  }) async {
     if (!toolsEnabled) return false;
     widget.workbench?.onEditing();
     EditingDetailHandoff? initialDetails, returnDetails, returnOriginalDetails;
@@ -110,6 +113,32 @@ extension _LegacyWorkspace on _EditorPageState {
           initialWorkbenchSection:
               widget.workbench?.controller._portraitSection ?? 0,
           menuLayout: widget.workbench == null && !patch,
+          initialMenuSection: section,
+          onPortraitAi: () => unawaited(
+            finishPortraitMenuAction(() async => aiEdit.openPortrait()),
+          ),
+          onBatchPortrait: (localData, face) async {
+            if (!current()) return;
+            final project = widget.workbench?.portraitBatchPhotos;
+            final candidates =
+                project?.call() ?? List<Photo>.of(widget.state.photos);
+            await hueRootPage<void>(
+              context,
+              MaterialPageRoute(
+                builder: (_) => PortraitBatchPage(
+                  state: widget.state,
+                  source: widget.photo,
+                  sourceSha: acceptedSha,
+                  recipe: {...frozen, 'localData': localData},
+                  sourceFace: face,
+                  candidates: candidates,
+                  albumLabel: project == null ? '应用相册' : '同组照片',
+                  owner: owner,
+                  isSourceCurrent: current,
+                ),
+              ),
+            );
+          },
         ),
       );
       final toolEpoch = embeddedToolEpoch;
@@ -183,6 +212,7 @@ extension _LegacyWorkspace on _EditorPageState {
 
   bool get toolsEnabled =>
       restored &&
+      !aiEdit.locked &&
       !switchingListPhoto &&
       sameOwner &&
       !leaving &&
@@ -489,16 +519,48 @@ extension _LegacyWorkspace on _EditorPageState {
   );
 
   Future<void> history(bool forward) async {
+    if (toolsEnabled && !forward && undo.isEmpty && widget.aiReplacement) {
+      await leaveEditor(undoAi: true);
+      return;
+    }
     if (!toolsEnabled || (forward ? redo : undo).isEmpty) return;
     widget.workbench?.onEditing();
     pauseEditorDetails();
     debounce?.cancel();
     revision++;
     refreshWorkspace(() => managingTools = true);
+    Photo? restoredImage;
     try {
       await settleLocalAdjustments();
       if (!mounted || !sameOwner) return;
       final source = forward ? redo : undo;
+      final previous = forward ? null : aiEdit.resetResults[source.last];
+      if (previous != null) {
+        final base = comparisonSource();
+        for (final entry in [
+          (base.original, base.sourceSha),
+          (previous.photo, previous.sha),
+        ]) {
+          final checked = await widget.state.core.call('source.inspect', {
+            'path': entry.$1.path,
+            'owner': owner,
+            'expectedSourceSha': entry.$2,
+          });
+          if (checked['sourceSha'] != entry.$2 ||
+              !mounted ||
+              !sameOwner ||
+              leaving) {
+            throw const AppFailure('照片已变化，无法撤销还原。');
+          }
+        }
+        await widget.state.restoreAiReplacement(
+          previous.photo,
+          base,
+          isCurrent: () => mounted && sameOwner && !leaving,
+        );
+        if (!mounted || !sameOwner) return;
+        restoredImage = previous.photo;
+      }
       (forward ? undo : redo).add(recipe.clone());
       final next = source.removeLast();
       refreshWorkspace(() {
@@ -513,6 +575,19 @@ extension _LegacyWorkspace on _EditorPageState {
       if (mounted) {
         refreshWorkspace(() => managingTools = false);
         unawaited(render());
+        if (restoredImage != null && sameOwner && !leaving) {
+          aiEdit._showReplacement(
+            restoredImage,
+            AiRetouchPhoto(
+              core: widget.state.core,
+              photo: widget.photo,
+              owner: owner,
+              sourceSha: sourceSha,
+              recipe: recipe.clone().data,
+              references: aiEdit.references,
+            ),
+          );
+        }
       }
     }
   }
@@ -593,6 +668,31 @@ extension _LegacyWorkspace on _EditorPageState {
     }
   }
 
+  Widget _editorBackButton() {
+    final inTool =
+        aiEdit.portrait ||
+        creativeController != null ||
+        (embeddedTool != null && embeddedMenuMode != 8) ||
+        (widget.aiReplacement &&
+            (embeddedTool != null ||
+                aiEdit.visible ||
+                inlineColorPage != null));
+    final toOriginal = aiEdit.previewingImage;
+    return EditorHeaderButton(
+      icon: toOriginal || inTool ? HueIconKind.back : HueIconKind.close,
+      label: toOriginal
+          ? '返回生成前的照片'
+          : inTool
+          ? '返回上一级工具'
+          : '返回相册',
+      onPressed: embeddedMenuMode == 8
+          ? portraitMenuActionReady
+                ? () => unawaited(finishPortraitMenuAction(leaveEditor))
+                : null
+          : leaveEditor,
+    );
+  }
+
   Widget editorHeader() => SizedBox(
     height:
         56 + (MediaQuery.textScalerOf(context).scale(1) - 1).clamp(0, 1) * 16,
@@ -600,23 +700,7 @@ extension _LegacyWorkspace on _EditorPageState {
       padding: const EdgeInsets.only(left: 14, right: 19),
       child: Row(
         children: [
-          EditorHeaderButton(
-            icon: creativeController != null
-                ? HueIconKind.back
-                : embeddedTool == null || embeddedMenuMode == 8
-                ? HueIconKind.close
-                : HueIconKind.back,
-            label: creativeController != null
-                ? '返回上一级工具'
-                : embeddedTool == null || embeddedMenuMode == 8
-                ? '返回相册'
-                : '返回上一级工具',
-            onPressed: embeddedMenuMode == 8
-                ? portraitMenuActionReady
-                      ? () => unawaited(finishPortraitMenuAction(leaveEditor))
-                      : null
-                : leaveEditor,
-          ),
+          _editorBackButton(),
           Builder(
             builder: (anchor) => EditorHeaderButton(
               icon: HueIconKind.more,
@@ -746,8 +830,12 @@ extension _LegacyWorkspace on _EditorPageState {
       final photo = await location.list.resolve(id);
       if (!current()) return;
       await saveDraft();
-      if (!current()) return;
+      if (!mounted || !current()) return;
       closingDraftQueued = true;
+      if (widget.aiReplacement) {
+        // Close only the generated layer; the list host owns the new location.
+        Navigator.of(context).pop();
+      }
       widget.onListPhotoChanged!(photo, PhotoListLocation(location.list, id));
     } catch (failure) {
       if (mounted && current()) report(context, failure);
@@ -765,11 +853,14 @@ extension _LegacyWorkspace on _EditorPageState {
     bool compareButtonAtBottom = false,
     bool compareReadOnly = false,
   }) {
+    final aiPath = aiEdit.effectPath;
     final details = editorDetailBindings(
       viewContext: viewContext ?? context,
-      heldComparison: heldComparison,
+      heldComparison: aiPath ?? heldComparison,
       heldComparisonRecipe: heldComparisonRecipe,
     );
+    final frameRecipe = object(displayedOverlay?['recipe'] ?? recipe.data);
+    final border = object(frameRecipe['border'] ?? {});
     return LayoutBuilder(
       key: embeddedTool == null ? const Key('editor-photo-viewport') : null,
       builder: (context, bounds) {
@@ -786,11 +877,27 @@ extension _LegacyWorkspace on _EditorPageState {
                 onPrevious: () => unawaited(switchListPhoto(-1)),
                 onNext: () => unawaited(switchListPhoto(1)),
                 child: SplitCompare(
-                  effect: heldComparison ?? preview!,
+                  effect: aiPath ?? heldComparison ?? preview!,
+                  effectPreviewWidth: aiEdit._prepared?.previewWidth(
+                    bounds.biggest,
+                    MediaQuery.devicePixelRatioOf(context),
+                  ),
                   initialPlaceholder: initialPlaceholder,
-                  original: comparison,
-                  enabled: heldComparison == null && compare,
-                  effectSize: displayedPhotoSize,
+                  original: aiPath != null ? aiEdit.comparisonPath : comparison,
+                  enabled: aiPath != null
+                      ? aiEdit.split
+                      : heldComparison == null && compare,
+                  effectLabel: aiPath != null ? 'AI 效果' : '效果',
+                  effectSize: aiEdit.outputSize ?? displayedPhotoSize,
+                  framingIdentity: widget.workbench == null
+                      ? null
+                      : (
+                          widget.photo.path,
+                          jsonEncode(frameRecipe['geometry']),
+                          border['template'] ?? 0,
+                          border['margin'] ?? 100,
+                          border['showLens'] == true,
+                        ),
                   detailController: details.effect,
                   originalDetailController: details.original,
                   viewportState: editingViewport,
@@ -800,7 +907,7 @@ extension _LegacyWorkspace on _EditorPageState {
                   fitPreview: tab == 4 && embeddedTool == null,
                   keepFitOnResize: widget.workbench != null,
                   viewportPlane: EditingViewportPlane.fromRecipe(
-                    object(displayedOverlay?['recipe'] ?? recipe.data),
+                    frameRecipe,
                     sourceSize: Size(
                       (displayedOverlay?['sourceWidth'] as num? ??
                               widget.photo.info['width'] as num? ??
@@ -813,14 +920,15 @@ extension _LegacyWorkspace on _EditorPageState {
                     ),
                     contentRect: histogramContentRect,
                   ),
-                  warning:
-                      creativeController?.overlay ??
-                      (histogram.visible &&
-                              histogram.warningCurrent &&
-                              !histogram.updating &&
-                              displayedRevision == revision
-                          ? histogram.warning
-                          : null),
+                  warning: aiPath != null
+                      ? null
+                      : creativeController?.overlay ??
+                            (histogram.visible &&
+                                    histogram.warningCurrent &&
+                                    !histogram.updating &&
+                                    displayedRevision == revision
+                                ? histogram.warning
+                                : null),
                   warningRect: creativeController?.overlay != null
                       ? const Rect.fromLTWH(0, 0, 1, 1)
                       : histogramContentRect,
@@ -835,7 +943,7 @@ extension _LegacyWorkspace on _EditorPageState {
                                 100) /
                             100
                       : 0,
-                  selection: regionLayer,
+                  selection: aiPath != null ? null : regionLayer,
                   selectionSize:
                       displayedOverlay == null ||
                           displayedOverlay!['outputWidth'] is! num ||
@@ -886,9 +994,12 @@ extension _LegacyWorkspace on _EditorPageState {
                     shape: const CircleBorder(),
                     child: IconButton(
                       key: const Key('editor-compare-toggle'),
-                      tooltip: compare ? '显示效果' : '对比原图',
-                      onPressed:
-                          toolsEnabled && widget.photo.info['raw'] != true
+                      tooltip: (aiPath != null ? aiEdit.split : compare)
+                          ? '显示效果'
+                          : '对比原图',
+                      onPressed: aiPath != null
+                          ? aiEdit.toggleSplit
+                          : toolsEnabled && widget.photo.info['raw'] != true
                           ? () => toggleEditorComparison(
                               readOnly: compareReadOnly,
                             )
@@ -971,7 +1082,7 @@ extension _LegacyWorkspace on _EditorPageState {
           editorButton(
             HueIconKind.undo,
             '撤销',
-            toolsEnabled && undo.isNotEmpty ? () => history(false) : null,
+            toolsEnabled && canUndoEdit ? () => history(false) : null,
             disk: false,
           ),
           editorButton(
@@ -982,21 +1093,29 @@ extension _LegacyWorkspace on _EditorPageState {
           ),
           Expanded(
             child: Center(
-              child: PresetDisplayName(
-                state: widget.state,
-                title: recipe.data['presetId'] == ''
-                    ? '原图'
-                    : '${recipe.data['presetName']}',
-                preset: selectedFilter,
-                presetId: recipe.data['presetId'] as String? ?? '',
-                cameraName: recipe.data['presetCameraName'] as String? ?? '',
-                textAlign: TextAlign.center,
-                cameraStyle: const TextStyle(
-                  color: Colors.white70,
-                  fontSize: 11,
-                ),
-                style: const TextStyle(color: _editorWhite, fontSize: 11),
-              ),
+              child: aiEdit.effectPath != null
+                  ? Text(
+                      aiEdit.previewTitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 11, color: _editorWhite),
+                    )
+                  : PresetDisplayName(
+                      state: widget.state,
+                      title: recipe.data['presetId'] == ''
+                          ? (generatedPhoto ? 'AI 生成图' : '原图')
+                          : '${recipe.data['presetName']}',
+                      preset: selectedFilter,
+                      presetId: recipe.data['presetId'] as String? ?? '',
+                      cameraName:
+                          recipe.data['presetCameraName'] as String? ?? '',
+                      textAlign: TextAlign.center,
+                      cameraStyle: const TextStyle(
+                        color: Colors.white70,
+                        fontSize: 11,
+                      ),
+                      style: const TextStyle(color: _editorWhite, fontSize: 11),
+                    ),
             ),
           ),
           if (workbench)
@@ -1025,6 +1144,8 @@ extension _LegacyWorkspace on _EditorPageState {
 
   void selectWorkspaceMode(int next) {
     if (!toolsEnabled) return;
+    if (next == 8 && aiEdit.portrait) return;
+    aiEdit.close();
     if (creativeController != null) closeCreative(false);
     if (next == 10) {
       unawaited(openLegacyTools(lighting: true));
@@ -1106,7 +1227,7 @@ extension _LegacyWorkspace on _EditorPageState {
     recipe: recipe.data,
     enabled: toolsEnabled,
     settingsInDock: true,
-    canUndo: undo.isNotEmpty,
+    canUndo: canUndoEdit,
     canRedo: redo.isNotEmpty,
     onUndo: () => history(false),
     onRedo: () => history(true),
@@ -1227,6 +1348,13 @@ extension _LegacyWorkspace on _EditorPageState {
                       );
                     }
                     if (workbench != null) {
+                      if (creativeController != null) {
+                        return workbenchScene(
+                          workbenchPhotoViewport(workbench),
+                          creativeDock(),
+                          childTool: true,
+                        );
+                      }
                       return workbenchScene(
                         workbenchPhotoViewport(workbench),
                         workbench.controller._tab == null
@@ -1235,6 +1363,12 @@ extension _LegacyWorkspace on _EditorPageState {
                       );
                     }
                     Widget dock() {
+                      if (aiEdit.portrait) {
+                        return SizedBox(
+                          height: menuDockHeight,
+                          child: aiEdit.portraitDock(),
+                        );
+                      }
                       if (tab == 0) {
                         return SizedBox(
                           height: menuDockHeight,
@@ -1277,10 +1411,33 @@ extension _LegacyWorkspace on _EditorPageState {
                       children: [
                         if (histogram.visible) histogramPanel(),
                         historyBar(),
-                        modeStrip(scale),
+                        modeStrip(
+                          scale,
+                          selectedMode: aiEdit.portrait ? 8 : null,
+                        ),
                         dock(),
                       ],
                     );
+
+                    Widget controlsViewport() {
+                      if (!aiEdit.visible) {
+                        return SingleChildScrollView(
+                          child: controlsBelowPhoto(),
+                        );
+                      }
+                      // Keep the same footprint as the previous dock. In a
+                      // short viewport fit the controls, never the photo.
+                      return LayoutBuilder(
+                        builder: (context, box) => FittedBox(
+                          alignment: Alignment.topCenter,
+                          fit: BoxFit.scaleDown,
+                          child: SizedBox(
+                            width: box.maxWidth,
+                            child: controlsBelowPhoto(),
+                          ),
+                        ),
+                      );
+                    }
 
                     return Column(
                       children: [
@@ -1292,9 +1449,7 @@ extension _LegacyWorkspace on _EditorPageState {
                                     Expanded(child: photoViewport()),
                                     SizedBox(
                                       width: bounds.maxWidth * .46,
-                                      child: SingleChildScrollView(
-                                        child: controlsBelowPhoto(),
-                                      ),
+                                      child: controlsViewport(),
                                     ),
                                   ],
                                 )
@@ -1312,9 +1467,7 @@ extension _LegacyWorkspace on _EditorPageState {
                                             maxHeight:
                                                 portrait.maxHeight - photoSpace,
                                           ),
-                                          child: SingleChildScrollView(
-                                            child: controlsBelowPhoto(),
-                                          ),
+                                          child: controlsViewport(),
                                         ),
                                       ],
                                     );

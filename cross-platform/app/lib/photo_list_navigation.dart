@@ -76,7 +76,7 @@ class PhotoListEditor extends StatefulWidget {
 }
 
 class _PhotoListEditorState extends State<PhotoListEditor> {
-  late Photo photo = widget.photo;
+  late Photo photo = AiPhotoSource.albumEntry(widget.photo, widget.state);
   late PhotoListLocation location = widget.location;
   final developedPaths = <String, String>{};
   bool loadingAdjacentRaw = false;
@@ -106,7 +106,7 @@ class _PhotoListEditorState extends State<PhotoListEditor> {
   void show(Photo next, PhotoListLocation destination) => setState(() {
     final path = developedPaths[next.path];
     photo = path == null
-        ? next
+        ? AiPhotoSource.albumEntry(next, widget.state)
         : widget.state.photos.firstWhere(
             (item) => item.path == path,
             orElse: () => next,

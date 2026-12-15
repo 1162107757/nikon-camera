@@ -42,12 +42,24 @@ public final class SharedPortraitInference {
         for(int i=0;i<468;i++){check(cancel);double x=crop.u(mesh[i*3]),y=crop.v(mesh[i*3+1]);if(!Double.isFinite(x)||!Double.isFinite(y)||x< -8||x>8||y< -8||y>8)throw new IOException("面部关键点未能可靠定位。");points[i*2]=x;points[i*2+1]=y;encoded.add(x);encoded.add(y);minX=Math.min(minX,x);maxX=Math.max(maxX,x);minY=Math.min(minY,y);maxY=Math.max(maxY,y);}
         if(maxX-minX<.1||maxY-minY<.1)throw new IOException("面部关键点范围无效。");row.put("landmarks",encoded);
         if(semantic!=null){logits(semantic);float[] weights=new float[S*S];boolean[] candidate=new boolean[S*S],keep=new boolean[S*S];double[] score=new double[C];
-            for(int y=0;y<S;y++){check(cancel);for(int x=0;x<S;x++){double amount=0;for(int dy=0;dy<2;dy++)for(int dx=0;dx<2;dx++){softmax(semantic,((2*y+dy)*N+2*x+dx)*C,score);double other=0;for(int k=0;k<C;k++)if(k!=3)other=Math.max(other,score[k]);if(score[3]>other){double margin=Math.min(1,(score[3]-other)/.25);amount+=margin*margin*(3-2*margin);}}int i=y*S+x;weights[i]=(float)(amount/4);candidate[i]=weights[i]>.01;}}
+            byte[] hair=new byte[S*S];
+            for(int y=0;y<S;y++){check(cancel);for(int x=0;x<S;x++){
+                double amount=0,hairAmount=0;
+                for(int dy=0;dy<2;dy++)for(int dx=0;dx<2;dx++){
+                    softmax(semantic,((2*y+dy)*N+2*x+dx)*C,score);
+                    double other=0;for(int k=0;k<C;k++)if(k!=3)other=Math.max(other,score[k]);
+                    if(score[3]>other){double margin=Math.min(1,(score[3]-other)/.25);amount+=margin*margin*(3-2*margin);}
+                    if(score[1]>.5)hairAmount+=Math.min(1,(score[1]-.5)*4);
+                }
+                int i=y*S+x;weights[i]=(float)(amount/4);candidate[i]=weights[i]>.01;
+                hair[i]=(byte)Math.round(hairAmount*255/4);
+            }}
             double left=crop.u(0),top=crop.v(0),right=crop.u(N),bottom=crop.v(N);int[] queue=new int[S*S];int tail=0;
             for(int point:SEEDS){int cx=(int)((points[point*2]-left)/(right-left)*S),cy=(int)((points[point*2+1]-top)/(bottom-top)*S),chosen=-1,best=Integer.MAX_VALUE;for(int y=Math.max(0,cy-3);y<=Math.min(S-1,cy+3);y++)for(int x=Math.max(0,cx-3);x<=Math.min(S-1,cx+3);x++){int i=y*S+x,d=(x-cx)*(x-cx)+(y-cy)*(y-cy);if(candidate[i]&&d<best){chosen=i;best=d;}}if(chosen>=0&&!keep[chosen]){keep[chosen]=true;queue[tail++]=chosen;}}
             for(int head=0;head<tail;head++){check(cancel);int i=queue[head],cx=i%S,cy=i/S;for(int y=Math.max(0,cy-1);y<=Math.min(S-1,cy+1);y++)for(int x=Math.max(0,cx-1);x<=Math.min(S-1,cx+1);x++){int next=y*S+x;if(candidate[next]&&!keep[next]){keep[next]=true;queue[tail++]=next;}}}
             byte[] coverage=new byte[S*S];int covered=0;for(int i=0;i<coverage.length;i++)if(keep[i]){coverage[i]=(byte)Math.round(weights[i]*255);if((coverage[i]&255)>16)covered++;}
             if(covered<32)throw new IOException("未能确认面部皮肤，请重新识别。");row.put("skinMask",SharedRuntime.map("left",left,"top",top,"right",right,"bottom",bottom,"data",Base64.getEncoder().encodeToString(coverage)));
+            row.put("hairMask",Base64.getEncoder().encodeToString(hair));
         }check(cancel);return SharedJson.encode(row);
     }
     /** Original PhotoFaceBodySkin postprocessing, preserving the selected people and adjustments. */

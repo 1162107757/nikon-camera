@@ -4,6 +4,8 @@ import { mountReleases } from './releases.js';
 import { mountCommunity } from './community.js';
 import { mountSupport } from './support.js';
 import { mountFeedback } from './support-records.js';
+import { mountActivation } from './activation.js';
+import { mountAiRecipes } from './ai-recipes.js';
 import { adminPreviewUrl as previewUrl } from './assets.js';
 
 const $ = selector => document.querySelector(selector);
@@ -13,9 +15,10 @@ const state = { session: null, items: [], loaded: false, loading: false, error: 
 const users = { items: [], total: 0, loaded: false, loading: false, error: '', query: '', status: 'all', page: 1, pageSize: 20, summary: null, qqLogin: null };
 const pageSize = 20;
 let editorToken = 0, editorBusy = false, editorDirty = false, editorCleanup = null, noticeTimer, confirmResolve = null, resumeEditorAfterLogin = false;
-const pageNames = { presets: '预设管理', users: '用户管理', community: '社区管理', releases: 'App 版本', support: '支持开发', feedback: '问题反馈' };
-const pageModules = { releases: mountReleases, community: mountCommunity, support: mountSupport, feedback: mountFeedback };
+const pageNames = { presets: '预设管理', 'ai-recipes': 'AI 配方', users: '用户管理', community: '社区管理', releases: 'App 版本', support: '支持开发', feedback: '问题反馈', activation: '卡密与权益' };
+const pageModules = { 'ai-recipes': mountAiRecipes, releases: mountReleases, community: mountCommunity, support: mountSupport, feedback: mountFeedback, activation: mountActivation };
 let currentPage = Object.hasOwn(pageNames, location.hash.slice(1)) ? location.hash.slice(1) : 'presets', userRequest = 0, userController = null, userSearchTimer, detailRequest = 0, detailController = null, detailScrollPosition = null, mountedModule = null;
+let activationAccount = '';
 const shapes = {
   plus: '<path d="M12 5v14M5 12h14"/>', search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/>',
   copy: '<rect x="8" y="8" width="12" height="13" rx="2"/><path d="M16 8V4a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h4"/>',
@@ -157,7 +160,13 @@ async function showPage(page) {
   for (const item of document.querySelectorAll('[data-page]')) { if (item.dataset.page === currentPage) item.setAttribute('aria-current', 'page'); else item.removeAttribute('aria-current'); }
   $('#current-page-name').textContent = pageNames[currentPage];
   document.title = `${$('#current-page-name').textContent} · 相机预设`;
-  if (Object.hasOwn(pageModules, currentPage)) { cancelUsers(); closeUserDetail(); mountedModule = pageModules[currentPage](main, { api, onError: sessionExpired }); resetWorkspacePosition(); }
+  if (Object.hasOwn(pageModules, currentPage)) {
+    cancelUsers(); closeUserDetail();
+    const account = currentPage === 'activation' ? activationAccount : '';
+    activationAccount = '';
+    mountedModule = pageModules[currentPage](main, { api, onError: sessionExpired, confirm: confirmDialog, account });
+    resetWorkspacePosition();
+  }
   else if (currentPage === 'users') { renderUsers(); resetWorkspacePosition(); await loadUsers(); }
   else { cancelUsers(); closeUserDetail(); renderLibrary(); resetWorkspacePosition(); if (!state.loaded) await loadPresets(); }
 }
@@ -310,6 +319,10 @@ async function openUserDetail(id) {
     }, user.status === 'disabled' ? '' : 'secondary');
     const rows = [['用户 ID', user.id], ...(user.username ? [['用户名', user.username]] : []), ['登录来源', userSource(user)], ...(user.provider === 'qq' ? [['QQ 标识', user.qqOpenIdMasked || '尚未记录']] : []), ['注册时间', fullDate(user.createdAt)], ['最近登录', fullDate(user.lastLoginAt)], ['累计登录', `${Number.isSafeInteger(user.loginCount) && user.loginCount >= 0 ? user.loginCount : 0} 次`], ['最近更新', fullDate(user.updatedAt)]];
     content.replaceChildren(h('div', { class: 'user-profile' }, avatar(user, true), h('div', {}, h('h3', {}, user.nickname || '未设置昵称'), userStatus(user))), h('dl', { class: 'user-properties' }, rows.flatMap(([label, value]) => [h('dt', {}, label), h('dd', {}, value)])), h('div', { class: 'user-account-actions' }, h('h3', {}, '账号状态'), h('p', {}, user.status === 'disabled' ? '账号已停用，无法登录 App。启用后可重新登录。' : '账号正常，允许登录 App。'), toggle, feedback));
+    content.append(h('div', { class: 'user-account-actions' }, button('查看卡密与权益', () => {
+      activationAccount = user.id;
+      location.hash = 'activation';
+    }, 'secondary')));
   }
   content.replaceChildren(h('div', { class: 'initial-state', role: 'status' }, h('span', { class: 'spinner' }), h('p', {}, '正在读取用户详情…')));
   try { const result = await api.user(id, { signal: controller.signal }); if (!active()) return; if (!result.user?.id) throw new ApiError('用户详情格式不正确，请联系服务管理员。'); details(result.user); }

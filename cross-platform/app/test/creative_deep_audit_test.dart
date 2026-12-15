@@ -46,7 +46,7 @@ class AuditCore extends HueviaCore {
     if (op == 'draft.load') {
       return {
         'recipe': (Recipe()..setValue(2, 44)).data,
-        'sourceSha': 'fixture',
+        'sourceSha': 'a' * 64,
       };
     }
     if (op == 'media.info') return {'width': 64, 'height': 64, 'raw': false};
@@ -328,6 +328,7 @@ void main() {
     expect(jobs[original.path]['phase'], 'failed');
     expect(jobs[second.path]['phase'], 'complete');
     final export = core.calls.singleWhere((x) => x.$1 == 'media.export').$2;
+    expect(export['expectedSourceSha'], 'a' * 64);
     expect(export['recipe']['values'], List.filled(17, 0));
     expect(export['recipe']['border']['model'], '摄影师');
     expect(export['longEdge'], 2048);

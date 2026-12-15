@@ -1,4 +1,5 @@
 import { communityAssetUrl as assetUrl } from './assets.js';
+import { mountAiRecipes } from './ai-recipes.js';
 
 const labels={submissions:'投稿审核',comments:'评论管理',reports:'举报处理',settings:'风控规则',audit:'操作审计'};
 const statusNames={draft:'草稿',pending:'待审核',published:'已通过',rejected:'已退回',withdrawn:'已下架',visible:'可见',hidden:'已隐藏',deleted:'已删除',open:'待处理',resolved:'已处理',dismissed:'已忽略',all:'全部状态'};
@@ -15,12 +16,25 @@ export function mountCommunity(container,{api,onError=()=>{}}={}){
   const shell=node('section','community-admin'),heading=node('div','page-heading'),copy=node('div');copy.append(node('h1','','社区管理'),node('p','','审核用户投稿与评论，处理举报，并维护社区发布规则。'));heading.append(copy,button('刷新',()=>load()));shell.append(heading);
   const tabs=node('nav','community-tabs');tabs.setAttribute('aria-label','社区管理栏目');
   for(const [key,label]of Object.entries(labels)){const tab=button(label,()=>{active=key;page=1;status=statusOptions[key]?.[0]||'all';load();},'community-tab');tab.dataset.tab=key;tabs.append(tab);}shell.append(tabs);
-  const error=node('div','error-banner');error.hidden=true;error.setAttribute('role','alert');const body=node('div','community-body');shell.append(error,body);container.replaceChildren(shell);
+  const kind=node('div','recipe-kind');kind.setAttribute('role','group');kind.setAttribute('aria-label','内容类型');
+  let aiPanel=null,recipeKind=false;
+  const error=node('div','error-banner');error.hidden=true;error.setAttribute('role','alert');const body=node('div','community-body');shell.append(kind,error,body);container.replaceChildren(shell);
   function report(err){if(destroyed)return;error.hidden=false;error.textContent=err.message||'暂时无法读取，请重试。';onError(err);}
   function authorName(item){return item.author?.nickname||'未命名用户';}
   function authorButton(item){const name=node('span','community-author',authorName(item));if(item.author?.id) return button(authorName(item),()=>restrictions(item.author.id),'community-author-link');return name;}
   async function load(){
+    aiPanel?.destroy();aiPanel=null;
     const ticket=++serial;error.hidden=true;body.replaceChildren(node('p','muted','正在读取…'));for(const tab of tabs.children)tab.setAttribute('aria-current',tab.dataset.tab===active?'page':'false');
+    kind.hidden=!['submissions','reports'].includes(active);
+    if(!kind.hidden){
+      const options=[active==='submissions'?'预设投稿':'评论举报','AI 配方'];
+      kind.replaceChildren(...options.map((text,index)=>{
+        const selected=recipeKind===Boolean(index);
+        const toggle=button(text,()=>{recipeKind=Boolean(index);page=1;load();},selected?'button tint':'button quiet');
+        toggle.setAttribute('aria-pressed',String(selected));return toggle;
+      }));
+      if(recipeKind){aiPanel=mountAiRecipes(body,{api,onError,embedded:active});return;}
+    }
     try{
       if(active==='settings'){const result=await request('/api/community/settings');if(ticket===serial&&!destroyed)renderSettings(result.settings);return;}
       const result=await request(`/api/community/${active}?status=${status}&page=${page}&pageSize=20`);if(ticket!==serial||destroyed)return;renderList(result);
@@ -110,5 +124,5 @@ export function mountCommunity(container,{api,onError=()=>{}}={}){
       form.addEventListener('submit',async event=>{event.preventDefault();if(!form.reportValidity())return;submit.disabled=true;try{await request(`/api/community/users/${userId}/restrictions`,{method:'POST',body:{mutedUntil:fields.mutedUntil.value?new Date(fields.mutedUntil.value).toISOString():null,submissionBlockedUntil:fields.submissionBlockedUntil.value?new Date(fields.submissionBlockedUntil.value).toISOString():null,reason:reason.value.trim()}});box.close();load();}catch(err){feedback.textContent=err.message;onError(err);submit.disabled=false;}},{signal:controller.signal});
     }catch(err){content.textContent=err.message;onError(err);}
   }
-  load();return{refresh:load,destroy(){destroyed=true;serial++;controller.abort();for(const box of shell.querySelectorAll('dialog'))box.close();shell.remove();}};
+  load();return{refresh:load,destroy(){destroyed=true;serial++;aiPanel?.destroy();controller.abort();for(const box of shell.querySelectorAll('dialog'))box.close();shell.remove();}};
 }

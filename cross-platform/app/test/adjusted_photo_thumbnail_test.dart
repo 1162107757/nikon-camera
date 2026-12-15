@@ -6,10 +6,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:huevia/adjusted_photo_thumbnail.dart';
 import 'package:huevia/domain.dart';
+import 'package:huevia/raw_appearance.dart';
+import 'package:path/path.dart' as p;
 
 class AdjustedCore extends HueviaCore {
   final calls = <(String, Json)>[], cancelled = <String>[];
   Json? recipe = Recipe().data..['strength'] = 65;
+  final drafts = <String, Json>{};
   Completer<Json>? pending;
   bool outside = false;
   int serial = 0;
@@ -22,7 +25,10 @@ class AdjustedCore extends HueviaCore {
   @override
   Future<Json> call(String op, [Json payload = const {}, String? jobId]) async {
     calls.add((op, object(jsonDecode(jsonEncode(payload)))));
-    if (op == 'draft.load') return {'sourceSha': 'a' * 64, 'recipe': recipe};
+    if (op == 'draft.load') {
+      return drafts[payload['path']] ??
+          {'sourceSha': 'a' * 64, 'recipe': recipe};
+    }
     if (op == 'media.reviewPreview') {
       final file = File(
         '$root/${outside ? 'outside' : 'previews'}/${serial++}.png',
@@ -71,7 +77,11 @@ void main() {
   setUp(() {
     directory = Directory.systemTemp.createTempSync('huevia-adjusted-thumb-');
     core = AdjustedCore()..root = directory.path;
-    photo = Photo('${directory.path}/originals/photo.jpg', '照片.jpg', {});
+    photo = Photo(
+      p.join(directory.path, 'originals', 'photo.jpg'),
+      '照片.jpg',
+      {},
+    );
     state = AppState(core)..photos = [photo];
   });
   tearDown(() {
@@ -123,6 +133,91 @@ void main() {
     await tester.pump();
   }
 
+  Photo resultFor(Photo original, {String owner = '', String? sha}) {
+    File(original.path).createSync(recursive: true);
+    final path = p.join(directory.path, 'originals', 'ai.jpg');
+    File(path).createSync();
+    core.drafts[path] = {'sourceSha': 'b' * 64, 'recipe': null};
+    return Photo(path, 'ai.jpg', {
+      'aiOriginalV1': AiPhotoSource(original, owner, sha ?? 'a' * 64).link,
+    });
+  }
+
+  Json lastPreview() =>
+      core.calls.lastWhere((call) => call.$1 == 'media.reviewPreview').$2;
+
+  testWidgets(
+    'AI replaces the album thumbnail without a draft, Undo restores the source edits',
+    (tester) async {
+      final result = resultFor(photo);
+      state.photos = [photo, result];
+      await show(tester);
+      await settle(tester);
+      expect(find.byType(Image), findsOneWidget);
+      expect(lastPreview()['path'], result.path);
+      expect(lastPreview()['expectedSourceSha'], 'b' * 64);
+      expect(lastPreview()['recipe'], Recipe().data);
+      state.photos = [photo];
+      state.notifyListeners();
+      await tester.pump();
+      await settle(tester);
+      expect(lastPreview()['path'], photo.path);
+      expect(lastPreview()['recipe'], core.recipe);
+      await close(tester);
+    },
+  );
+
+  testWidgets(
+    'A linked phone RAW uses its developed AI result and only the active account draft',
+    (tester) async {
+      final row = {'id': 'asset-1', 'bytes': 30, 'modified': 100};
+      final raw = Photo(
+        p.join(directory.path, 'originals', 'raw.nef'),
+        'raw.nef',
+        {
+          'raw': true,
+          'gallerySources': [row],
+          'lastDevelopment': {'appearance': rawRenderAppearance},
+        },
+      );
+      final working = Photo(photo.path, photo.name, {
+        'rawSource': raw.path,
+        'development': rawAppearanceSettings(raw.info['lastDevelopment']),
+      });
+      final result = resultFor(working, owner: 'alice');
+      final edited = Recipe().data..['strength'] = 23;
+      core.drafts[result.path]!['recipe'] = edited;
+      state.session = {
+        'user': {'id': 'alice'},
+      };
+      state.photos = [raw, working, result];
+      await show(tester, phone: true, row: row);
+      await settle(tester);
+      expect(lastPreview()['path'], result.path);
+      expect(lastPreview()['recipe'], edited);
+      state.session = {};
+      state.notifyListeners();
+      await tester.pump();
+      await settle(tester);
+      expect(lastPreview()['path'], working.path);
+      expect(lastPreview()['owner'], '');
+      expect(core.calls.where((call) => call.$1 == 'gallery.import'), isEmpty);
+      await close(tester);
+    },
+  );
+
+  testWidgets('Stale AI links never substitute a different source photo', (
+    tester,
+  ) async {
+    final result = resultFor(photo, sha: 'c' * 64);
+    state.photos = [photo, result];
+    await show(tester);
+    await settle(tester);
+    expect(lastPreview()['path'], photo.path);
+    expect(core.calls.where((call) => call.$2['path'] == result.path), isEmpty);
+    await close(tester);
+  });
+
   testWidgets(
     'Saved edits render a bounded read-only image; reuse cache and remove temporary output',
     (tester) async {
@@ -157,12 +252,14 @@ void main() {
   testWidgets(
     'Source thumbnail uses the frozen current recipe, including geometry and border',
     (tester) async {
+      state.photos = [photo, resultFor(photo)];
       final frozen = Recipe().data
         ..['strength'] = 88
         ..['geometry'] = {'turns': 1}
         ..['border'] = {'style': 'white'};
       await show(tester, recipe: frozen);
       await settle(tester);
+      expect(lastPreview()['path'], photo.path);
       expect(
         core.calls
             .singleWhere((c) => c.$1 == 'media.reviewPreview')

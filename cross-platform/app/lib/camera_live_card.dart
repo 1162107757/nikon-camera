@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import 'camera_live.dart';
 import 'camera_live_culling.dart';
+import 'camera_live_queue_recovery.dart';
 import 'camera_transfer.dart';
 import 'domain.dart';
 import 'theme.dart';
@@ -712,8 +713,11 @@ class _CameraLivePanelState extends State<CameraLivePanel> {
     builder: (context, _) {
       final live = widget.state.cameraLive, palette = HuePalette.of(context);
       final current = live.projectId == selected && live.owner == owner;
+      final issue = current ? live.cameraQueueIssue : null;
       final photo = current ? live.latestPhoto : null;
-      final raw = live.selectedFormat == CameraLiveFormat.raw;
+      final shownFormat = current && live.active
+          ? live.receptionFormat
+          : live.selectedFormat;
       final locked =
           checking ||
           live.active ||
@@ -829,7 +833,7 @@ class _CameraLivePanelState extends State<CameraLivePanel> {
                       label: Text('JPEG + RAW'),
                     ),
                   ],
-                  selected: {live.selectedFormat},
+                  selected: {shownFormat},
                   showSelectedIcon: false,
                   onSelectionChanged: locked
                       ? null
@@ -862,9 +866,11 @@ class _CameraLivePanelState extends State<CameraLivePanel> {
               Text(
                 widget.nikonSendQueue
                     ? '按机身实际发送的格式保存。机身发送两种格式时，两份原片都会保留。'
-                    : raw
-                    ? '保留 RAW 原片，可稍后显影'
-                    : 'JPEG 适合快速预览',
+                    : switch (shownFormat) {
+                        CameraLiveFormat.raw => '保留 RAW 原片，可稍后显影',
+                        CameraLiveFormat.mixed => '保留 JPEG 和 RAW 两种原片',
+                        CameraLiveFormat.jpeg => 'JPEG 适合快速预览',
+                      },
                 style: TextStyle(fontSize: 12, color: palette.secondary),
               ),
               const SizedBox(height: 12),
@@ -924,7 +930,7 @@ class _CameraLivePanelState extends State<CameraLivePanel> {
               Text(
                 current
                     ? '已接收 ${live.completed} 张 · 待处理 ${live.queued} 张${live.failed > 0 ? ' · 未完成 ${live.failed} 张' : ''}'
-                    : '接收新拍摄的 ${raw ? 'RAW 原片' : 'JPEG'}，原图保留在应用相册',
+                    : '接收新拍摄的 ${shownFormat.label}，原图保留在应用相册',
                 maxLines: 2,
                 style: TextStyle(color: palette.secondary, fontSize: 12),
               ),
@@ -946,7 +952,9 @@ class _CameraLivePanelState extends State<CameraLivePanel> {
                 Semantics(
                   liveRegion: true,
                   child: Text(
-                    live.error!,
+                    issue == null
+                        ? live.error!
+                        : cameraLiveQueueExplanation(issue.reason),
                     style: TextStyle(
                       color: Theme.of(context).colorScheme.error,
                     ),
@@ -960,7 +968,26 @@ class _CameraLivePanelState extends State<CameraLivePanel> {
                     child: const Text('连接相机'),
                   ),
               ],
-              if (live.active && live.phase == CameraLivePhase.blocked)
+              if (issue != null)
+                FilledButton(
+                  onPressed: live.working
+                      ? null
+                      : () => unawaited(
+                          showCameraLiveQueueRecovery(
+                            context: this.context,
+                            live: live,
+                            issue: issue,
+                            isCurrent: () =>
+                                mounted &&
+                                identical(live, widget.state.cameraLive) &&
+                                selected == issue.projectId &&
+                                owner == issue.owner &&
+                                widget.state.session['logoutPending'] != true,
+                          ),
+                        ),
+                  child: const Text('处理待发送照片'),
+                )
+              else if (live.active && live.phase == CameraLivePhase.blocked)
                 OutlinedButton(
                   onPressed: live.working
                       ? null

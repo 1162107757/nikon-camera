@@ -163,7 +163,7 @@ class MatchHistory {
           'recipe': before,
         });
         archive.store.check();
-        before = object(unpacked['recipe']);
+        before = matchedDraft(unpacked, before);
       }
       row['restoring'] = before;
       await archive.write(id, data);

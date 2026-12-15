@@ -2,6 +2,9 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import 'camera_workbench_layout.dart';
+import 'legacy_color_controls.dart' show WorkbenchColorDragSurface;
+
 /// Edits the original engine's four PCHIP point curves in 8-bit sRGB coordinates.
 class CurveControl extends StatefulWidget {
   const CurveControl({
@@ -12,13 +15,14 @@ class CurveControl extends StatefulWidget {
     required this.onChanged,
     this.onEnd,
     this.compact = false,
+    this.showPointNavigation = false,
   });
   final List<List<int>> curves;
   final bool enabled;
   final VoidCallback onStart;
   final ValueChanged<List<List<int>>> onChanged;
   final VoidCallback? onEnd;
-  final bool compact;
+  final bool compact, showPointNavigation;
   @override
   State<CurveControl> createState() => _CurveControlState();
 }
@@ -31,7 +35,13 @@ class _CurveControlState extends State<CurveControl> {
     Color(0xff8bca95),
     Color(0xff97b7ef),
   ];
+  static const _lightWorkbenchChannels = [
+    Color(0xffa0463e),
+    Color(0xff356b43),
+    Color(0xff41638b),
+  ];
   List<List<int>>? gesture;
+  List<List<int>>? workbenchOrigin;
   final pointers = <int>{};
   bool interrupted = false;
   List<int> get points => (gesture ?? widget.curves)[channel];
@@ -54,6 +64,13 @@ class _CurveControlState extends State<CurveControl> {
     if (gesture == null) return;
     gesture = null;
     widget.onEnd?.call();
+  }
+
+  void finishWorkbench({bool cancel = false}) {
+    final before = workbenchOrigin;
+    workbenchOrigin = null;
+    if (cancel && before != null && gesture != null) widget.onChanged(before);
+    finish();
   }
 
   void atomic(VoidCallback edit) {
@@ -225,6 +242,16 @@ class _CurveControlState extends State<CurveControl> {
   @override
   Widget build(BuildContext context) {
     selected = selected.clamp(0, points.length ~/ 2 - 1);
+    final workbench = WorkbenchColors.maybeOf(context);
+    final accent = workbench?.accent ?? const Color(0xffffe335);
+    final channelWidth = workbench == null
+        ? 64.0
+        : math.max(49.0, 38.0 * MediaQuery.textScalerOf(context).scale(1));
+    final curveColor = channel == 0
+        ? accent
+        : workbench?.dark == false
+        ? _lightWorkbenchChannels[channel - 1]
+        : colors[channel];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -236,7 +263,7 @@ class _CurveControlState extends State<CurveControl> {
               children: [
                 for (var i = 0; i < 4; i++)
                   SizedBox(
-                    width: 64,
+                    width: channelWidth,
                     height: 48,
                     child: TextButton(
                       key: ValueKey('curve-channel-$i'),
@@ -248,10 +275,10 @@ class _CurveControlState extends State<CurveControl> {
                           : null,
                       style: TextButton.styleFrom(
                         foregroundColor: channel == i
-                            ? const Color(0xffffe335)
-                            : const Color(0xfff4f5f7),
+                            ? accent
+                            : workbench?.ink ?? const Color(0xfff4f5f7),
                         backgroundColor: channel == i
-                            ? const Color(0x26ffe335)
+                            ? workbench?.selection ?? const Color(0x26ffe335)
                             : Colors.transparent,
                         padding: const EdgeInsets.symmetric(horizontal: 4),
                         minimumSize: const Size(48, 48),
@@ -268,7 +295,13 @@ class _CurveControlState extends State<CurveControl> {
                     tooltip: '曲线更多操作',
                     enabled: widget.enabled && gesture == null,
                     onSelected: (action) {
-                      if (action == 'exact') {
+                      if (action == 'previous') {
+                        if (selected > 0) setState(() => selected--);
+                      } else if (action == 'next') {
+                        if (selected < points.length ~/ 2 - 1) {
+                          setState(() => selected++);
+                        }
+                      } else if (action == 'exact') {
                         exactPoint();
                       } else if (action == 'add') {
                         addPoint();
@@ -294,6 +327,18 @@ class _CurveControlState extends State<CurveControl> {
                       }
                     },
                     itemBuilder: (_) => [
+                      if (!widget.showPointNavigation) ...[
+                        PopupMenuItem(
+                          value: 'previous',
+                          enabled: selected > 0,
+                          child: const Text('上一点'),
+                        ),
+                        PopupMenuItem(
+                          value: 'next',
+                          enabled: selected < points.length ~/ 2 - 1,
+                          child: const Text('下一点'),
+                        ),
+                      ],
                       const PopupMenuItem(value: 'exact', child: Text('控制点数值')),
                       PopupMenuItem(
                         value: 'add',
@@ -327,51 +372,90 @@ class _CurveControlState extends State<CurveControl> {
             child: LayoutBuilder(
               builder: (context, constraints) {
                 final size = constraints.biggest;
-                return Semantics(
-                  label: '${['RGB', '红', '绿', '蓝'][channel]}通道曲线',
-                  child: Listener(
-                    onPointerDown: (event) {
-                      pointers.add(event.pointer);
-                      if (pointers.length > 1) {
-                        interrupted = true;
-                        finish();
-                      }
-                    },
-                    onPointerUp: (event) {
-                      pointers.remove(event.pointer);
-                      if (pointers.isEmpty) interrupted = false;
-                    },
-                    onPointerCancel: (event) {
-                      pointers.remove(event.pointer);
-                      finish();
-                      if (pointers.isEmpty) interrupted = false;
-                    },
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onPanDown: widget.enabled
-                          ? (e) => move(e.localPosition, size, begin: true)
-                          : null,
-                      onPanUpdate: widget.enabled
-                          ? (e) => move(e.localPosition, size)
-                          : null,
-                      onPanEnd: (_) => finish(),
-                      onPanCancel: finish,
-                      child: CustomPaint(
-                        painter: _CurvePainter(
-                          points,
-                          selected,
-                          colors[channel],
-                          const Color(0x24ffffff),
-                        ),
-                      ),
+                final plot = ColoredBox(
+                  color: workbench?.film ?? Colors.transparent,
+                  child: CustomPaint(
+                    painter: _CurvePainter(
+                      points,
+                      selected,
+                      curveColor,
+                      workbench?.line ?? const Color(0x24ffffff),
+                      accent,
+                      workbench?.ink ?? Colors.white,
                     ),
                   ),
+                );
+                return Semantics(
+                  label: '${['RGB', '红', '绿', '蓝'][channel]}通道曲线',
+                  child: workbench != null
+                      ? WorkbenchColorDragSurface(
+                          key: const Key('workbench-curve-touch'),
+                          enabled: widget.enabled,
+                          onDown: (event) {
+                            if (pointers.isEmpty) interrupted = false;
+                            pointers.add(event.pointer);
+                            if (pointers.length > 1) {
+                              interrupted = true;
+                              finishWorkbench(cancel: true);
+                              return;
+                            }
+                            workbenchOrigin = widget.curves;
+                            move(event.localPosition, size, begin: true);
+                          },
+                          onMove: (event) {
+                            if (pointers.contains(event.pointer)) {
+                              move(event.localPosition, size);
+                            }
+                          },
+                          onUp: (event) {
+                            if (pointers.remove(event.pointer)) {
+                              finishWorkbench();
+                            }
+                          },
+                          onCancel: (event) {
+                            if (!pointers.remove(event.pointer)) return;
+                            interrupted = true;
+                            finishWorkbench(cancel: true);
+                          },
+                          child: plot,
+                        )
+                      : Listener(
+                          onPointerDown: (event) {
+                            pointers.add(event.pointer);
+                            if (pointers.length > 1) {
+                              interrupted = true;
+                              finish();
+                            }
+                          },
+                          onPointerUp: (event) {
+                            pointers.remove(event.pointer);
+                            if (pointers.isEmpty) interrupted = false;
+                          },
+                          onPointerCancel: (event) {
+                            pointers.remove(event.pointer);
+                            finish();
+                            if (pointers.isEmpty) interrupted = false;
+                          },
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onPanDown: widget.enabled
+                                ? (e) =>
+                                      move(e.localPosition, size, begin: true)
+                                : null,
+                            onPanUpdate: widget.enabled
+                                ? (e) => move(e.localPosition, size)
+                                : null,
+                            onPanEnd: (_) => finish(),
+                            onPanCancel: finish,
+                            child: plot,
+                          ),
+                        ),
                 );
               },
             ),
           ),
         ),
-        if (!widget.compact)
+        if (!widget.compact || widget.showPointNavigation)
           Row(
             children: [
               Expanded(
@@ -389,10 +473,7 @@ class _CurveControlState extends State<CurveControl> {
                   onPressed: widget.enabled ? exactPoint : null,
                   child: Text(
                     '${points[selected * 2]} → ${points[selected * 2 + 1]}',
-                    style: const TextStyle(
-                      color: Color(0xffffe335),
-                      fontSize: 12,
-                    ),
+                    style: TextStyle(color: accent, fontSize: 12),
                   ),
                 ),
               ),
@@ -505,10 +586,17 @@ class _CurveShape {
 }
 
 class _CurvePainter extends CustomPainter {
-  _CurvePainter(this.points, this.selected, this.color, this.grid);
+  _CurvePainter(
+    this.points,
+    this.selected,
+    this.color,
+    this.grid,
+    this.pointColor,
+    this.selectedPointColor,
+  );
   final List<int> points;
   final int selected;
-  final Color color, grid;
+  final Color color, grid, pointColor, selectedPointColor;
   @override
   void paint(Canvas canvas, Size size) {
     final line = Paint()
@@ -575,7 +663,7 @@ class _CurvePainter extends CustomPainter {
           (1 - points[i * 2 + 1] / 255) * size.height,
         ),
         i == selected ? 5 : 4,
-        Paint()..color = i == selected ? Colors.white : const Color(0xffffe335),
+        Paint()..color = i == selected ? selectedPointColor : pointColor,
       );
     }
   }

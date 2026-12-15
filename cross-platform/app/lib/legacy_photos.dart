@@ -9,6 +9,7 @@ import 'package:go_router/go_router.dart';
 import 'package:path/path.dart' as path;
 
 import 'domain.dart';
+import 'activation_access.dart';
 import 'raw_appearance.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -31,8 +32,13 @@ import 'creative_album_page.dart';
 import 'pending_photo_review.dart';
 
 class PhotosPage extends StatefulWidget {
-  const PhotosPage({super.key, required this.state});
+  const PhotosPage({
+    super.key,
+    required this.state,
+    this.businessAllowed = true,
+  });
   final AppState state;
+  final bool businessAllowed;
   @override
   State<PhotosPage> createState() => _PhotosPageState();
 }
@@ -81,7 +87,7 @@ class _PhotosPageState extends State<PhotosPage> with WidgetsBindingObserver {
   }
 
   void toggleSelection(List<Json> rows) {
-    if (importing) return;
+    if (importing || !requireActiveAccess(context, state)) return;
     rows = rows.where((row) => row['mediaType'] != 'video').toList();
     final ids = rows.map((row) => row['id'] as String).toSet();
     if (!ids.every(selected.contains) && selected.union(ids).length > 100) {
@@ -125,6 +131,7 @@ class _PhotosPageState extends State<PhotosPage> with WidgetsBindingObserver {
         state.session['logoutPending'] == true) {
       return;
     }
+    if (!requireActiveAccess(context, state)) return;
     final chosen = rows.where((row) => selected.contains(row['id'])).toList();
     if (chosen.isEmpty) return;
     if (collage && (chosen.length < 2 || chosen.length > 9)) {
@@ -206,6 +213,7 @@ class _PhotosPageState extends State<PhotosPage> with WidgetsBindingObserver {
     final fromPhone = phone;
     bool selectionCurrent() =>
         mounted &&
+        state.core.businessEnabled &&
         selectionOwner == account &&
         owner == account &&
         state.session['logoutPending'] != true;
@@ -292,7 +300,6 @@ class _PhotosPageState extends State<PhotosPage> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     state.addListener(selectionAccountChanged);
     editStatus.addListener(editsChanged);
-    editStatus.refresh();
     if (state.core.root.isNotEmpty) {
       galleryChanges = state.core.galleryChanges.listen((event) {
         if (!mounted ||
@@ -306,8 +313,26 @@ class _PhotosPageState extends State<PhotosPage> with WidgetsBindingObserver {
         unawaited(readAccess());
       }, onError: (Object _) {});
     }
+    refreshAlbumData();
+  }
+
+  void refreshAlbumData() {
+    if (!state.core.businessEnabled) return;
+    editStatus.refresh();
     unawaited(state.refreshStars().catchError((Object _) {}));
     unawaited(readAccess());
+  }
+
+  @override
+  void didUpdateWidget(covariant PhotosPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.businessAllowed && !widget.businessAllowed) {
+      generation++;
+      loading = false;
+      error = '';
+    } else if (!oldWidget.businessAllowed && widget.businessAllowed) {
+      refreshAlbumData();
+    }
   }
 
   @override
@@ -327,6 +352,7 @@ class _PhotosPageState extends State<PhotosPage> with WidgetsBindingObserver {
   }
 
   Future<void> rememberAlbum() async {
+    if (!state.core.businessEnabled) return;
     try {
       await state.saveUiPreferences({
         'album': {
@@ -347,9 +373,10 @@ class _PhotosPageState extends State<PhotosPage> with WidgetsBindingObserver {
   }
 
   Future<void> readAccess() async {
+    if (!state.core.businessEnabled) return;
     try {
       final result = await state.core.call('gallery.access');
-      if (!mounted) return;
+      if (!mounted || !state.core.businessEnabled) return;
       final previous = access;
       setState(() {
         access = result['access'] as String;
@@ -368,7 +395,12 @@ class _PhotosPageState extends State<PhotosPage> with WidgetsBindingObserver {
   }
 
   Future<void> loadPhone({bool next = false}) async {
-    if (loading || access == 'none' || (next && !more)) return;
+    if (!state.core.businessEnabled ||
+        loading ||
+        access == 'none' ||
+        next && !more) {
+      return;
+    }
     final current = ++generation;
     setState(() {
       loading = true;
@@ -415,6 +447,7 @@ class _PhotosPageState extends State<PhotosPage> with WidgetsBindingObserver {
   }
 
   Future<void> permission() async {
+    if (!requireActiveAccess(context, state)) return;
     try {
       final result = await state.core.galleryPermission();
       if (!mounted) return;
@@ -430,6 +463,7 @@ class _PhotosPageState extends State<PhotosPage> with WidgetsBindingObserver {
   }
 
   void source(int index) {
+    if (index == 1 && !requireActiveAccess(context, state)) return;
     setState(() => phone = index == 1);
     unawaited(rememberAlbum());
     if (phone && access != 'none') unawaited(loadPhone());
@@ -437,6 +471,7 @@ class _PhotosPageState extends State<PhotosPage> with WidgetsBindingObserver {
 
   void selectPhoneCategory(PhoneAlbumCategory category) {
     if (category == phoneCategory || selecting || importing) return;
+    if (!requireActiveAccess(context, state)) return;
     setState(() {
       phoneCategory = category;
       generation++;
@@ -452,6 +487,7 @@ class _PhotosPageState extends State<PhotosPage> with WidgetsBindingObserver {
   }
 
   void showAllPhoneMedia() {
+    if (!requireActiveAccess(context, state)) return;
     if (!phone || selecting || importing) return;
     setState(() {
       query = '';
@@ -470,6 +506,7 @@ class _PhotosPageState extends State<PhotosPage> with WidgetsBindingObserver {
   }
 
   Future<void> choosePhoneAlbum() async {
+    if (!requireActiveAccess(context, state)) return;
     final fallback = <Json>[
       {
         'id': '',
@@ -501,7 +538,7 @@ class _PhotosPageState extends State<PhotosPage> with WidgetsBindingObserver {
   }
 
   Future<void> pick() async {
-    if (importing) return;
+    if (importing || !requireActiveAccess(context, state)) return;
     Photo? photo;
     setState(() => importing = true);
     try {
@@ -516,14 +553,16 @@ class _PhotosPageState extends State<PhotosPage> with WidgetsBindingObserver {
 
   Future<void> openImportedPhoto(Photo photo) async {
     try {
-      if (mounted) await context.push<void>(photo.editorLocation);
+      if (mounted && requireActiveAccess(context, state)) {
+        await context.push<void>(photo.editorLocation);
+      }
     } catch (failure) {
       if (mounted) report(context, failure);
     }
   }
 
   Future<void> open(Json row, List<Json> rows) async {
-    if (importing) return;
+    if (importing || !requireActiveAccess(context, state)) return;
     if (phone && row['live'] == true) {
       final previewOwner = owner;
       final choice = await showLegacyGlassSheet<String>(
@@ -676,6 +715,7 @@ class _PhotosPageState extends State<PhotosPage> with WidgetsBindingObserver {
   }
 
   Future<void> search() async {
+    if (phone && !requireActiveAccess(context, state)) return;
     final input = TextEditingController(text: query);
     final result = await hueDialog<String>(
       context: context,
@@ -779,7 +819,7 @@ class _PhotosPageState extends State<PhotosPage> with WidgetsBindingObserver {
   }
 
   Future<void> actions(Json row) async {
-    if (phone) return;
+    if (phone || !requireActiveAccess(context, state)) return;
     final expectedOwner = owner;
     final photo = state.photos.firstWhere((photo) => photo.path == row['id']);
     final marked = state.starredPhotos.contains(photo.starKey);
@@ -964,6 +1004,16 @@ class _PhotosPageState extends State<PhotosPage> with WidgetsBindingObserver {
                         ),
                       ),
                       onSelected: (value) {
+                        if (const {
+                              'cards',
+                              'matchHistory',
+                              'collage',
+                              'review',
+                              'refresh',
+                            }.contains(value) &&
+                            !requireActiveAccess(context, state)) {
+                          return;
+                        }
                         if (value == 'collage') {
                           unawaited(
                             hueRootPage<void>(

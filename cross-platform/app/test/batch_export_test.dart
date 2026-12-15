@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
+import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:huevia/album_batch.dart';
@@ -19,6 +21,47 @@ class BatchReferenceCore extends HueviaCore {
   ]) async {
     if (operation == 'media.rawDevelop') developed = payload;
     throw const AppFailure('Stop after inspecting the native RAW request');
+  }
+}
+
+class AiBatchCore extends HueviaCore {
+  final exports = <Json>[];
+  int publications = 0;
+  bool fail = false;
+
+  String digest(String path) =>
+      sha256.convert(File(path).readAsBytesSync()).toString();
+
+  @override
+  Future<Json> gallerySavePermission() async => {'granted': true};
+
+  @override
+  Future<Json> call(
+    String operation, [
+    Json payload = const {},
+    String? jobId,
+  ]) async {
+    if (operation == 'media.info') return {'raw': false};
+    if (operation == 'draft.load') {
+      final path = payload['path'] as String;
+      final recipe = Recipe()..setValue(0, File(path).readAsBytesSync().first);
+      return {'recipe': recipe.data, 'sourceSha': digest(path)};
+    }
+    if (operation == 'media.export') {
+      exports.add(payload);
+      if (fail) throw const AppFailure('暂停测试导出');
+      final output = File(p.join(root, 'photo-versions', 'output.jpg'));
+      await output.parent.create(recursive: true);
+      await output.writeAsBytes([1, 2, 3]);
+      return {'id': 'c' * 64, 'path': output.path};
+    }
+    if (operation == 'gallery.publish') {
+      publications++;
+      // The gallery accepted its copy, but the local index cannot read it.
+      await File(p.join(root, 'photo-versions', 'output.jpg')).delete();
+      return {'published': true, 'identifier': 'saved'};
+    }
+    throw AppFailure(operation);
   }
 }
 
@@ -63,6 +106,130 @@ class BatchCore extends HueviaCore {
 }
 
 void main() {
+  (AppState, AiBatchCore, Photo) aiSetup() {
+    final directory = Directory.systemTemp.createTempSync('huevia-ai-batch-');
+    addTearDown(() => directory.delete(recursive: true));
+    final core = AiBatchCore()..root = directory.path;
+    final file = File(p.join(core.root, 'originals', 'source.jpg'));
+    file.parent.createSync();
+    file.writeAsBytesSync([2]);
+    final original = Photo(file.path, 'source.jpg', {});
+    final state = AppState(core)..photos = [original];
+    addTearDown(state.dispose);
+    return (state, core, original);
+  }
+
+  Future<Photo> selectAi(
+    AppState state,
+    AiBatchCore core,
+    Photo original,
+    int value,
+  ) async {
+    final input = File(p.join(core.root, 'generated.jpg'))
+      ..writeAsBytesSync([value]);
+    return state.importPhoto(
+      XFile(input.path),
+      aiSource: AiPhotoSource(original, '', core.digest(original.path)),
+    );
+  }
+
+  test(
+    'AI export retries preserve pixels and adjustments until a new task starts',
+    () async {
+      final (state, core, original) = aiSetup();
+      final first = await selectAi(state, core, original, 5);
+      BatchExport open() => BatchExport(
+        state,
+        [
+          {'id': original.path},
+        ],
+        phone: false,
+        currentEffects: true,
+      );
+      final failed = open();
+      core.fail = true;
+      await failed.run();
+      expect(failed.failed, 1);
+      failed.dispose();
+      final second = await selectAi(state, core, original, 7);
+      core.fail = false;
+      final resumed = open();
+      await resumed.run();
+      expect(resumed.done, true);
+      resumed.dispose();
+      final fresh = open();
+      await fresh.run();
+      expect(fresh.done, true);
+      fresh.dispose();
+      expect(core.exports.map((e) => e['path']), [
+        first.path,
+        first.path,
+        second.path,
+      ]);
+      expect(core.exports.map((e) => e['recipe']['values'][0]), [5, 5, 7]);
+      for (final request in core.exports) {
+        expect(request['snapshot'], true);
+        expect(
+          request['expectedSourceSha'],
+          core.digest(request['path'] as String),
+        );
+      }
+      expect(state.photos.single.path, original.path);
+    },
+  );
+
+  test('RAW current effects use the working JPEG’s AI edit and a local index failure never republishes', () async {
+    final (state, core, working) = aiSetup();
+    final raw = Photo(
+      p.join(core.root, 'originals', 'first.nef'),
+      'first.nef',
+      {'raw': true, 'lastDevelopment': rawCameraReferenceSettings},
+    );
+    File(raw.path).writeAsBytesSync([9]);
+    final jpeg = Photo(working.path, working.name, {
+      'rawSource': raw.path,
+      'development': rawCameraReferenceSettings,
+      'rawColorStatus': rawCameraReferenceAppearance,
+      'editingBase': 'RAW_LINEAR_16',
+    });
+    state.photos = [raw, jpeg];
+    final result = await selectAi(state, core, jpeg, 6);
+    final batch = BatchExport(
+      state,
+      [
+        {'id': raw.path},
+      ],
+      phone: false,
+      currentEffects: true,
+    );
+    addTearDown(batch.dispose);
+    await batch.run(systemAlbum: true);
+    await batch.run(systemAlbum: true);
+    expect(batch.done, true);
+    expect(batch.failed, 0);
+    expect(batch.items.single.receipt?['appAlbumUpdated'], false);
+    expect(core.exports.single['path'], result.path);
+    expect(core.publications, 1);
+  });
+
+  test('a changed AI input cannot silently export the original', () async {
+    final (state, core, original) = aiSetup();
+    await selectAi(state, core, original, 5);
+    File(original.path).writeAsBytesSync([4]);
+    final batch = BatchExport(
+      state,
+      [
+        {'id': original.path},
+      ],
+      phone: false,
+      currentEffects: true,
+    );
+    addTearDown(batch.dispose);
+    await batch.run();
+    expect(batch.failed, 1);
+    expect(core.exports, isEmpty);
+  });
+
   (AppState, BatchCore, List<Json>) setup() {
     final core = BatchCore();
     final directory = Directory.systemTemp.createTempSync('huevia-batch-');

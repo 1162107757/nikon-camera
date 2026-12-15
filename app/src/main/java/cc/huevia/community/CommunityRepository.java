@@ -75,7 +75,7 @@ public final class CommunityRepository {
         Map<String,Object> value;
         try {
             if (response.body.length == 0 && response.status >= 200 && response.status < 300) return new LinkedHashMap<>();
-            if (response.body.length == 0 || response.body.length > 512*1024) throw new IOException();
+            if (response.body.length == 0 || response.body.length > 2*1024*1024) throw new IOException();
             String json = StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
                     .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(response.body)).toString();
             value = object(AccountJson.parse(json));

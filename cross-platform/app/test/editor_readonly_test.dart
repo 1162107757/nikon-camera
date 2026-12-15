@@ -19,6 +19,7 @@ class ReadonlyCore extends HueviaCore {
     root = Directory(directory).resolveSymbolicLinksSync();
   }
   final calls = <(String, Json)>[];
+  final sourceHashes = <String, String>{};
   final cancelled = <String>[];
   Completer<Json>? held;
   bool invalidDto = false;
@@ -52,7 +53,9 @@ class ReadonlyCore extends HueviaCore {
     String? jobId,
   ]) async {
     calls.add((operation, payload));
-    if (operation == 'source.inspect') return {'sourceSha': 'same-source'};
+    if (operation == 'source.inspect') {
+      return {'sourceSha': sourceHashes[payload['path']] ?? 'same-source'};
+    }
     if (operation == 'media.detailRender') {
       if (held != null) return held!.future;
       final output = temporary();
@@ -116,6 +119,62 @@ void main() {
     }
     await tester.pump();
   }
+
+  testWidgets(
+    'AI detail before reads the first photo and checks its own fingerprint',
+    (tester) async {
+      final photo = Photo('${directory.path}/input.png', '首次导入.png', const {});
+      final base = AiPhotoSource(photo, 'alice', 'a' * 64);
+      final result = Photo('${directory.path}/result.png', '生成结果.png', {
+        'aiOriginalV1': base.link,
+      });
+      File(photo.path).writeAsBytesSync(_pixel);
+      state.photos = [photo, result];
+      core.sourceHashes[photo.path] = base.sourceSha;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: EditorDetailsPage(
+            state: state,
+            photo: result,
+            owner: 'alice',
+            recipe: Recipe().data..['geometry'] = {'turns': 1},
+            expectedSourceSha: 'same-source',
+            isCurrent: () => true,
+          ),
+        ),
+      );
+      final dynamic page = tester.state(find.byType(EditorDetailsPage));
+      Future<void> settle() async {
+        for (var n = 0; n < 40 && page.loading == true; n++) {
+          await tester.pump();
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 15)),
+          );
+        }
+        await tester.pump();
+        expect(page.loading, false);
+      }
+
+      await settle();
+      expect(core.calls.first.$2['path'], result.path);
+      await tester.tap(find.text('调色前'));
+      await settle();
+      expect(page.path, photo.path);
+      expect(core.calls.last.$2['expectedSourceSha'], base.sourceSha);
+      expect(core.rendered, hasLength(1));
+      await tester.tap(find.text('当前'));
+      await settle();
+      expect(core.calls.last.$2['path'], result.path);
+      expect(page.path, core.rendered.last);
+      core.sourceHashes[photo.path] = 'c' * 64;
+      await tester.tap(find.text('调色前'));
+      await settle();
+      expect(page.error, contains('原图已改变'));
+      expect(page.path, isNull);
+      expect(File(photo.path).readAsBytesSync(), _pixel);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
 
   testWidgets(
     'Detail double close during pop animation preserves its parent route',

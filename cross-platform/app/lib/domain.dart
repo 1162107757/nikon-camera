@@ -10,11 +10,14 @@ import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 
 import 'camera_live.dart';
+import 'capture_plans.dart' show capturePlanNotice, promoteCaptureStars;
 import 'camera_downloads.dart';
 import 'camera_foreground_recovery.dart';
 import 'camera_location.dart';
 import 'connection_protection.dart';
 import 'raw_appearance.dart';
+
+part 'ai_photo_links.dart';
 
 typedef Json = Map<String, dynamic>;
 Json object(Object? value) => Map<String, dynamic>.from(value! as Map);
@@ -43,6 +46,9 @@ class HueviaCore {
   int publicImageGeneration = 0;
   bool customTemplate = false;
   final List<Json> recentOperations = [];
+  bool Function(String method, Json arguments)? activationPermit;
+  bool get businessEnabled =>
+      activationPermit?.call('business', const {}) ?? true;
   final _closingDrafts = <(String, String), Future<void>>{};
 
   Future<void> queueClosingDraft(
@@ -85,6 +91,7 @@ class HueviaCore {
   static const _cameraDiscovery = MethodChannel('cc.huevia/camera-discovery');
 
   Future<List<Json>> discoverHotspotCameras(String request) async {
+    if (!businessEnabled) throw const AppFailure('请先完成激活后继续使用。');
     try {
       final result = await _cameraDiscovery.invokeListMethod<dynamic>(
         'search',
@@ -120,6 +127,9 @@ class HueviaCore {
   }
 
   Future<Json> _invoke(String method, Json arguments) async {
+    if (activationPermit?.call(method, arguments) == false) {
+      throw const AppFailure('请先完成激活后继续使用。');
+    }
     try {
       final value = await channel.invokeMethod<String>(method, arguments);
       final decoded = jsonDecode(value ?? 'null');
@@ -169,6 +179,8 @@ class HueviaCore {
         'draft.save',
         'photo.copy',
         'photo.copyUndo',
+        'portrait.batchApply',
+        'portrait.batchUndo',
       }.contains(operation)) {
         editRevision.value++;
       }
@@ -612,7 +624,45 @@ class AppState extends ChangeNotifier {
   bool cameraRaw = false;
   String? failure;
   List<Preset> presets = [];
-  List<Photo> photos = [];
+  // Keep working images in the same atomic index as their originals, but
+  // only expose album entries to pickers, galleries and list navigation.
+  List<Photo> _photoIndex = [];
+  List<Photo>? _albumPhotos;
+  final _activeAi = <(String, String), Photo>{};
+  List<Photo> get photos => _albumPhotos ?? _photoIndex;
+  set photos(List<Photo> value) {
+    _photoIndex = value;
+    _activeAi.clear();
+    var hidden = false;
+    for (final photo in value) {
+      final link = photo.info[_aiSourceKey];
+      if (link is! Map) continue;
+      if (AiPhotoSource.hidden(photo)) hidden = true;
+      final id = link['id'], account = link['owner'];
+      if (link['active'] == true && id is String && account is String) {
+        _activeAi[(id, account)] = photo;
+      }
+    }
+    _albumPhotos = hidden
+        ? value.where((p) => !AiPhotoSource.hidden(p)).toList()
+        : null;
+  }
+
+  Photo? activeAiResult(Photo original, String owner, {String? sourceSha}) {
+    if (_activeAi.isEmpty ||
+        session['logoutPending'] == true ||
+        (session['user']?['id'] ?? '') != owner) {
+      return null;
+    }
+    final result = _activeAi[(original.id, _aiOwner(owner))];
+    if (result == null ||
+        result.path == original.path ||
+        sourceSha != null && result.info[_aiSourceKey]['sha'] != sourceSha) {
+      return null;
+    }
+    return File(result.path).existsSync() ? result : null;
+  }
+
   Set<String> starredPhotos = {};
   Json session = {};
   int _sessionRevision = 0, _sessionRefresh = 0, _libraryRefresh = 0;
@@ -720,7 +770,16 @@ class AppState extends ChangeNotifier {
     Future<void> Function()? deleteOriginals,
   }) => _serialPhotos(() async {
     if (deleteOriginals != null) await deleteOriginals();
-    final next = photos.where((photo) => !paths.contains(photo.path)).toList();
+    final removed = paths.map(p.basename).toSet();
+    final next = [
+      for (final photo in _photoIndex)
+        if (!paths.contains(photo.path))
+          if (AiPhotoSource.linked(photo) &&
+              removed.contains(photo.info[_aiSourceKey]['id']))
+            _deselectAiPhoto(photo)
+          else
+            photo,
+    ];
     await _persistPhotos(next);
     photos = next;
     notifyListeners();
@@ -807,18 +866,18 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> refreshStars() async {
+    final owner = signedInOwner;
     final value = await core.call('photo.stars');
-    starredPhotos = Set<String>.from(value['keys'] as List);
-    notifyListeners();
+    acceptPhotoStars(owner, List<String>.from(value['keys'] as List));
   }
 
   Future<void> starPhoto(Photo photo, bool starred) async {
+    final owner = signedInOwner;
     final value = await core.call('photo.star', {
       'path': photo.path,
       'starred': starred,
     });
-    starredPhotos = Set<String>.from(value['keys'] as List);
-    notifyListeners();
+    acceptPhotoStars(owner, List<String>.from(value['keys'] as List));
   }
 
   void acceptPhotoStars(String owner, Iterable<String> keys) {
@@ -826,8 +885,19 @@ class AppState extends ChangeNotifier {
         (session['user']?['id'] as String? ?? '') != owner) {
       return;
     }
-    starredPhotos = keys.toSet();
+    final next = keys.toSet();
+    final added = next.difference(starredPhotos);
+    starredPhotos = next;
     notifyListeners();
+    if (added.isNotEmpty && core.root.isNotEmpty) {
+      unawaited(
+        promoteCaptureStars(this, added).catchError((Object error) {
+          if (signedInOwner == owner) {
+            capturePlanNotice(this).value = '星标已保存，出片等待恢复：$error';
+          }
+        }),
+      );
+    }
   }
 
   Photo restorePhoto(Json saved) {
@@ -956,6 +1026,7 @@ class AppState extends ChangeNotifier {
     String? displayName,
     bool Function()? isCurrent,
     bool preserveExistingName = false,
+    AiPhotoSource? aiSource,
   }) => _serialPhotos(() async {
     void checkImport() {
       if (isCurrent != null && !isCurrent()) throw const AppFailure('照片导入已取消。');
@@ -965,7 +1036,7 @@ class AppState extends ChangeNotifier {
       checkImport();
       await _persistPhotos(next);
       if (isCurrent != null && !isCurrent()) {
-        await _persistPhotos(List<Photo>.from(photos));
+        await _persistPhotos(List<Photo>.from(_photoIndex));
         throw const AppFailure('照片导入已取消。');
       }
     }
@@ -979,16 +1050,58 @@ class AppState extends ChangeNotifier {
     }
     final path = await core.importFile(selected, preset: false);
     checkImport();
-    final existing = photos.where((photo) => photo.path == path);
+    final existing = _photoIndex.where((photo) => photo.path == path);
+    if (aiSource != null) {
+      final previous = existing.firstOrNull;
+      if (path == aiSource.original.path) {
+        throw const AppFailure('生成结果与原片相同。');
+      }
+      if (previous != null && !aiSource.matches(previous)) {
+        throw const AppFailure('这张图片已在相册中，已保留原有照片和编辑。');
+      }
+      final info =
+          previous?.info ?? await core.call('media.info', {'path': path});
+      final result = Photo(path, previous?.name ?? name, {
+        ...info,
+        if (previous == null) 'addedAt': DateTime.now().millisecondsSinceEpoch,
+        _aiSourceKey: aiSource.link,
+      });
+      // Commit the result and the selected version in one index write.
+      final next = [
+        result,
+        for (final item in _photoIndex)
+          if (item.path != path)
+            aiSource.active(item) ? _deselectAiPhoto(item) : item,
+      ];
+      await persistImport(next);
+      photos = next;
+      notifyListeners();
+      return result;
+    }
     if (existing.isNotEmpty) {
       final current = existing.first;
-      if (preserveExistingName || displayName == null || current.name == name) {
+      if (!AiPhotoSource.hidden(current) &&
+          (preserveExistingName ||
+              displayName == null ||
+              current.name == name)) {
         return current;
       }
-      final renamed = Photo(path, name, current.info);
-      final next = photos
-          .map((photo) => photo.path == path ? renamed : photo)
-          .toList();
+      final renamed = Photo(
+        path,
+        name,
+        AiPhotoSource.hidden(current)
+            ? {
+                ...current.info,
+                'aiAlbumCopy': true,
+                'addedAt': DateTime.now().millisecondsSinceEpoch,
+              }
+            : current.info,
+      );
+      final next = AiPhotoSource.hidden(current)
+          ? [renamed, ..._photoIndex.where((p) => p.path != path)]
+          : _photoIndex
+                .map((photo) => photo.path == path ? renamed : photo)
+                .toList();
       await persistImport(next);
       photos = next;
       notifyListeners();
@@ -1000,47 +1113,100 @@ class AppState extends ChangeNotifier {
       ...info,
       'addedAt': DateTime.now().millisecondsSinceEpoch,
     });
-    final next = [photo, ...photos];
+    final next = [photo, ..._photoIndex];
     await persistImport(next);
     photos = next;
     notifyListeners();
     return photo;
   });
 
-  Future<Photo> registerPhoto(String path, String name, Json info) =>
-      _serialPhotos(() async {
-        if (!p.isWithin(p.join(core.root, 'originals'), path) ||
-            !await File(path).exists()) {
-          throw const AppFailure('照片文件不在应用原图库中。');
-        }
-        final existing = photos.where((photo) => photo.path == path);
-        if (existing.isNotEmpty) return existing.first;
-        final photo = Photo(path, name, {
-          ...info,
-          'addedAt': DateTime.now().millisecondsSinceEpoch,
-        });
-        final next = <Photo>[photo, ...photos];
-        await _persistPhotos(next);
-        photos = next;
-        notifyListeners();
-        return photo;
-      });
+  Future<void> undoAiReplacement(
+    Photo result,
+    AiPhotoSource source, {
+    required bool Function() isCurrent,
+  }) => _setAiSelection(result, source, false, isCurrent: isCurrent);
 
-  Future<Photo> updatePhoto(Photo photo, Json metadata) =>
-      _serialPhotos(() async {
-        final index = photos.indexWhere((item) => item.path == photo.path);
-        if (index < 0) throw const AppFailure('照片已不在资料库中。');
-        final current = photos[index], next = List<Photo>.from(photos);
-        final updated = Photo(current.path, current.name, {
-          ...current.info,
-          ...metadata,
-        });
-        next[index] = updated;
-        await _persistPhotos(next);
-        photos = next;
-        notifyListeners();
-        return updated;
+  Future<void> restoreAiReplacement(
+    Photo result,
+    AiPhotoSource source, {
+    required bool Function() isCurrent,
+  }) => _setAiSelection(result, source, true, isCurrent: isCurrent);
+
+  Future<void> _setAiSelection(
+    Photo result,
+    AiPhotoSource source,
+    bool active, {
+    required bool Function() isCurrent,
+  }) => _serialPhotos(() async {
+    final index = _photoIndex.indexWhere((item) => item.path == result.path);
+    if (active) {
+      if (index < 0 ||
+          !source.matches(_photoIndex[index]) ||
+          _photoIndex.any(source.active) ||
+          !await File(result.path).exists()) {
+        throw const AppFailure('AI 版本已变化，无法撤销还原。');
+      }
+    } else if (index < 0 || !source.active(_photoIndex[index])) {
+      return;
+    }
+    if (!isCurrent()) throw const AppFailure('当前照片已变化，请重新打开。');
+    final next = List<Photo>.of(_photoIndex);
+    final saved = next[index];
+    next[index] = active
+        ? Photo(saved.path, saved.name, {
+            ...saved.info,
+            _aiSourceKey: source.link,
+          })
+        : _deselectAiPhoto(saved);
+    await _persistPhotos(next);
+    if (!isCurrent()) {
+      await _persistPhotos(_photoIndex);
+      throw const AppFailure('当前照片已变化，请重新打开。');
+    }
+    photos = next;
+    notifyListeners();
+  });
+
+  Future<Photo> registerPhoto(
+    String path,
+    String name,
+    Json info,
+  ) => _serialPhotos(() async {
+    if (!p.isWithin(p.join(core.root, 'originals'), path) ||
+        !await File(path).exists()) {
+      throw const AppFailure('照片文件不在应用原图库中。');
+    }
+    final existing = _photoIndex.where((photo) => photo.path == path);
+    final previous = existing.firstOrNull;
+    if (previous != null && !AiPhotoSource.hidden(previous)) return previous;
+    final photo = Photo(path, name, {
+      ...info,
+      if (previous != null) ...{...previous.info, 'aiAlbumCopy': true},
+      'addedAt': DateTime.now().millisecondsSinceEpoch,
+    });
+    final next = <Photo>[photo, ..._photoIndex.where((p) => p.path != path)];
+    await _persistPhotos(next);
+    photos = next;
+    notifyListeners();
+    return photo;
+  });
+
+  Future<Photo> updatePhoto(Photo photo, Json metadata) => _serialPhotos(
+    () async {
+      final index = _photoIndex.indexWhere((item) => item.path == photo.path);
+      if (index < 0) throw const AppFailure('照片已不在资料库中。');
+      final current = _photoIndex[index], next = List<Photo>.from(_photoIndex);
+      final updated = Photo(current.path, current.name, {
+        ...current.info,
+        ...metadata,
       });
+      next[index] = updated;
+      await _persistPhotos(next);
+      photos = next;
+      notifyListeners();
+      return updated;
+    },
+  );
 
   bool phonePhotoMatches(Photo photo, Json row) =>
       (photo.info['gallerySources'] as List? ?? const []).whereType<Map>().any(
@@ -1095,7 +1261,7 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> savePhotos() =>
-      _serialPhotos(() => _persistPhotos(List<Photo>.from(photos)));
+      _serialPhotos(() => _persistPhotos(List<Photo>.from(_photoIndex)));
   Future<void> _persistPhotos(List<Photo> snapshot) async {
     final temporary = File(
       p.join(

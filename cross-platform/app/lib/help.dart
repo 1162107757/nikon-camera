@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:path/path.dart' as p;
 import 'package:share_plus/share_plus.dart';
 
+import 'ai_image_diagnostics.dart';
 import 'domain.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -18,8 +19,12 @@ const hueviaVersion = String.fromEnvironment(
 );
 const hueviaBuild = int.fromEnvironment('HUEVIA_BUILD', defaultValue: 219);
 
+String? _diagnosticOwner(AppState state) =>
+    state.session['logoutPending'] == true ? null : state.signedInOwner;
+
 Future<Json> diagnosticSnapshot(AppState state) async {
   final core = state.core;
+  final owner = _diagnosticOwner(state);
   Future<Json> read(String operation) async {
     try {
       return await core.call(operation).timeout(const Duration(seconds: 20));
@@ -34,6 +39,9 @@ Future<Json> diagnosticSnapshot(AppState state) async {
     AppStability.snapshot(),
   ]);
   final gallery = values[0], camera = values[1], appStability = values[2];
+  final sameOwner = owner != null && owner == _diagnosticOwner(state);
+  final imageRequests = sameOwner ? aiImageDiagnostics(owner) : const [];
+  final tests = sameOwner ? aiModelTests(owner) : const [];
   final android = Platform.isAndroid || appStability['platform'] == 'android';
   // Both producers are bounded. Keep a strict token alphabet as a second
   // boundary: filenames, endpoint addresses and exception text are excluded.
@@ -93,6 +101,8 @@ Future<Json> diagnosticSnapshot(AppState state) async {
       'trace': trace,
     },
     'appStability': appStability,
+    if (imageRequests.isNotEmpty) 'aiImageRequests': imageRequests,
+    if (tests.isNotEmpty) 'aiModelTests': tests,
     'operations': core.recentOperations
         .take(128)
         .map(
@@ -207,12 +217,39 @@ class DiagnosticsPage extends StatefulWidget {
 
 class _DiagnosticsPageState extends State<DiagnosticsPage> {
   Json? snapshot;
+  String? _snapshotOwner;
   String? error;
   bool busy = false;
   @override
   void initState() {
     super.initState();
+    widget.state.addListener(_checkOwner);
     unawaited(refresh());
+  }
+
+  @override
+  void didUpdateWidget(DiagnosticsPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.state != widget.state) {
+      oldWidget.state.removeListener(_checkOwner);
+      widget.state.addListener(_checkOwner);
+      snapshot = null;
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.state.removeListener(_checkOwner);
+    super.dispose();
+  }
+
+  bool get _current =>
+      snapshot != null && _snapshotOwner == _diagnosticOwner(widget.state);
+
+  void _checkOwner() {
+    if (snapshot != null && !_current) {
+      setState(() => snapshot = null);
+    }
   }
 
   Future<void> refresh() async {
@@ -221,8 +258,17 @@ class _DiagnosticsPageState extends State<DiagnosticsPage> {
       error = null;
     });
     try {
-      final value = await diagnosticSnapshot(widget.state);
-      if (mounted) setState(() => snapshot = value);
+      final state = widget.state;
+      final owner = _diagnosticOwner(state);
+      final value = await diagnosticSnapshot(state);
+      if (mounted &&
+          state == widget.state &&
+          owner == _diagnosticOwner(state)) {
+        setState(() {
+          _snapshotOwner = owner;
+          snapshot = value;
+        });
+      }
     } catch (failure) {
       if (mounted) setState(() => error = '$failure');
     } finally {
@@ -231,7 +277,7 @@ class _DiagnosticsPageState extends State<DiagnosticsPage> {
   }
 
   Future<void> share() async {
-    if (snapshot == null || busy) return;
+    if (!_current || busy) return;
     setState(() => busy = true);
     try {
       final root = await Directory(widget.state.core.root)
@@ -250,12 +296,13 @@ class _DiagnosticsPageState extends State<DiagnosticsPage> {
           'huevia-diagnostics-${DateTime.now().microsecondsSinceEpoch}.json',
         ),
       );
+      if (!mounted || !_current) return;
       final encoded = const JsonEncoder.withIndent('  ').convert(snapshot);
       if (utf8.encode(encoded).length > 128 * 1024) {
         throw const AppFailure('诊断报告过大。');
       }
       await target.writeAsString(encoded, flush: true);
-      if (!mounted) return;
+      if (!mounted || !_current) return;
       await SharePlus.instance.share(
         ShareParams(
           sharePositionOrigin: shareAnchor(context),
@@ -276,8 +323,16 @@ class _DiagnosticsPageState extends State<DiagnosticsPage> {
       padding: const EdgeInsets.all(20),
       children: [
         const Text(
-          '报告包含应用和系统版本、资料数量、相册授权、操作耗时、相机协议阶段，以及本机可取得的异常类型、调用位置和系统退出摘要。不会包含照片、账号凭据、相机地址、异常消息或个人文件路径。',
+          '报告包含应用和系统版本、资料数量、相册授权、操作耗时、相机协议阶段，以及本机可取得的异常类型、调用位置和系统退出摘要。不会包含照片、修图要求、账号凭据、相机地址、异常消息或个人文件路径。',
         ),
+        if (snapshot?['aiImageRequests'] != null)
+          const Text(
+            '还包含本次运行中最近的 AI 出图记录，包括服务商、内置模型、参考图尺寸和大小、请求模式、处理阶段、耗时、结果、错误码及请求 ID。',
+          ),
+        if (snapshot?['aiModelTests'] != null)
+          const Text(
+            '还包含本次运行中最近的 AI 模型测试记录，包括时间、测试类型、服务商、内置模型、结果、状态码、错误码及请求 ID。',
+          ),
         const SizedBox(height: 16),
         if (busy) const LinearProgressIndicator(),
         if (error != null) Text(error!),
@@ -352,7 +407,9 @@ class _AboutPageState extends State<AboutPage> {
               trailing: const Icon(Icons.chevron_right_rounded),
               onTap: () => hueRootPage<void>(
                 context,
-                MaterialPageRoute(builder: (_) => SupportPage(settings: settings)),
+                MaterialPageRoute(
+                  builder: (_) => SupportPage(settings: settings),
+                ),
               ),
             );
           },

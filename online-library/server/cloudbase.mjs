@@ -3,6 +3,29 @@ export class ServiceError extends Error {
 }
 
 const databaseErrors = {
+  AI_REVISION_CONFLICT: [409, 'AI_REVISION_CONFLICT', '配方或分类已经更新，请刷新后重新核对。'],
+  AI_SYNC_CONFLICT: [409, 'AI_SYNC_CONFLICT', '云端配方已更改，请重新同步并确认要保留的版本。'],
+  AI_SHARE_EXPIRED: [404, 'AI_SHARE_EXPIRED', '分享已过期、已撤销或配方码无效，请联系分享人。'],
+  AI_SHARE_LIMIT: [429, 'AI_SHARE_LIMIT', '有效分享已达 100 份，请先撤销部分分享。'],
+  AI_NOT_FOUND: [404, 'AI_NOT_FOUND', '配方或样片不可用，请刷新后再试。'],
+  AI_CATEGORY_CONFLICT: [409, 'AI_CATEGORY_CONFLICT', '已存在同名分类，请修改名称。'],
+  AI_CATEGORY_IN_USE: [409, 'AI_CATEGORY_IN_USE', '请先迁移或下架此分类下的作品，并处理待审核投稿。'],
+  AI_CATEGORY_MISSING: [400, 'AI_CATEGORY_MISSING', '分类已更改或停用，请刷新后重新选择。'],
+  AI_CATALOG_FULL: [409, 'AI_CATALOG_FULL', 'AI 配方目录已达到客户端容量限制，请缩短介绍或先下架部分内容。'],
+  AI_MODE_CHANGED: [409, 'AI_MODE_CHANGED', '不能更改已发布配方的修图模式，请另存新配方。'],
+  INVALID_AI_RECIPE: [400, 'INVALID_AI_RECIPE', '请检查配方、样片及公开授权。'],
+  ACTIVATION_CONFIG_CONFLICT: [409, 'ACTIVATION_CONFIG_CONFLICT', '激活设置已更新，请刷新后再保存。'],
+  ACTIVATION_INVALID_ISSUE: [400, 'ACTIVATION_INVALID_ISSUE', '请检查卡密数量、开通时长和兑换截止时间。'],
+  ACTIVATION_DISABLED: [409, 'ACTIVATION_DISABLED', '当前未开启激活。'],
+  ACTIVATION_TRIAL_DISABLED: [409, 'ACTIVATION_TRIAL_DISABLED', '当前未开放试用领取。'],
+  ACTIVATION_TRIAL_IDENTITY_REQUIRED: [403, 'ACTIVATION_TRIAL_IDENTITY_REQUIRED', '请使用已验证的 QQ 账号领取试用。'],
+  ACTIVATION_TRIAL_USED: [409, 'ACTIVATION_TRIAL_USED', '该身份已领取过试用。'],
+  ACTIVATION_ALREADY_ACTIVE: [409, 'ACTIVATION_ALREADY_ACTIVE', '当前账号已有有效权益，可直接使用。'],
+  ACTIVATION_ALREADY_PERMANENT: [409, 'ACTIVATION_ALREADY_PERMANENT', '当前账号已拥有长期权益，此卡密尚未核销。'],
+  ACTIVATION_CODE_INVALID: [404, 'ACTIVATION_CODE_INVALID', '该卡密无效或已作废，请向管理员核对。'],
+  ACTIVATION_CODE_USED: [409, 'ACTIVATION_CODE_USED', '该卡密已兑换。'],
+  ACTIVATION_CODE_EXPIRED: [409, 'ACTIVATION_CODE_EXPIRED', '该卡密已过兑换截止时间。'],
+  ACTIVATION_RECORD_NOT_FOUND: [404, 'ACTIVATION_RECORD_NOT_FOUND', '找不到对应的卡密或授权记录。'],
   SUPPORT_CHANNEL_UNAVAILABLE: [409, 'SUPPORT_CHANNEL_UNAVAILABLE', '该收款方式暂不可用，请重新打开支持开发页面。'],
   FEEDBACK_REQUEST_CONFLICT: [409, 'FEEDBACK_REQUEST_CONFLICT', '这次反馈的内容已修改，请作为新的反馈提交。'],
   LOGIN_FAILED: [401, 'LOGIN_FAILED', '账号或密码不正确。'],
@@ -149,6 +172,9 @@ export class CloudBaseStore {
     return this.rpc('nikon_consume_challenge', { p_id: id, p_answer_hash: answerHash, p_source_hash: sourceHash, p_installation_hash: installationHash, p_purpose: purpose });
   }
   userSession(hash) { return this.rpc('nikon_user_session', { p_token_hash: hash }); }
+  aiRecipes(action, userId, id, body) {
+    return this.rpc('nikon_ai_recipes', { p_action: action, p_user_id: userId, p_id: id, p_body: body });
+  }
   reserveAvatar(userId, id, expectedUpdatedAt, { sourceHash, installationHash }) {
     return this.rpc('nikon_avatar_reserve', { p_user_id: userId, p_id: id, p_expected_updated_at: expectedUpdatedAt,
       p_source_hash: sourceHash, p_installation_hash: installationHash });

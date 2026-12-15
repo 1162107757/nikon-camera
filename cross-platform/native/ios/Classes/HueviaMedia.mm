@@ -229,6 +229,114 @@ NSString *hashFile(NSString *path,HueviaTask *task){
 }
 NSString *hashText(NSString *value){NSData *data=[value dataUsingEncoding:NSUTF8StringEncoding];uint8_t bytes[CC_SHA256_DIGEST_LENGTH];CC_SHA256(data.bytes,CC_LONG(data.length),bytes);NSMutableString *result=[NSMutableString string];for(uint8_t b:bytes)[result appendFormat:@"%02x",b];return result;}
 int rawProgress(void *context,double value){HueviaTask *task=(__bridge HueviaTask *)context;[task acceptWithDouble:value*.3];return task.cancelled?1:0;}
+
+// The AI bridge exchanges private files. Keep image bytes out of method-channel JSON.
+constexpr NSUInteger aiByteLimit = 16 * 1024 * 1024;
+bool aiHex(NSString *value,NSUInteger length){
+  if(![value isKindOfClass:NSString.class]||value.length!=length)return false;
+  return [value rangeOfCharacterFromSet:[NSCharacterSet characterSetWithCharactersInString:@"0123456789abcdef"].invertedSet].location==NSNotFound;
+}
+NSString *aiDirectory(NSString *root,NSString *name){
+  NSString *path=[root stringByAppendingPathComponent:name];
+  NSFileManager *files=NSFileManager.defaultManager;
+  if(![files createDirectoryAtPath:path withIntermediateDirectories:YES attributes:nil error:nil]||
+     ![[files attributesOfItemAtPath:path error:nil][NSFileType] isEqual:NSFileTypeDirectory]||
+     ![path.stringByResolvingSymlinksInPath isEqual:path])fail(@"照片暂存目录不可用。");
+  return path;
+}
+NSData *aiBytes(NSString *path){
+  unsigned long long size=[[NSFileManager.defaultManager attributesOfItemAtPath:path error:nil] fileSize];
+  if(size<12||size>aiByteLimit)fail(@"AI 图像无效或超过 16 MB。");
+  NSData *data=[NSData dataWithContentsOfFile:path];
+  if(data.length!=size)fail(@"照片读取不完整，请重试。");
+  return data;
+}
+void aiDimensions(long long width,long long height){
+  if(width<1||height<1||width>8192||height>8192||width*height>16777216)
+    fail(@"生成图片尺寸无效或过大，请降低模型输出分辨率。");
+}
+
+// ImageIO may add APP1 on some OS versions even when given only an sRGB raster.
+// Match the Dart preflight and keep the original JPEG scan and ICC bytes intact.
+NSData *aiJpeg(NSData *image,bool strip){
+  const auto *bytes=static_cast<const uint8_t *>(image.bytes);
+  size_t n=image.length;
+  if(n<12||n>aiByteLimit||bytes[0]!=0xff||bytes[1]!=0xd8||bytes[n-2]!=0xff||bytes[n-1]!=0xd9)
+    fail(@"AI 照片编码不完整或超过 16 MB。");
+  NSMutableData *clean=nil;
+  size_t start=0;
+  for(size_t pos=2;pos+3<n;){
+    if(bytes[pos]!=0xff)break;
+    uint8_t marker=bytes[pos+1];
+    size_t size=(size_t(bytes[pos+2])<<8)|bytes[pos+3];
+    if(size<2||pos+2+size>n-2)break;
+    if(marker==0xda){
+      if(!clean)return image;
+      [clean appendBytes:bytes+start length:n-start];
+      return clean;
+    }
+    if(marker==0xe1||marker==0xed||marker==0xfe){
+      if(!strip)fail(@"AI 照片包含额外元数据，未保存。");
+      if(!clean)clean=[NSMutableData dataWithCapacity:n];
+      [clean appendBytes:bytes+start length:pos-start];
+      start=pos+2+size;
+    }
+    pos+=2+size;
+  }
+  fail(@"AI 照片编码无效。");
+  return nil;
+}
+
+HueviaRaster *aiDecode(NSData *data,NSString *root,HueviaTask *task){
+  check(task);
+  CGImageSourceRef input=CGImageSourceCreateWithData((__bridge CFDataRef)data,(__bridge CFDictionaryRef)@{(__bridge id)kCGImageSourceShouldCache:@NO});
+  if(!input)fail(@"生成结果无法解码。");
+  @try{
+    NSString *type=(__bridge NSString *)CGImageSourceGetType(input);
+    const auto *bytes=static_cast<const uint8_t *>(data.bytes);
+    size_t n=data.length;
+    bool complete=false;
+    if([type isEqual:@"public.jpeg"])complete=bytes[n-2]==0xff&&bytes[n-1]==0xd9;
+    else if([type isEqual:@"public.png"])complete=std::memcmp(bytes+n-8,"IEND\xae\x42\x60\x82",8)==0;
+    else if([type isEqual:@"org.webmproject.webp"]||[type isEqual:@"public.webp"]){
+      uint32_t declared=uint32_t(bytes[4])|(uint32_t(bytes[5])<<8)|(uint32_t(bytes[6])<<16)|(uint32_t(bytes[7])<<24);
+      complete=declared==n-8;
+    }else fail(@"请使用 JPEG、PNG 或 WebP 格式的生成结果。");
+    if(!complete||CGImageSourceGetCount(input)!=1||CGImageSourceGetStatus(input)!=kCGImageStatusComplete)
+      fail(@"不支持动图或不完整的生成结果。");
+    NSDictionary *props=CFBridgingRelease(CGImageSourceCopyPropertiesAtIndex(input,0,NULL));
+    aiDimensions([props[(__bridge id)kCGImagePropertyPixelWidth] longLongValue],[props[(__bridge id)kCGImagePropertyPixelHeight] longLongValue]);
+    check(task);
+    HueviaRaster *pixels=decode(input,root,0);
+    if(CGImageSourceGetStatusAtIndex(input,0)!=kCGImageStatusComplete)fail(@"生成结果不完整，请重试。");
+    check(task);
+    return compose(pixels,CcHueviaNcpPhotoGeometry_get_NONE(),root,task);
+  }@finally{CFRelease(input);}
+}
+
+NSData *aiEncode(HueviaRaster *image,double quality,HueviaTask *task){
+  check(task);
+  aiDimensions(image.pixelWidth,image.pixelHeight);
+  // Flatten translucent generated images onto white, including transparent crop corners.
+  CGContextRef context=[image newContext];
+  CGContextSetBlendMode(context,kCGBlendModeDestinationOver);
+  CGContextSetRGBFillColor(context,1,1,1,1);
+  CGContextFillRect(context,CGRectMake(0,0,image.pixelWidth,image.pixelHeight));
+  CGContextRelease(context);
+  NSMutableData *bytes=[NSMutableData data];
+  CGImageDestinationRef dest=CGImageDestinationCreateWithData((__bridge CFMutableDataRef)bytes,CFSTR("public.jpeg"),1,NULL);
+  if(!dest)fail(@"无法创建 AI 照片。");
+  @try{
+    CGImageRef raster=[image newImage];
+    NSDictionary *options=@{(__bridge id)kCGImageDestinationLossyCompressionQuality:@(quality),
+                            (__bridge id)kCGImageDestinationEmbedThumbnail:@NO};
+    CGImageDestinationAddImage(dest,raster,(__bridge CFDictionaryRef)options);
+    CGImageRelease(raster);
+    if(!CGImageDestinationFinalize(dest))fail(@"AI 照片编码失败。");
+  }@finally{CFRelease(dest);}
+  check(task);
+  return aiJpeg(bytes,true);
+}
 }
 
 @implementation HueviaImageValidator
@@ -522,6 +630,96 @@ int rawProgress(void *context,double value){HueviaTask *task=(__bridge HueviaTas
     [NSFileManager.defaultManager removeItemAtPath:temporary error:nil];if(!complete)[NSFileManager.defaultManager removeItemAtPath:target error:nil];
   }
 }
+
+// Use the same read-only snapshot, geometry, border and reference RAW pipeline as the editor.
+- (NSDictionary *)aiRequest:(NSString *)operation payload:(NSDictionary *)p path:(NSString *)path task:(HueviaTask *)task {
+  NSString *owner=p[@"owner"],*expected=p[@"expectedSourceSha"],*token=p[@"token"];
+  if(![owner isKindOfClass:NSString.class]||owner.length>64||!aiHex(expected,64)||!aiHex(token,32))
+    fail(@"照片校验信息缺失，请重新打开照片。");
+  check(task);
+  [_runtime guardOwnerWithNSString:owner];
+  [_runtime validateSourceWithNSString:path withNSString:expected];
+  NSString *base=[aiDirectory(_root,@"previews") stringByAppendingPathComponent:[@"ai-" stringByAppendingString:token]];
+  NSString *target=[base stringByAppendingPathExtension:@"jpg"];
+  BOOL render=[operation isEqual:@"media.aiRender"];
+  BOOL save=[operation isEqual:@"media.aiSave"];
+  CcHueviaAlbumPhotoEditStore_Draft *frozen=nil;
+  if(render||save){
+    if(![p[@"recipe"] isKindOfClass:NSDictionary.class])fail(@"编辑设置无效。");
+    frozen=[_runtime reviewViewWithNSString:path withNSString:owner withNSString:json(p[@"recipe"])];
+    if(![frozen->sourceSha_ isEqual:expected])fail(@"原图已变化，请重新打开。");
+  }
+  if(save){
+    NSString *digest=p[@"generatedSha"];
+    if(!aiHex(digest,64))fail(@"生成结果校验信息缺失。");
+    NSString *preview=[[_runtime privateFileWithNSString:target] getPath];
+    NSData *data=aiJpeg(aiBytes(preview),false);
+    check(task);
+    NSString *name=[NSUUID.UUID.UUIDString stringByAppendingPathExtension:@"jpg"];
+    NSString *exportPath=[aiDirectory(_root,@"exports") stringByAppendingPathComponent:name];
+    if(![data writeToFile:exportPath options:NSDataWritingWithoutOverwriting error:nil])fail(@"无法暂存 AI 成品。");
+    @try{
+      if(![hashFile(exportPath,task) isEqual:digest])fail(@"生成结果已变化，请重新生成。");
+      NSDictionary *props=properties(exportPath);
+      long long width=[props[(__bridge id)kCGImagePropertyPixelWidth] longLongValue];
+      long long height=[props[(__bridge id)kCGImagePropertyPixelHeight] longLongValue];
+      aiDimensions(width,height);
+      NSDictionary *details=@{@"width":@(width),@"height":@(height),@"sha256":digest,
+                              @"model":[@"ai-image-v1:" stringByAppendingString:digest],
+                              @"exportSpec":[NSString stringWithFormat:@"ai-jpeg-v1:%lldx%lld:q95:no-exif",width,height]};
+      check(task);
+      // commitVersion rechecks owner and source SHA. The original draft remains untouched.
+      NSString *saved=[_runtime commitVersionWithNSString:path withNSString:owner withCcHueviaAlbumPhotoEditStore_Draft:frozen
+          withNSString:exportPath withNSString:json(details) withJavaUtilFunctionBooleanSupplier:task];
+      return [NSJSONSerialization JSONObjectWithData:[saved dataUsingEncoding:NSUTF8StringEncoding] options:0 error:nil];
+    }@finally{[NSFileManager.defaultManager removeItemAtPath:exportPath error:nil];}
+  }
+
+  HueviaRaster *working=nil;
+  if(render){
+    NSNumber *value=p[@"maxEdge"];
+    if(![value isKindOfClass:NSNumber.class]||(![value isEqual:@1280]&&![value isEqual:@2048]))fail(@"不支持的 AI 预览尺寸。");
+    int edge=value.intValue;
+    NSString *source=isRaw(path)?[self cameraOriginalPath:path task:task]:path;
+    working=load(source,_root,edge);
+    check(task);
+    id<CcHueviaNcpPresetPreviewProfile> profile=[frozen profile];
+    NSString *link=[CcHueviaSharedSharedReferenceRaw lookupWithJavaIoFile:[_runtime root] withNSString:expected withJavaUtilFunctionBooleanSupplier:task];
+    if(link.length){
+      [self applyReferenceRaw:link reference:path working:working draft:frozen task:task];
+      profile=[[CcHueviaSharedSharedReferenceRaw remainingWithCcHueviaAlbumPhotoEditStore_Draft:frozen] profile];
+    }
+    [profile renderPixelsWithCcHueviaNcpSpatialPreviewFilter_Pixels:working withJavaUtilFunctionBooleanSupplier:task withJavaUtilFunctionDoubleConsumer:task];
+    check(task);
+    working=compose(working,frozen->geometry_,_root,task);
+    working=[HueviaFrames apply:working border:frozen->border_ capture:[[CcHueviaSharedSharedCaptureInfo alloc] initWithNSString:json(captureData(properties(source)))] root:_root task:task];
+    double ratio=std::min(1.0,double(edge)/std::max(working.pixelWidth,working.pixelHeight));
+    working=scaled(working,std::max(1,int(std::lround(working.pixelWidth*ratio))),std::max(1,int(std::lround(working.pixelHeight*ratio))),_root);
+  }else{
+    NSString *input=[[_runtime privateFileWithNSString:[base stringByAppendingPathExtension:@"input"]] getPath];
+    working=aiDecode(aiBytes(input),_root,task);
+  }
+  NSData *bytes=aiEncode(working,render?0.90:0.95,task);
+  // Keep the same pixel dimensions. Only oversized upload references get
+  // the lower quality setting, never the returned image or photo exports.
+  if(render && [p[@"maxEdge"] intValue]==2048 && bytes.length>1536*1024){
+    check(task);
+    bytes=aiEncode(working,0.86,task);
+  }
+  if(![bytes writeToFile:target options:NSDataWritingWithoutOverwriting error:nil])fail(@"无法创建 AI 预览，请重试。");
+  BOOL complete=NO;
+  @try{
+    NSString *digest=hashFile(target,task);
+    [_runtime guardOwnerWithNSString:owner];
+    [_runtime validateSourceWithNSString:path withNSString:expected];
+    check(task);
+    NSDictionary *result=@{@"path":target,@"width":@(working.pixelWidth),@"height":@(working.pixelHeight),
+                           @"bytes":@(bytes.length),@"sourceSha":expected,@"sha256":digest};
+    complete=YES;
+    return result;
+  }@finally{if(!complete)[NSFileManager.defaultManager removeItemAtPath:target error:nil];}
+}
+
 - (NSDictionary *)request:(NSString *)operation payload:(NSString *)payload task:(HueviaTask *)task {
   NSDictionary *p=[NSJSONSerialization JSONObjectWithData:[payload dataUsingEncoding:NSUTF8StringEncoding] options:0 error:nil];if(![p isKindOfClass:NSDictionary.class])fail(@"照片请求数据无效。");
   if([operation isEqualToString:@"media.detailTile"])return [self detailTile:p task:task];
@@ -591,7 +789,10 @@ int rawProgress(void *context,double value){HueviaTask *task=(__bridge HueviaTas
     return @{@"path":target,@"scene":scene};
   }
   if(![p[@"path"] isKindOfClass:NSString.class])fail(@"照片路径无效。");
-  NSString *path=[[_runtime privateFileWithNSString:p[@"path"]] getPath];BOOL raw=isRaw(path);NSDictionary *metadata=properties(path);check(task);
+  NSString *path=[[_runtime privateFileWithNSString:p[@"path"]] getPath];
+  if([operation isEqual:@"media.aiRender"]||[operation isEqual:@"media.aiPrepare"]||[operation isEqual:@"media.aiSave"])
+    return [self aiRequest:operation payload:p path:path task:task];
+  BOOL raw=isRaw(path);NSDictionary *metadata=properties(path);check(task);
   if([operation isEqualToString:@"media.atmosphere"]){
     [_runtime guardOwnerWithNSString:p[@"owner"]?:@""];
     if(![path hasPrefix:[[_root stringByAppendingPathComponent:@"previews"] stringByAppendingString:@"/"]]||std::max([metadata[(__bridge id)kCGImagePropertyPixelWidth] intValue],[metadata[(__bridge id)kCGImagePropertyPixelHeight] intValue])>1280)fail(@"编辑背景只能读取有界预览。");
@@ -741,10 +942,22 @@ int rawProgress(void *context,double value){HueviaTask *task=(__bridge HueviaTas
     }@finally{[NSFileManager.defaultManager removeItemAtPath:temporary error:nil];if(rawDetail&&!complete)[NSFileManager.defaultManager removeItemAtPath:target error:nil];}
   }
   if([operation hasPrefix:@"media.retouch"]){
-    NSString *owner=p[@"owner"]?:@"";if(![owner isKindOfClass:NSString.class]||owner.length>64)fail(@"编辑账号数据无效。");[_runtime guardOwnerWithNSString:owner];NSString *sourceSha=[_runtime sourceIdentityWithNSString:path withBoolean:YES];
+    BOOL zones=[operation isEqual:@"media.retouchChange"] && [p[@"action"] isEqual:@"zones"];
+    BOOL patch=zones && [p[@"value"] isKindOfClass:NSDictionary.class] && p[@"value"][@"patch"]!=nil;
+    BOOL tentative=zones && !patch;
+    NSString *owner=p[@"owner"]?:@"";if(![owner isKindOfClass:NSString.class]||owner.length>64)fail(@"编辑账号数据无效。");[_runtime guardOwnerWithNSString:owner];NSString *sourceSha=[_runtime sourceIdentityWithNSString:path withBoolean:!tentative];
     BOOL needsImage=[operation isEqual:@"media.retouchAnalyze"]||[operation isEqual:@"media.retouchPatch"]||[operation isEqual:@"media.retouchHeal"]||([operation isEqual:@"media.retouchChange"]&&[p[@"action"] isEqual:@"manualFace"]);if(raw&&needsImage)fail(@"请先显影 RAW，再使用人像和修补工具。");
     HueviaRaster *image=needsImage?compose(load(path,_root,[operation isEqual:@"media.retouchPatch"]?384:1280),CcHueviaNcpPhotoGeometry_get_NONE(),_root,task):nil;
-    NSDictionary *value=[HueviaRetouch request:operation payload:p image:image task:task];check(task);[_runtime guardOwnerWithNSString:owner];[_runtime validateSourceWithNSString:path withNSString:sourceSha];return value;
+    NSDictionary *payload=p;
+    if(patch){
+      NSMutableDictionary *bound=[p mutableCopy];
+      bound[@"_zoneSourceSha"]=sourceSha;
+      payload=bound;
+    }
+    NSDictionary *value=[HueviaRetouch request:operation payload:payload image:image task:task];check(task);[_runtime guardOwnerWithNSString:owner];
+    if(!tentative)[_runtime validateSourceWithNSString:path withNSString:sourceSha];
+    else if(![sourceSha isEqual:[_runtime sourceIdentityWithNSString:path withBoolean:NO]])fail(@"照片已变化，请重新选择精修区域。");
+    return value;
   }
   if([operation isEqualToString:@"media.cleanupAnalyze"]){
     NSString *owner=p[@"owner"]?:@"";if(![owner isKindOfClass:NSString.class])fail(@"编辑账号数据无效。");[_runtime guardOwnerWithNSString:owner];

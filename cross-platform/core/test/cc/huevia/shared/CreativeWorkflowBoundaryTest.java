@@ -57,7 +57,7 @@ public final class CreativeWorkflowBoundaryTest {
             rejects(()->call(runtime,"recipe.unpack",SharedRuntime.map("owner","other-owner","path",target.toString(),"recipe",SharedRuntime.map(),"bundle",bundle)));
             Map<String,Object> corrupt=new LinkedHashMap<>(bundle);corrupt.put("schema",2);rejects(()->call(runtime,"recipe.unpack",SharedRuntime.map("owner","","path",target.toString(),"recipe",SharedRuntime.map(),"bundle",corrupt)));
             yes(Arrays.equals(Files.readAllBytes(source),new byte[]{1,2,3}));yes(Arrays.equals(Files.readAllBytes(target),new byte[]{4,5,6}));
-        }finally{try(java.util.stream.Stream<Path> paths=Files.walk(root)){for(Path path:paths.sorted(Comparator.reverseOrder()).toList())Files.deleteIfExists(path);}}
+        }finally{try(java.util.stream.Stream<Path> paths=Files.walk(root)){for(Path path:paths.sorted(Comparator.reverseOrder()).collect(java.util.stream.Collectors.toList()))Files.deleteIfExists(path);}}
         System.out.println("Creative workflow native boundary: "+checks+" checks passed");
     }
 }

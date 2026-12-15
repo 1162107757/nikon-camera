@@ -101,60 +101,117 @@ class ScopedEditorCore extends DraftCore {
   }
 }
 
+Future<({ScopedEditorCore core, WorkspaceState state})> _openScopedEditor(
+  WidgetTester tester, {
+  bool workbench = false,
+}) async {
+  final directory = Directory.systemTemp.createTempSync('huevia-local-editor-');
+  Directory('${directory.path}/previews').createSync();
+  File('${directory.path}/previews/preview.png').writeAsBytesSync(
+    base64Decode(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP48OHDfwAJdAPQXHvArAAAAABJRU5ErkJggg==',
+    ),
+  );
+  final core = ScopedEditorCore(directory.path);
+  final state = WorkspaceState(core);
+  TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+      .setMockMethodCallHandler(
+        const MethodChannel('cc.huevia/events'),
+        (_) async => null,
+      );
+  addTearDown(() {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+          const MethodChannel('cc.huevia/events'),
+          null,
+        );
+    state.dispose();
+    final absolute = directory.resolveSymbolicLinksSync().replaceAll('\\', '/');
+    final parent = Directory.systemTemp.resolveSymbolicLinksSync().replaceAll(
+      '\\',
+      '/',
+    );
+    expect(absolute.startsWith('$parent/'), isTrue);
+    expect(absolute.split('/').last, startsWith('huevia-local-editor-'));
+    try {
+      directory.deleteSync(recursive: true);
+    } on FileSystemException catch (failure) {
+      if (!Platform.isWindows || failure.osError?.errorCode != 32) rethrow;
+      debugPrint('Deferred owned fixture cleanup: ${directory.path}');
+    }
+  });
+  await tester.pumpWidget(
+    MaterialApp(
+      theme: hueviaTheme(Brightness.dark),
+      home: EditorPage(
+        state: state,
+        photo: Photo('${directory.path}/source.png', '私有照片', const {}),
+        workbench: workbench
+            ? EditorWorkbenchChrome(
+                filmstrip: const SizedBox.shrink(),
+                controller: EditorWorkbenchController(),
+                onEditing: () {},
+              )
+            : null,
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+  return (core: core, state: state);
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  testWidgets('workbench advanced scope stays pinned across region changes', (
+    tester,
+  ) async {
+    await _openScopedEditor(tester, workbench: true);
+    await tester.tap(find.byKey(const ValueKey('workbench-mode-1')));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey('workbench-adjustment-section-3')),
+    );
+    await tester.pumpAndSettle();
+
+    final viewport = find.byKey(const Key('workbench-adjustment-viewport'));
+    final curves = find.byKey(const ValueKey('workbench-advanced-tool--5'));
+    Finder scope(String value) => find.ancestor(
+      of: find.text('调节范围：$value'),
+      matching: find.byType(InkWell),
+    );
+
+    Rect checkScope(String value) {
+      final row = scope(value);
+      expect(find.textContaining('调节范围'), findsOneWidget);
+      expect(row.hitTestable(), findsOneWidget);
+      expect(find.descendant(of: viewport, matching: row), findsNothing);
+      final rect = tester.getRect(row);
+      expect(rect.bottom, lessThanOrEqualTo(tester.getTopLeft(viewport).dy));
+      expect(rect.bottom, lessThan(tester.getTopLeft(curves).dy));
+      return rect;
+    }
+
+    final globalRect = checkScope('全图');
+    await tester.tap(scope('全图'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('区域 1'));
+    await tester.pumpAndSettle();
+    expect(checkScope('区域 1'), globalRect);
+
+    await tester.tap(scope('区域 1'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('全图'));
+    await tester.pumpAndSettle();
+    expect(checkScope('全图'), globalRect);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
     'scope adjustments preserve global settings and undo the original binary snapshot',
     (tester) async {
-      final directory = Directory.systemTemp.createTempSync(
-        'huevia-local-editor-',
-      );
-      Directory('${directory.path}/previews').createSync();
-      File('${directory.path}/previews/preview.png').writeAsBytesSync(
-        base64Decode(
-          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP48OHDfwAJdAPQXHvArAAAAABJRU5ErkJggg==',
-        ),
-      );
-      final core = ScopedEditorCore(directory.path);
-      final state = WorkspaceState(core);
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(
-            const MethodChannel('cc.huevia/events'),
-            (_) async => null,
-          );
-      addTearDown(() {
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-            .setMockMethodCallHandler(
-              const MethodChannel('cc.huevia/events'),
-              null,
-            );
-        state.dispose();
-        final absolute = directory.resolveSymbolicLinksSync().replaceAll(
-          '\\',
-          '/',
-        );
-        final parent = Directory.systemTemp
-            .resolveSymbolicLinksSync()
-            .replaceAll('\\', '/');
-        expect(absolute.startsWith('$parent/'), isTrue);
-        expect(absolute.split('/').last, startsWith('huevia-local-editor-'));
-        try {
-          directory.deleteSync(recursive: true);
-        } on FileSystemException catch (failure) {
-          if (!Platform.isWindows || failure.osError?.errorCode != 32) rethrow;
-          debugPrint('Deferred owned fixture cleanup: ${directory.path}');
-        }
-      });
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: hueviaTheme(Brightness.dark),
-          home: EditorPage(
-            state: state,
-            photo: Photo('${directory.path}/source.png', '私有照片', const {}),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
+      final (core: core, state: state) = await _openScopedEditor(tester);
       await tester.tap(find.text('调节'));
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('调节范围：全图'));

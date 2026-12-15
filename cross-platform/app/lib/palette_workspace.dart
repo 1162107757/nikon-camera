@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import 'camera_workbench_layout.dart';
+import 'editor_color_panel.dart';
 import 'editing_viewport.dart';
 import 'hue_icons.dart';
 
@@ -22,6 +23,7 @@ class PaletteWorkspace extends StatefulWidget {
     this.enabled = true,
     this.working = false,
     this.scope = '全图',
+    this.title = '调色盘',
     this.onUndo,
     this.onRedo,
     this.onScope,
@@ -44,7 +46,7 @@ class PaletteWorkspace extends StatefulWidget {
   final ValueChanged<int> onTool;
   final VoidCallback? onUndo, onRedo;
   final bool enabled, working;
-  final String scope;
+  final String scope, title;
 
   @override
   State<PaletteWorkspace> createState() => _PaletteWorkspaceState();
@@ -233,66 +235,57 @@ class _PaletteWorkspaceState extends State<PaletteWorkspace> {
       ? yellow
       : const WorkbenchColors(Brightness.dark).accent;
 
-  Widget _workbenchControls(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Column(
-      children: [
-        WorkbenchToolHeader(
-          title: '调色盘',
-          actions: [
-            if (widget.onScope != null)
-              Builder(
-                builder: (anchor) => WorkbenchToolAction(
-                  key: const Key('palette-scope'),
-                  icon: Icons.brush_outlined,
-                  label: '涂抹范围，当前${widget.scope}',
-                  onPressed: widget.enabled
-                      ? () => widget.onScope!(anchor)
-                      : null,
-                ),
+  Widget _workbenchControls(BuildContext context) => EditorColorPanel(
+    key: const Key('workbench-color-panel'),
+    backKey: const Key('workbench-color-panel-back'),
+    title: widget.title,
+    onBack: widget.enabled ? widget.onCancel : null,
+    trailing: IconButton(
+      key: const Key('palette-panel-toggle'),
+      icon: Icon(expanded ? Icons.expand_more : Icons.expand_less, size: 18),
+      tooltip: expanded ? '收起调色盘' : '展开调色盘',
+      onPressed: canToggle ? () => toggle() : null,
+      padding: EdgeInsets.zero,
+    ),
+    controls: LayoutBuilder(
+      builder: (_, bounds) => SingleChildScrollView(
+        primary: false,
+        child: expanded
+            ? widget.controls(
+                (bounds.maxHeight - 105).clamp(56.0, 176.0),
+                gestureChanged,
+                true,
+              )
+            : toolbar(),
+      ),
+    ),
+    footer: EditorColorPanelActions(
+      applyKey: const Key('palette-apply'),
+      onCancel: widget.enabled ? widget.onCancel : null,
+      onApply: widget.enabled ? widget.onApply : null,
+      working: widget.working,
+      middle: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (widget.onScope case final scope?)
+            Builder(
+              builder: (anchor) => IconButton(
+                key: const Key('palette-scope'),
+                icon: const HueIcon(HueIconKind.brush, size: 18),
+                tooltip: '涂抹范围，当前${widget.scope}',
+                onPressed: widget.enabled ? () => scope(anchor) : null,
               ),
-            WorkbenchToolAction(
-              key: const Key('palette-panel-toggle'),
-              icon: expanded ? Icons.expand_more : Icons.expand_less,
-              label: expanded ? '收起调色盘' : '展开调色盘',
-              onPressed: canToggle ? () => toggle() : null,
             ),
-            WorkbenchToolAction(
-              key: const Key('palette-reset'),
-              icon: Icons.restart_alt_rounded,
-              label: '重置调色盘',
-              onPressed: widget.enabled ? widget.onReset : null,
-            ),
-            TextButton(
-              key: const Key('palette-apply'),
-              onPressed: widget.enabled ? widget.onApply : null,
-              style: TextButton.styleFrom(
-                foregroundColor: scheme.primary,
-                backgroundColor: scheme.secondaryContainer,
-                minimumSize: const Size(44, 36),
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-              ),
-              child: Text(widget.working ? '更新中' : '应用'),
-            ),
-          ],
-        ),
-        Expanded(
-          child: LayoutBuilder(
-            builder: (_, bounds) => SingleChildScrollView(
-              primary: false,
-              child: expanded
-                  ? widget.controls(
-                      (bounds.maxHeight - 105).clamp(56.0, 176.0),
-                      gestureChanged,
-                      true,
-                    )
-                  : toolbar(),
-            ),
+          IconButton(
+            key: const Key('palette-reset'),
+            icon: const Icon(Icons.restart_alt_rounded, size: 18),
+            tooltip: '重置调色盘',
+            onPressed: widget.enabled ? widget.onReset : null,
           ),
-        ),
-      ],
-    );
-  }
+        ],
+      ),
+    ),
+  );
 
   Widget collapsedPanel() => Column(
     mainAxisSize: MainAxisSize.min,
@@ -381,7 +374,7 @@ class _PaletteWorkspaceState extends State<PaletteWorkspace> {
           child: widget.photo,
         ),
         EditingToolPanel(
-          preferredHeight: expanded ? 330 : 136,
+          preferredHeight: expanded ? 330 : 160,
           child: Builder(builder: _workbenchControls),
         ),
       );

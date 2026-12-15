@@ -78,6 +78,8 @@ final class NativeMedia {
             return SharedJson.encode(SharedRuntime.map("path",target.getPath(),"credit",scene.credit,"scene",scene.id));
         }
         File source=runtime.privateFile(SharedRuntime.text(p,"path",4096));
+        if(operation.equals("media.aiRender")||operation.equals("media.aiPrepare")||operation.equals("media.aiSave"))
+            return NativeAiRetouch.request(context,runtime,operation,p,source,raw(source),cancel,progress);
         if(operation.equals("media.atmosphere")){
             runtime.guardOwner(SharedRuntime.text(p,"owner",64));
             if(!source.toPath().startsWith(new File(runtime.root(),"previews").getCanonicalFile().toPath()))throw new IOException("编辑背景只能读取有界预览。");

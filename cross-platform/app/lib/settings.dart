@@ -1,8 +1,10 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import 'ai_retouch_sheets.dart';
 import 'domain.dart';
 import 'theme.dart';
 import 'appearance.dart';
@@ -22,10 +24,13 @@ import 'camera_downloads.dart';
 import 'support.dart';
 import 'feedback.dart';
 import 'photo_print.dart';
+import 'activation_access.dart';
+import 'app_activation.dart';
 
 class SettingsPage extends StatelessWidget {
-  const SettingsPage({super.key, required this.state});
+  const SettingsPage({super.key, required this.state, this.activation});
   final AppState state;
+  final AppActivation? activation;
   Future<void> appearance(BuildContext context) async {
     final selected = await hueChoice<ThemeMode>(
       context: context,
@@ -95,10 +100,13 @@ class SettingsPage extends StatelessWidget {
       String value = '',
       int unread = 0,
       Widget? trailing,
+      bool requiresAccess = false,
     }) => Material(
       color: p.card,
       child: InkWell(
-        onTap: onTap,
+        onTap: () {
+          if (!requiresAccess || requireActiveAccess(context, state)) onTap();
+        },
         excludeFromSemantics: trailing != null,
         child: Container(
           constraints: const BoxConstraints(minHeight: 56),
@@ -181,6 +189,7 @@ class SettingsPage extends StatelessWidget {
       ),
     );
     Future<void> setPresetOriginalName(bool enabled) async {
+      if (!requireActiveAccess(context, state)) return;
       try {
         await state.saveUiPreferences({'showPresetCameraNames': enabled});
       } catch (_) {
@@ -207,6 +216,7 @@ class SettingsPage extends StatelessWidget {
       ),
     );
     void connect() => unawaited(connectCamera(context, state));
+
     return Scaffold(
       appBar: const HueHeader(title: '设置'),
       body: ListenableBuilder(
@@ -297,42 +307,68 @@ class SettingsPage extends StatelessWidget {
                     ),
                   ),
                   note: '接收任务与中断恢复',
+                  requiresAccess: true,
                 ),
               ]),
               heading('账号与社区'),
-              group([
-                row(
-                  HueIconKind.presets,
-                  '我的投稿',
-                  () => hueRootPage<void>(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => CommunityCollectionPage(
-                        state: state,
-                        kind: CommunityCollectionKind.submissions,
-                        openSubmission: (context, id) =>
-                            openSubmissionEditor(context, state, id),
+              ListenableBuilder(
+                listenable: activation ?? state,
+                builder: (context, _) {
+                  final access = activation;
+                  final showActivation =
+                      access != null &&
+                      (access.enforced || !access.allowsBusiness);
+                  final entitlementEnd = access?.entitlementEndLabel;
+                  final entitlementNote =
+                      access != null &&
+                          access.allowsBusiness &&
+                          entitlementEnd != null
+                      ? '${access.grantKind == 'trial' ? '试用中' : '已激活'} · $entitlementEnd'
+                      : '';
+                  return group([
+                    if (showActivation)
+                      row(
+                        HueIconKind.person,
+                        '权益与兑换',
+                        () => context.push('/activation-details'),
+                        note: entitlementNote,
                       ),
-                    ),
-                  ),
-                ),
-                row(
-                  HueIconKind.info,
-                  '消息',
-                  () => hueRootPage<void>(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => CommunityCollectionPage(
-                        state: state,
-                        kind: CommunityCollectionKind.messages,
-                        openSubmission: (context, id) =>
-                            openSubmissionEditor(context, state, id),
+                    row(
+                      HueIconKind.presets,
+                      '我的投稿',
+                      () => hueRootPage<void>(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => CommunityCollectionPage(
+                            state: state,
+                            kind: CommunityCollectionKind.submissions,
+                            openSubmission: (context, id) =>
+                                openSubmissionEditor(context, state, id),
+                          ),
+                        ),
                       ),
+                      requiresAccess: true,
                     ),
-                  ),
-                  unread: CommunityActivity.unreadOf(context),
-                ),
-              ]),
+                    row(
+                      HueIconKind.info,
+                      '消息',
+                      () => hueRootPage<void>(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => CommunityCollectionPage(
+                            state: state,
+                            kind: CommunityCollectionKind.messages,
+                            openSubmission: (context, id) =>
+                                openSubmissionEditor(context, state, id),
+                          ),
+                        ),
+                      ),
+                      unread: CommunityActivity.unreadOf(context),
+                      requiresAccess: true,
+                    ),
+                  ]);
+                },
+              ),
               heading('应用'),
               group([
                 row(
@@ -344,7 +380,22 @@ class SettingsPage extends StatelessWidget {
                       builder: (_) => CameraDownloadsPage(state: state),
                     ),
                   ),
+                  requiresAccess: true,
                 ),
+                if ((defaultTargetPlatform == TargetPlatform.android ||
+                        defaultTargetPlatform == TargetPlatform.iOS) &&
+                    !pendingLogout)
+                  row(
+                    HueIconKind.settings,
+                    'AI 服务设置',
+                    () => showAiServiceSettings(
+                      context,
+                      owner: state.signedInOwner,
+                      state: state,
+                    ),
+                    note: '仅保存在本机，不同步到云端',
+                    requiresAccess: true,
+                  ),
                 row(
                   HueIconKind.adjust,
                   '外观',
@@ -380,14 +431,20 @@ class SettingsPage extends StatelessWidget {
                     ),
                   ),
                   value: state.core.customTemplate ? '自选模板' : '摄影样片 · 10 张',
+                  requiresAccess: true,
                 ),
                 row(
                   HueIconKind.file,
                   '局域网打印',
                   () => hueRootPage<void>(
                     context,
-                    MaterialPageRoute(builder: (_) => const PhotoPrintPage()),
+                    MaterialPageRoute(
+                      builder: (_) => PhotoPrintPage(
+                        isSelectionCurrent: () => state.core.businessEnabled,
+                      ),
+                    ),
                   ),
+                  requiresAccess: true,
                 ),
                 row(
                   HueIconKind.help,
@@ -407,14 +464,14 @@ class SettingsPage extends StatelessWidget {
                     ),
                   ),
                 ),
-                row(
-                  HueIconKind.download,
-                  '检查更新',
-                  () => hueRootPage<void>(
+                row(HueIconKind.download, '检查更新', () async {
+                  await activation?.refresh(force: true);
+                  if (!context.mounted) return;
+                  await hueRootPage<void>(
                     context,
                     MaterialPageRoute(builder: (_) => const UpdatesPage()),
-                  ),
-                ),
+                  );
+                }),
                 row(
                   HueIconKind.download,
                   '旧版资料迁入',
@@ -424,6 +481,7 @@ class SettingsPage extends StatelessWidget {
                       builder: (_) => LegacyMigrationPage(state: state),
                     ),
                   ),
+                  requiresAccess: true,
                 ),
                 row(
                   HueIconKind.star,

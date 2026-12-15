@@ -21,12 +21,14 @@ import 'photo_workspace_chrome.dart';
 import 'theme.dart';
 import 'camera_workbench_layout.dart';
 import 'editor_menu_model.dart';
+import 'editor_color_panel.dart';
 
 part 'retouch_original_workspace.dart';
 part 'retouch_embedded_workspace.dart';
 part 'retouch_workbench.dart';
 part 'retouch_workbench_tools.dart';
 part 'retouch_editor_menu.dart';
+part 'retouch_skin_tools.dart';
 
 /// Tentative edits remain owned by this route until Apply returns localData.
 class RetouchWorkspace extends StatefulWidget {
@@ -50,6 +52,9 @@ class RetouchWorkspace extends StatefulWidget {
     this.workbench = false,
     this.initialWorkbenchSection = 0,
     this.menuLayout = false,
+    this.initialMenuSection = 3,
+    this.onPortraitAi,
+    this.onBatchPortrait,
   });
   final AppState state;
   final Photo photo;
@@ -68,6 +73,10 @@ class RetouchWorkspace extends StatefulWidget {
   final bool workbench;
   final int initialWorkbenchSection;
   final bool menuLayout;
+  final int initialMenuSection;
+  final VoidCallback? onPortraitAi;
+  final Future<void> Function(String localData, int sourceFace)?
+  onBatchPortrait;
   @override
   State<RetouchWorkspace> createState() => _RetouchWorkspaceState();
 }
@@ -131,6 +140,8 @@ class _RetouchWorkspaceState extends State<RetouchWorkspace> {
   bool workbenchAdvanced = false;
   bool workbenchTransition = false;
   bool menuTransition = false;
+  _PortraitSkinSession? skinSession;
+  bool openingSkinSession = false;
   String menuNaturalLook = '自然';
   bool compareWanted = false, bodyExpanded = false;
   Matrix4? bodyViewportBefore;
@@ -155,6 +166,7 @@ class _RetouchWorkspaceState extends State<RetouchWorkspace> {
   Json? scalarPending;
   Future<void>? scalarWork;
   String? scalarKey;
+  Object? scalarOwner;
   bool scalarRunning = false,
       scalarEnded = false,
       scalarCancelled = false,
@@ -162,6 +174,7 @@ class _RetouchWorkspaceState extends State<RetouchWorkspace> {
   Json? lightStart;
   Json? lightFrameStart;
   Offset? lightPending;
+  Object? lightOwner;
   bool lightRunning = false, lightEnded = false, lightCancelled = false;
   int lightTarget = 0;
   Offset? originalGestureDown;
@@ -264,9 +277,11 @@ class _RetouchWorkspaceState extends State<RetouchWorkspace> {
     scalarPending = lightPending = null;
     scalarStart = scalarFrameStart = null;
     lightStart = lightFrameStart = null;
+    lightOwner = null;
     scalarCancelled = lightCancelled = true;
     scalarRunning = lightRunning = false;
     scalarKey = null;
+    scalarOwner = null;
     points.clear();
     originalGestureDown = null;
     originalGestureLocal = null;
@@ -300,10 +315,12 @@ class _RetouchWorkspaceState extends State<RetouchWorkspace> {
         ..addAll(bodyRedoBefore ?? []);
       scalarStart = scalarFrameStart = scalarPending = null;
       scalarKey = null;
+      scalarOwner = null;
       scalarRunning = false;
       scalarEnded = false;
       scalarCancelled = true;
       lightStart = lightFrameStart = null;
+      lightOwner = null;
       lightPending = null;
       lightRunning = false;
       lightCancelled = true;
@@ -332,6 +349,10 @@ class _RetouchWorkspaceState extends State<RetouchWorkspace> {
 
   void requestExit() {
     if (exitRequested) return;
+    if (skinSession != null) {
+      closePortraitSkinTool(apply: false);
+      return;
+    }
     if (inlineBlemishResult != null) {
       final back = inlineBlemishBack;
       if (back != null) {
@@ -485,8 +506,10 @@ class _RetouchWorkspaceState extends State<RetouchWorkspace> {
           atmosphere = null;
           lightPending = null;
           lightStart = lightFrameStart = null;
+          lightOwner = null;
           scalarStart = scalarFrameStart = scalarPending = null;
           scalarKey = null;
+          scalarOwner = null;
           comparisonFrame = null;
           comparing = compareWanted = false;
           bodyStart = bodyGestureArea = bodyGestureDraft = null;
@@ -523,6 +546,7 @@ class _RetouchWorkspaceState extends State<RetouchWorkspace> {
       final result = await widget.state.core.call(op, {
         'path': widget.photo.path,
         'owner': widget.owner,
+        if (op.startsWith('media.retouch')) ...portraitImageSize,
         if (editingRegionId?.isNotEmpty == true) 'regionId': editingRegionId,
         if (tonePerFace != null) 'tonePerFace': tonePerFace,
         ...value,
@@ -658,7 +682,7 @@ class _RetouchWorkspaceState extends State<RetouchWorkspace> {
           }
         });
         unawaited(loadPortraitAtmosphere(image['path'] as String));
-        unawaited(refreshPortraitOverlay());
+        if (!widget.menuLayout) unawaited(refreshPortraitOverlay());
       }
     } catch (failure) {
       if (operationCurrent(epoch)) setState(() => error = '$failure');
@@ -677,12 +701,11 @@ class _RetouchWorkspaceState extends State<RetouchWorkspace> {
         !widget.patch &&
         operationCurrent(epoch) &&
         data != null) {
-      if (!hasUsableSkin(data)) {
-        await perform('media.retouchAnalyze', {
-          'mode': 'skin',
-        }, remember: false);
+      // Opening the portrait menu does not imply a local edit. Analyse skin
+      // or faces only after the user selects a tool that needs them.
+      if (const [0, 1, 2, 4].contains(widget.initialMenuSection)) {
+        await selectEditorPortraitSection(widget.initialMenuSection);
       }
-      if (operationCurrent(epoch) && faces.isEmpty) unawaited(detectFaces());
       return;
     }
     if (!widget.patch &&
@@ -1113,39 +1136,12 @@ class _RetouchWorkspaceState extends State<RetouchWorkspace> {
       busy = true;
       stopped = false;
     });
-    ui.Codec? codec;
-    ui.Image? image;
-    String? path;
     int? rgb;
     try {
-      // The original picker samples one real pixel from the portrait analysis
-      // bitmap, before any portrait/body effect, using the displayed coordinates.
-      final base = await call('media.retouchChange', {
-        'localData': local,
-        'action': 'clearPortrait',
-      });
-      final analysis = await render(base);
-      path = analysis['path'] as String;
-      codec = await ui.instantiateImageCodec(await File(path).readAsBytes());
-      image = (await codec.getNextFrame()).image;
-      final pixels = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
-      if (pixels == null) throw const AppFailure('照片取色失败，请重试。');
-      final x = (at.dx * image.width).floor().clamp(0, image.width - 1);
-      final y = (at.dy * image.height).floor().clamp(0, image.height - 1);
-      final i = (y * image.width + x) * 4;
-      rgb =
-          (pixels.getUint8(i) << 16) |
-          (pixels.getUint8(i + 1) << 8) |
-          pixels.getUint8(i + 2);
+      rgb = await readPortraitReference(at, local);
     } catch (failure) {
       if (operationCurrent(epoch)) setState(() => error = '$failure');
     } finally {
-      image?.dispose();
-      codec?.dispose();
-      if (path != null && path != frame?['path']) {
-        temporary.remove(path);
-        await remove(path);
-      }
       if (operationCurrent(epoch)) {
         setState(() {
           busy = false;
@@ -1159,6 +1155,38 @@ class _RetouchWorkspaceState extends State<RetouchWorkspace> {
         selected == target &&
         tonePerFace == perFace) {
       await previewTone({'toneRgb': rgb});
+    }
+  }
+
+  Future<int> readPortraitReference(Offset at, Object? localData) async {
+    ui.Codec? codec;
+    ui.Image? image;
+    String? path;
+    try {
+      // Use the source-positioned photo before portrait effects and body edits.
+      final base = await call('media.retouchChange', {
+        'localData': localData,
+        'action': 'clearPortrait',
+      });
+      final analysis = await render(base);
+      path = analysis['path'] as String;
+      codec = await ui.instantiateImageCodec(await File(path).readAsBytes());
+      image = (await codec.getNextFrame()).image;
+      final pixels = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+      if (pixels == null) throw const AppFailure('照片取色失败，请重试。');
+      final x = (at.dx * image.width).floor().clamp(0, image.width - 1);
+      final y = (at.dy * image.height).floor().clamp(0, image.height - 1);
+      final i = (y * image.width + x) * 4;
+      return (pixels.getUint8(i) << 16) |
+          (pixels.getUint8(i + 1) << 8) |
+          pixels.getUint8(i + 2);
+    } finally {
+      image?.dispose();
+      codec?.dispose();
+      if (path != null && path != frame?['path']) {
+        temporary.remove(path);
+        await remove(path);
+      }
     }
   }
 

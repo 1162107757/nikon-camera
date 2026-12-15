@@ -32,6 +32,21 @@ extension _EditorColorWorkspace on _EditorPageState {
     beginParameterGesture();
   }
 
+  Widget compactColorControls(
+    int page, {
+    bool showPaletteReadouts = false,
+    VoidCallback? onUndo,
+    VoidCallback? onRedo,
+  }) => legacyColorControls(
+    page,
+    paletteHeight: 108,
+    compactPalette: true,
+    compactEditor: true,
+    showPaletteReadouts: showPaletteReadouts,
+    onUndo: onUndo,
+    onRedo: onRedo,
+  );
+
   Widget legacyColorControls(
     int page, {
     double paletteHeight = 208,
@@ -39,7 +54,6 @@ extension _EditorColorWorkspace on _EditorPageState {
     VoidCallback? onRedo,
     ValueChanged<bool>? onExpanded,
     bool compactPalette = false,
-    ValueChanged<bool>? onPaletteGesture,
     bool showPaletteReadouts = true,
     bool compactEditor = false,
   }) {
@@ -95,14 +109,8 @@ extension _EditorColorWorkspace on _EditorPageState {
         compact: compactPalette,
         showReadouts: showPaletteReadouts,
         enabled: toolsEnabled,
-        onStart: () {
-          onPaletteGesture?.call(true);
-          beginColorGesture();
-        },
-        onEnd: () {
-          endParameterGesture();
-          onPaletteGesture?.call(false);
-        },
+        onStart: beginColorGesture,
+        onEnd: endParameterGesture,
         onUndo: onUndo,
         onRedo: onRedo,
         onChanged: (color, tone, amount) => changeAdjustment(() {
@@ -217,8 +225,14 @@ extension _EditorColorWorkspace on _EditorPageState {
       colorToolActive = true;
       compare = false;
     });
-    var expanded = false, working = false, closing = false;
-    final title = {2: '调色盘', 5: '曲线', 6: 'HSL', 7: '去灰'}[page]!;
+    var working = false, closing = false;
+    final title = switch (page) {
+      2 => '调色盘',
+      5 => '曲线',
+      6 => 'HSL',
+      7 => '去灰',
+      _ => _editorColorPanelTitle(page),
+    };
     if (page == 7 &&
         (adjustmentRecipe.data['cleanupData'] as String? ?? '').isEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -235,7 +249,7 @@ extension _EditorColorWorkspace on _EditorPageState {
         (complete, backReady) => Builder(
           builder: (toolContext) => StatefulBuilder(
             builder: (_, refresh) {
-              Future<void> finish(bool accept) async {
+              Future<void> finish(bool accept, {int? next}) async {
                 if (working || closing) return;
                 refresh(() {
                   working = true;
@@ -281,6 +295,7 @@ extension _EditorColorWorkspace on _EditorPageState {
                 refresh(() => closing = true);
                 await WidgetsBinding.instance.endOfFrame;
                 if (toolContext.mounted) {
+                  nextColorTool = accept && sameOwner ? next : null;
                   complete(accept && sameOwner);
                 }
               }
@@ -292,249 +307,182 @@ extension _EditorColorWorkspace on _EditorPageState {
                 if (toolContext.mounted) refresh(() => working = false);
               }
 
+              Future<void> editPaletteNumber(
+                BuildContext dialogContext,
+                bool color,
+              ) async {
+                final palette = object(adjustmentRecipe.data['palette'] ?? {});
+                final key = color ? 'color' : 'tone';
+                final number = await showLegacyColorNumberInput(
+                  dialogContext,
+                  title: color ? '颜色 · 清淡至鲜艳' : '影调 · 低对比至高对比',
+                  value: palette[key] as int? ?? 0,
+                  min: -100,
+                  max: 100,
+                );
+                if (!toolContext.mounted ||
+                    !sameOwner ||
+                    !toolsEnabled ||
+                    working ||
+                    closing ||
+                    number == null) {
+                  return;
+                }
+                beginColorGesture();
+                changeAdjustment(() {
+                  adjustmentRecipe.data['palette'] = {
+                    'color': color ? number : palette['color'] as int? ?? 0,
+                    'tone': color ? palette['tone'] as int? ?? 0 : number,
+                    'amount': palette['amount'] as int? ?? 100,
+                  };
+                }, snapshot: false);
+                endParameterGesture();
+              }
+
               backReady(() => unawaited(finish(false)));
               return Theme(
                 data: workspaceTheme,
                 child: ValueListenableBuilder<int>(
                   valueListenable: panelRevision,
-                  builder: (_, _, _) => LayoutBuilder(
-                    builder: (_, box) {
-                      final horizontal = editorHorizontalLayout;
-                      final available = (box.maxHeight - 48).clamp(
-                        0.0,
-                        double.infinity,
-                      );
-                      final desired = page == 5
-                          ? 330.0
-                          : page == 6
-                          ? 264.0
-                          : page == 7
-                          ? (expanded ? 312.0 : 156.0)
-                          : (available * .54).clamp(324.0, 456.0);
-                      final paneHeight = desired.clamp(0.0, available * .58);
-                      final paletteHeight = horizontal
-                          ? 288.0
-                          : (paneHeight - 152).clamp(172.0, 304.0);
-                      Widget controls() => AbsorbPointer(
-                        absorbing: working || closing || !sameOwner,
-                        child: SingleChildScrollView(
-                          key: const Key('legacy-color-controls-scroll'),
-                          child: legacyColorControls(
-                            page,
-                            paletteHeight: paletteHeight,
-                            onUndo: undo.isNotEmpty
-                                ? () => unawaited(stepHistory(false))
-                                : null,
-                            onRedo: redo.isNotEmpty
-                                ? () => unawaited(stepHistory(true))
-                                : null,
-                            onExpanded: (value) =>
-                                refresh(() => expanded = value),
-                          ),
-                        ),
-                      );
-                      Widget photo() => photoViewport(
-                        viewContext: toolContext,
-                        compareButtonAtBottom: page == 2 || page == 7,
-                        compareReadOnly: true,
-                      );
-                      if (page == 2) {
-                        final palette = object(
-                          adjustmentRecipe.data['palette'] ?? {},
-                        );
-                        return PaletteWorkspace(
-                          key: const Key('palette-workspace'),
-                          workbenchLayout: widget.workbench == null
-                              ? null
-                              : embeddedWorkspaceLayout,
-                          enabled: !working && !closing && sameOwner,
-                          working: working,
-                          scope: adjustmentScope,
-                          color: palette['color'] as int? ?? 0,
-                          tone: palette['tone'] as int? ?? 0,
-                          amount: palette['amount'] as int? ?? 100,
-                          photo: KeyedSubtree(
-                            key: const Key('legacy-color-photo-stage'),
-                            child: photo(),
-                          ),
-                          controls: (height, onGesture, showReadouts) =>
-                              AbsorbPointer(
-                                absorbing: working || closing || !sameOwner,
-                                child: legacyColorControls(
-                                  2,
-                                  paletteHeight: height,
-                                  compactPalette: true,
-                                  onPaletteGesture: onGesture,
-                                  showPaletteReadouts: showReadouts,
-                                  onUndo: undo.isNotEmpty
-                                      ? () => unawaited(stepHistory(false))
-                                      : null,
-                                  onRedo: redo.isNotEmpty
-                                      ? () => unawaited(stepHistory(true))
-                                      : null,
-                                ),
-                              ),
-                          readouts: (onGesture) => (legacyColorControls(
-                            2,
-                            compactPalette: true,
-                            onPaletteGesture: onGesture,
-                            onUndo: undo.isNotEmpty
-                                ? () => unawaited(stepHistory(false))
-                                : null,
-                            onRedo: redo.isNotEmpty
-                                ? () => unawaited(stepHistory(true))
-                                : null,
-                          ) as LegacyPaletteControls).readouts(toolContext),
-                          onScope: (anchor) =>
-                              unawaited(showRegionScope(anchorContext: anchor)),
-                          onCancel: () => unawaited(finish(false)),
-                          onApply: () => unawaited(finish(true)),
-                          onReset: resetPalette,
+                  builder: (_, _, _) {
+                    Widget controls() => AbsorbPointer(
+                      absorbing: working || closing || !sameOwner,
+                      child: SingleChildScrollView(
+                        key: const Key('legacy-color-controls-scroll'),
+                        child: compactColorControls(
+                          page,
                           onUndo: undo.isNotEmpty
                               ? () => unawaited(stepHistory(false))
                               : null,
                           onRedo: redo.isNotEmpty
                               ? () => unawaited(stepHistory(true))
                               : null,
-                          onTool: (next) {
-                            nextColorTool = next;
-                            unawaited(finish(true));
-                          },
-                        );
-                      }
-                      final header = widget.workbench != null
-                          ? Builder(
-                              builder: (context) {
-                                final scheme = Theme.of(context).colorScheme;
-                                return WorkbenchToolHeader(
-                                  title: sameOwner ? title : '账号已改变',
-                                  actions: [
-                                    Builder(
-                                      builder: (anchor) => WorkbenchToolAction(
-                                        icon: Icons.brush_outlined,
-                                        label: '涂抹范围，当前$adjustmentScope',
-                                        onPressed: !working && toolsEnabled
-                                            ? () => unawaited(
-                                                showRegionScope(
-                                                  anchorContext: anchor,
-                                                ),
-                                              )
-                                            : null,
-                                      ),
-                                    ),
-                                    TextButton(
-                                      onPressed:
-                                          !working &&
-                                              !analyzingCleanup &&
-                                              sameOwner
-                                          ? () => unawaited(finish(true))
-                                          : null,
-                                      style: TextButton.styleFrom(
-                                        foregroundColor: scheme.primary,
-                                        backgroundColor:
-                                            scheme.secondaryContainer,
-                                        minimumSize: const Size(44, 36),
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 8,
-                                        ),
-                                      ),
-                                      child: Text(working ? '更新中' : '应用'),
-                                    ),
-                                  ],
-                                );
-                              },
-                            )
-                          : SizedBox(
-                              height: 48,
-                              child: Row(
-                                children: [
-                                  SizedBox(
-                                    width: 68,
-                                    child: TextButton(
-                                      onPressed: working
-                                          ? null
-                                          : () => unawaited(finish(false)),
-                                      child: const Text('取消'),
-                                    ),
+                        ),
+                      ),
+                    );
+                    Widget photo() => photoViewport(
+                      viewContext: toolContext,
+                      compareButtonAtBottom: page == 2 || page == 7,
+                      compareReadOnly: true,
+                    );
+                    final ready = !working && !closing && sameOwner;
+                    return embeddedWorkspaceLayout(
+                      toolContext,
+                      KeyedSubtree(
+                        key: const Key('legacy-color-photo-stage'),
+                        child: photo(),
+                      ),
+                      EditorColorPanel(
+                        key: const Key('workbench-color-panel'),
+                        backKey: const Key('workbench-color-panel-back'),
+                        title: sameOwner ? title : '账号已改变',
+                        hint: page == 5 ? '拖动控制点' : null,
+                        onBack: ready ? () => unawaited(finish(false)) : null,
+                        controls: editorHorizontalLayout
+                            ? Align(
+                                alignment: Alignment.topCenter,
+                                child: ConstrainedBox(
+                                  constraints: const BoxConstraints(
+                                    maxWidth: 330,
                                   ),
-                                  Builder(
-                                    builder: (anchor) => IconButton(
-                                      tooltip: '涂抹范围，当前$adjustmentScope',
-                                      onPressed: !working && toolsEnabled
-                                          ? () => showRegionScope(
-                                              anchorContext: anchor,
-                                            )
-                                          : null,
-                                      icon: const HueIcon(
-                                        HueIconKind.brush,
-                                        color: _editorWhite,
-                                      ),
-                                    ),
-                                  ),
-                                  Expanded(
-                                    child: Text(
-                                      sameOwner
-                                          ? title +
-                                                (adjustmentScope == '全图'
-                                                    ? ''
-                                                    : ' · $adjustmentScope')
-                                          : '账号已改变',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      textAlign: TextAlign.center,
-                                      style: const TextStyle(
-                                        color: _editorWhite,
-                                        fontSize: 16,
-                                      ),
-                                    ),
-                                  ),
-                                  SizedBox(
-                                    width: 68,
-                                    child: TextButton(
-                                      onPressed:
-                                          !working &&
-                                              !analyzingCleanup &&
-                                              sameOwner
-                                          ? () => unawaited(finish(true))
-                                          : null,
-                                      child: Text(
-                                        working ? '更新中' : '应用',
-                                        style: const TextStyle(
-                                          color: _editorYellow,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ],
+                                  child: controls(),
+                                ),
+                              )
+                            : controls(),
+                        footer: EditorColorPanelActions(
+                          applyKey: page == 2
+                              ? const Key('palette-apply')
+                              : null,
+                          working: working,
+                          onCancel: ready
+                              ? () => unawaited(finish(false))
+                              : null,
+                          onApply: ready && !analyzingCleanup
+                              ? () => unawaited(finish(true))
+                              : null,
+                          middle: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Builder(
+                                builder: (anchor) => WorkbenchToolAction(
+                                  icon: Icons.brush_outlined,
+                                  label: '涂抹范围，当前$adjustmentScope',
+                                  onPressed: ready && toolsEnabled
+                                      ? () => unawaited(
+                                          showRegionScope(
+                                            anchorContext: anchor,
+                                          ),
+                                        )
+                                      : null,
+                                ),
                               ),
-                            );
-                      return embeddedWorkspaceLayout(
-                        toolContext,
-                        KeyedSubtree(
-                          key: const Key('legacy-color-photo-stage'),
-                          child: photo(),
-                        ),
-                        Column(
-                          children: [
-                            header,
-                            Expanded(
-                              child: horizontal
-                                  ? Align(
-                                      alignment: Alignment.topCenter,
-                                      child: ConstrainedBox(
-                                        constraints: const BoxConstraints(
-                                          maxWidth: 330,
+                              if (page == 2)
+                                Builder(
+                                  builder: (anchor) =>
+                                      PopupMenuButton<VoidCallback>(
+                                        key: const Key(
+                                          'workbench-palette-menu',
                                         ),
-                                        child: controls(),
+                                        tooltip: '调色盘更多操作',
+                                        enabled:
+                                            ready &&
+                                            toolsEnabled &&
+                                            !adjustingParameter,
+                                        icon: const Icon(
+                                          Icons.more_horiz,
+                                          size: 18,
+                                        ),
+                                        onSelected: (action) => action(),
+                                        itemBuilder: (_) => [
+                                          PopupMenuItem(
+                                            value: () => unawaited(
+                                              editPaletteNumber(anchor, true),
+                                            ),
+                                            child: const Text('颜色数值'),
+                                          ),
+                                          PopupMenuItem(
+                                            value: () => unawaited(
+                                              editPaletteNumber(anchor, false),
+                                            ),
+                                            child: const Text('影调数值'),
+                                          ),
+                                          PopupMenuItem(
+                                            value: () =>
+                                                unawaited(stepHistory(false)),
+                                            enabled: undo.isNotEmpty,
+                                            child: const Text('撤销调色盘'),
+                                          ),
+                                          PopupMenuItem(
+                                            value: () =>
+                                                unawaited(stepHistory(true)),
+                                            enabled: redo.isNotEmpty,
+                                            child: const Text('重做调色盘'),
+                                          ),
+                                          PopupMenuItem(
+                                            value: resetPalette,
+                                            child: const Text('重置调色盘'),
+                                          ),
+                                          const PopupMenuDivider(),
+                                          for (final (id, label) in const [
+                                            (5, '曲线'),
+                                            (6, 'HSL'),
+                                            (7, '去灰'),
+                                          ])
+                                            PopupMenuItem(
+                                              value: () => unawaited(
+                                                finish(true, next: id),
+                                              ),
+                                              child: Text(label),
+                                            ),
+                                        ],
                                       ),
-                                    )
-                                  : controls(),
-                            ),
-                          ],
+                                ),
+                            ],
+                          ),
                         ),
-                      );
-                    },
-                  ),
+                      ),
+                    );
+                  },
                 ),
               );
             },

@@ -412,26 +412,38 @@ class PhotoMasonry extends StatelessWidget {
   }
 }
 
-Future<void> _thumbnailQueue = Future.value();
+final _thumbnailQueues = Expando<Future<void>>();
+
+Future<String?> _queueThumbnail(
+  HueviaCore core,
+  Future<String?> Function() load,
+) {
+  final previous = _thumbnailQueues[core] ?? Future<void>.value();
+  final result = previous.then((_) => load());
+  late final Future<void> tail;
+  void release() {
+    if (identical(_thumbnailQueues[core], tail)) _thumbnailQueues[core] = null;
+  }
+
+  tail = result.then<void>((_) => release(), onError: (_, _) => release());
+  _thumbnailQueues[core] = tail;
+  return result;
+}
 
 Future<String?> loadCatalogRawThumbnail(
   HueviaCore core,
   String source, {
   required bool Function() isCurrent,
-}) {
-  final result = _thumbnailQueue.then((_) async {
-    if (!isCurrent()) return null;
-    final value = await core.call('media.rawThumbnail', {'path': source});
-    final target = value['path'];
-    if (target is! String ||
-        !path.isWithin(path.join(core.root, 'raw-thumbnails'), target)) {
-      throw const AppFailure('RAW 预览路径无效。');
-    }
-    return target;
-  });
-  _thumbnailQueue = result.then<void>((_) {}, onError: (_, _) {});
-  return result;
-}
+}) => _queueThumbnail(core, () async {
+  if (!isCurrent()) return null;
+  final value = await core.call('media.rawThumbnail', {'path': source});
+  final target = value['path'];
+  if (target is! String ||
+      !path.isWithin(path.join(core.root, 'raw-thumbnails'), target)) {
+    throw const AppFailure('RAW 预览路径无效。');
+  }
+  return target;
+});
 
 class _RawThumbnail extends StatefulWidget {
   const _RawThumbnail({required this.core, required this.source});
@@ -504,7 +516,7 @@ class _GalleryThumbnailState extends State<GalleryThumbnail> {
   Future<String?> load() {
     final identity = widget.id;
     final core = widget.core;
-    final future = _thumbnailQueue.then((_) async {
+    return _queueThumbnail(core, () async {
       if (!mounted || widget.id != identity) return null;
       try {
         return (await core.call('gallery.thumbnail', {'id': identity}))['path']
@@ -513,8 +525,6 @@ class _GalleryThumbnailState extends State<GalleryThumbnail> {
         return null;
       }
     });
-    _thumbnailQueue = future.then<void>((_) {});
-    return future;
   }
 
   @override

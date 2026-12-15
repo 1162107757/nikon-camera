@@ -2,6 +2,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import 'camera_workbench_layout.dart';
+
 const workspaceWhite = Color(0xfff4f5f7),
     workspaceMuted = Color(0xffc8cdca),
     workspaceYellow = Color(0xffffe335);
@@ -106,6 +108,9 @@ class _Glyph extends CustomPainter {
         canvas.drawCircle(const Offset(8, 8), 4, ink);
         canvas.drawCircle(const Offset(16, 16), 4, ink);
         line(9, 14, 14, 9);
+      case 'compare':
+        canvas.drawRect(const Rect.fromLTRB(3, 5, 21, 19), ink);
+        line(12, 2, 12, 22);
       case 'fit':
         line(4, 9, 4, 4);
         line(4, 4, 9, 4);
@@ -151,12 +156,21 @@ class _WorkspaceToolState extends State<WorkspaceTool> {
   @override
   Widget build(BuildContext context) {
     final enabled = widget.onPressed != null, labeled = widget.label != null;
+    final workbench = WorkbenchColors.maybeOf(context);
+    final ink = workbench?.ink ?? workspaceWhite;
+    final accent = workbench?.accent ?? workspaceYellow;
     final color = !enabled
-        ? workspaceWhite.withAlpha(80)
+        ? workbench?.muted.withAlpha(105) ?? workspaceWhite.withAlpha(80)
         : widget.selected || pressed
-        ? workspaceYellow
-        : workspaceWhite;
-    final face = pressed
+        ? accent
+        : ink;
+    final face = workbench != null
+        ? pressed || widget.selected
+              ? workbench.selection
+              : labeled
+              ? workbench.film
+              : Colors.transparent
+        : pressed
         ? const Color(0xe62e3827)
         : labeled
         ? widget.selected
@@ -167,9 +181,21 @@ class _WorkspaceToolState extends State<WorkspaceTool> {
     final circle = Container(
       width: labeled ? 39 : 36,
       height: labeled ? 39 : 36,
-      decoration: BoxDecoration(color: face, shape: BoxShape.circle),
+      decoration: BoxDecoration(
+        color: face,
+        shape: workbench == null ? BoxShape.circle : BoxShape.rectangle,
+        borderRadius: workbench == null ? null : BorderRadius.circular(8),
+      ),
       alignment: Alignment.center,
-      child: WorkspaceGlyph(widget.icon, size: labeled ? 21 : 24, color: color),
+      child: WorkspaceGlyph(
+        widget.icon,
+        size: workbench != null
+            ? 18
+            : labeled
+            ? 21
+            : 24,
+        color: color,
+      ),
     );
     Widget content = circle;
     if (labeled) {
@@ -209,7 +235,7 @@ class _WorkspaceToolState extends State<WorkspaceTool> {
         child: InkWell(
           onTap: widget.onPressed,
           excludeFromSemantics: true,
-          borderRadius: BorderRadius.circular(24),
+          borderRadius: BorderRadius.circular(workbench == null ? 24 : 8),
           splashColor: Colors.transparent,
           highlightColor: Colors.transparent,
           onHighlightChanged: (value) {

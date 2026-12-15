@@ -24,8 +24,8 @@ extension _LegacyFilterWorkspace on _EditorPageState {
   Widget filterDock() => creativeController != null
       ? creativeDock()
       : _LegacyFilterDock(editor: this);
-  Widget workbenchFilterDock() =>
-      _LegacyFilterDock(editor: this, workbench: true);
+  Widget workbenchFilterDock({Widget? autoPreset}) =>
+      _LegacyFilterDock(editor: this, workbench: true, autoPreset: autoPreset);
 
   Future<void> openFilterPicker({ThemeData? workbenchTheme}) async {
     if (!toolsEnabled) return;
@@ -203,9 +203,14 @@ extension _LegacyFilterWorkspace on _EditorPageState {
 }
 
 class _LegacyFilterDock extends StatefulWidget {
-  const _LegacyFilterDock({required this.editor, this.workbench = false});
+  const _LegacyFilterDock({
+    required this.editor,
+    this.workbench = false,
+    this.autoPreset,
+  });
   final _EditorPageState editor;
   final bool workbench;
+  final Widget? autoPreset;
   @override
   State<_LegacyFilterDock> createState() => _LegacyFilterDockState();
 }
@@ -453,92 +458,107 @@ class _LegacyFilterDockState extends State<_LegacyFilterDock> {
       key: const ValueKey('legacy-filter-dock'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8),
-          child: LayoutBuilder(
-            builder: (context, bounds) {
-              final showActionText =
-                  bounds.maxWidth / MediaQuery.textScalerOf(context).scale(1) >=
-                  248;
-              return Row(
-                children: [
-                  Expanded(
-                    child: Align(
-                      alignment: AlignmentDirectional.centerStart,
-                      child: _LegacyFilterSources(
-                        online: editor.onlineFilters,
-                        enabled: editor.toolsEnabled,
-                        onChanged: (online) =>
-                            editor._browseFilters(online: online),
-                        workbench: true,
-                      ),
-                    ),
+        Expanded(
+          child: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  child: LayoutBuilder(
+                    builder: (context, bounds) {
+                      final showActionText =
+                          bounds.maxWidth /
+                              MediaQuery.textScalerOf(context).scale(1) >=
+                          248;
+                      return Row(
+                        children: [
+                          Expanded(
+                            child: Align(
+                              alignment: AlignmentDirectional.centerStart,
+                              child: _LegacyFilterSources(
+                                online: editor.onlineFilters,
+                                enabled: editor.toolsEnabled,
+                                onChanged: (online) =>
+                                    editor._browseFilters(online: online),
+                                workbench: true,
+                              ),
+                            ),
+                          ),
+                          if (showActionText)
+                            TextButton.icon(
+                              key: const ValueKey('filter-open-comparison'),
+                              onPressed: editor.toolsEnabled
+                                  ? editor.openPresetComparison
+                                  : null,
+                              icon: const HueIcon(
+                                HueIconKind.splitCompare,
+                                size: 17,
+                              ),
+                              style: TextButton.styleFrom(
+                                foregroundColor: colors.onSurface,
+                                textStyle: const TextStyle(fontSize: 12),
+                              ),
+                              label: const Text('同屏试色'),
+                            )
+                          else
+                            IconButton(
+                              key: const ValueKey('filter-open-comparison'),
+                              tooltip: '同屏试色',
+                              onPressed: editor.toolsEnabled
+                                  ? editor.openPresetComparison
+                                  : null,
+                              icon: HueIcon(
+                                HueIconKind.splitCompare,
+                                color: colors.onSurface,
+                                size: 17,
+                              ),
+                            ),
+                          IconButton(
+                            key: const ValueKey('filter-view-all'),
+                            tooltip: '查看全部预设',
+                            onPressed: editor.toolsEnabled
+                                ? () => editor.openFilterPicker(
+                                    workbenchTheme: Theme.of(context),
+                                  )
+                                : null,
+                            icon: HueIcon(
+                              HueIconKind.presets,
+                              color: colors.onSurface,
+                              size: 18,
+                            ),
+                          ),
+                        ],
+                      );
+                    },
                   ),
-                  if (showActionText)
-                    TextButton.icon(
-                      key: const ValueKey('filter-open-comparison'),
-                      onPressed: editor.toolsEnabled
-                          ? editor.openPresetComparison
-                          : null,
-                      icon: const HueIcon(HueIconKind.splitCompare, size: 17),
-                      style: TextButton.styleFrom(
-                        foregroundColor: colors.onSurface,
-                        textStyle: const TextStyle(fontSize: 12),
-                      ),
-                      label: const Text('同屏试色'),
-                    )
-                  else
-                    IconButton(
-                      key: const ValueKey('filter-open-comparison'),
-                      tooltip: '同屏试色',
-                      onPressed: editor.toolsEnabled
-                          ? editor.openPresetComparison
-                          : null,
-                      icon: HueIcon(
-                        HueIconKind.splitCompare,
-                        color: colors.onSurface,
-                        size: 17,
-                      ),
-                    ),
-                  IconButton(
-                    key: const ValueKey('filter-view-all'),
-                    tooltip: '查看全部预设',
-                    onPressed: editor.toolsEnabled
-                        ? () => editor.openFilterPicker(
-                            workbenchTheme: Theme.of(context),
-                          )
-                        : null,
-                    icon: HueIcon(
-                      HueIconKind.presets,
-                      color: colors.onSurface,
-                      size: 18,
-                    ),
-                  ),
-                ],
-              );
-            },
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(10, 0, 10, 4),
-          child: Row(
-            children: [
-              Expanded(
-                child: _LegacyFilterCategories(
-                  categories: editor._filterCategories,
-                  selected: category,
-                  enabled: editor.toolsEnabled,
-                  onChanged: (value) => editor._browseFilters(category: value),
-                  workbench: true,
                 ),
-              ),
-              if (editor._filterStatus.isNotEmpty)
-                _LegacyFilterStatus(editor: editor, workbench: true),
-            ],
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(10, 0, 10, 4),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: _LegacyFilterCategories(
+                          categories: editor._filterCategories,
+                          selected: category,
+                          enabled: editor.toolsEnabled,
+                          onChanged: (value) =>
+                              editor._browseFilters(category: value),
+                          workbench: true,
+                        ),
+                      ),
+                      if (editor._filterStatus.isNotEmpty)
+                        _LegacyFilterStatus(editor: editor, workbench: true),
+                    ],
+                  ),
+                ),
+                previews,
+                ?widget.autoPreset,
+              ],
+            ),
           ),
         ),
-        previews,
-        strength,
+        Padding(padding: const EdgeInsets.only(bottom: 8), child: strength),
       ],
     );
   }
@@ -548,6 +568,9 @@ class _LegacyFilterDockState extends State<_LegacyFilterDock> {
     final colors = widget.workbench ? Theme.of(context).colorScheme : null;
     final labelColor = colors?.onSurfaceVariant ?? _editorWhite;
     return SizedBox(
+      key: widget.workbench
+          ? const ValueKey('workbench-preset-strength-row')
+          : null,
       height: 36,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -1008,6 +1031,7 @@ class _LegacyFilterCard extends StatelessWidget {
     final dockCard = !large && !workbench;
     final id = preset == null ? '' : editor.filters.identity(preset!);
     final selected = editor.recipe.data['presetId'] == id;
+    final title = preset?.name ?? (editor.generatedPhoto ? '无滤镜' : '原图');
     final includeName =
         preset != null && editor.widget.state.showPresetCameraNames;
     final captionHeight =
@@ -1017,8 +1041,7 @@ class _LegacyFilterCard extends StatelessWidget {
     return Semantics(
       button: true,
       selected: selected,
-      label:
-          '${preset?.name ?? '原图'}${selected ? '，已选择' : ''}${pending ? '，正在准备' : ''}',
+      label: '$title${selected ? '，已选择' : ''}${pending ? '，正在准备' : ''}',
       child: Material(
         key: ValueKey('${large ? 'picker' : 'strip'}-filter-$id'),
         color: colors != null
@@ -1111,7 +1134,7 @@ class _LegacyFilterCard extends StatelessWidget {
                 child: PresetDisplayName(
                   state: editor.widget.state,
                   preset: preset,
-                  title: preset?.name ?? '原图',
+                  title: title,
                   textAlign: TextAlign.center,
                   cameraStyle: dockCard
                       ? _filterCardOriginal

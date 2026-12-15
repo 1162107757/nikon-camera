@@ -25,7 +25,8 @@ public final class SharedRetouch {
         int index=regionIndex(local,id);return local.withRegion(index,local.regions().get(index).withPortrait(value));
     }
     public static String resultFor(PhotoLocalEdits local,Map<String,Object> p,BooleanSupplier cancel)throws IOException {
-        return result(local,cancel,scope(p),SharedRuntime.text(p,"regionId",64));
+        double w=d(p,"width",0),h=d(p,"height",0);
+        return result(local,cancel,scope(p),SharedRuntime.text(p,"regionId",64),w>0 && h>0 && w/h<100 && w/h>.01?w/h:0);
     }
     public static String request(String operation,String json,BooleanSupplier cancel)throws IOException {
         Map<String,Object> p=SharedJson.object(json);check(cancel);PhotoLocalEdits local=local(p);PhotoPortrait portrait=portrait(local,p);
@@ -33,9 +34,18 @@ public final class SharedRetouch {
             String action=SharedRuntime.text(p,"action",32);Map<String,Object> v=p.get("value")==null?Collections.emptyMap():SharedRuntime.object(p.get("value"));
             // Return only a tentative preview copy in the original photo coordinate space.
             if(action.equals("beforeBody"))return resultFor(local.withPortrait(local.portrait.withBodyShape(PhotoBodyShape.NONE)),p,cancel);
+            if(action.equals("beforeZones"))return resultFor(SharedPortraitZones.withoutZones(local,flag(p,"beforeBody",false)),p,cancel);
             int index=SharedRuntime.integer(p,"index",0);
             try {
                 switch(action) {
+                    case "zones": {
+                        String sha=SharedRuntime.text(p,"_zoneSourceSha",64);
+                        String expected=SharedRuntime.text(p,"expectedSourceSha",64);
+                        if(v.containsKey("patch") && !expected.isEmpty() && !expected.equals(sha))
+                            throw new IOException("精修期间原图已改变，请重新选择。");
+                        portrait=portrait.withFace(index,SharedPortraitZones.change(face(portrait,index),v,sha));
+                        break;
+                    }
                     case "face": {
                         PhotoPortrait.Face f=face(portrait,index);PhotoPortrait.Settings s=f.settings;
                         s=new PhotoPortrait.Settings(n(v,"brightness",s.brightness),n(v,"warmth",s.warmth),n(v,"redness",s.redness),n(v,"smoothing",s.smoothing),n(v,"texture",s.texture),n(v,"light",s.light),n(v,"shadows",s.shadows));
@@ -67,6 +77,8 @@ public final class SharedRetouch {
                         PortraitRetouch r=portrait.retouch;for(PortraitRetouch.Parameter key:PortraitRetouch.Parameter.values())if(v.containsKey(key.name()))r=r.with(key,n(v,key.name(),r.get(key)));
                         portrait=portrait.withRetouch(r);break;
                     }
+                    case "skinSelection":portrait=SharedSkinRefinement.skin(portrait,v,cancel);break;
+                    case "toneBalance":portrait=SharedSkinRefinement.tone(portrait,index,v,cancel);break;
                     case "body": {
                         PhotoBodyShape b=portrait.bodyShape;int tool=n(v,"tool",0);PhotoBodyShape.Area a=b.area(tool);
                         a=new PhotoBodyShape.Area(d(v,"left",a.left),d(v,"top",a.top),d(v,"right",a.right),d(v,"bottom",a.bottom),n(v,"amount",a.amount));
@@ -95,8 +107,8 @@ public final class SharedRetouch {
                     case "clearPortrait":portrait=PhotoPortrait.NONE;break;
                     default:throw new IOException("未知的人像操作。");
                 }
+                local=withPortrait(local,p,portrait);
             }catch(IllegalArgumentException bad){throw new IOException(bad.getMessage(),bad);}
-            local=withPortrait(local,p,portrait);
         }else if(!operation.equals("media.retouchDescribe"))throw new IOException("未知的人像操作。");
         check(cancel);return resultFor(local,p,cancel);
     }
@@ -105,9 +117,8 @@ public final class SharedRetouch {
         if(facesJson!=null&&(!"skin".equals(p.get("mode"))||portrait.faces().isEmpty())) {
             List<PhotoPortrait.Face> faces=new ArrayList<>();Object raw=SharedJson.object("{\"faces\":"+facesJson+"}").get("faces");
             if(!(raw instanceof List)||((List<?>)raw).size()>PhotoPortrait.MAX_FACES)throw new IOException("人脸分析结果无效。");
-            for(Object value:(List<?>)raw){Map<String,Object> v=SharedRuntime.object(value);PhotoPortrait.Face f=readFace(v);
-                for(PhotoPortrait.Face old:portrait.faces())if(Math.hypot(old.cx-f.cx,old.cy-f.cy)<Math.max(old.rx,f.rx)*.7){f=f.withSettings(old.settings).withRetouch(old.retouch).withTone(old.tone).withStrokes(old.strokes).withEnabled(old.enabled).withBodySkinMask(old.bodySkinMask);break;}faces.add(f);}
-            portrait=portrait.withFaces(faces);
+            for(Object value:(List<?>)raw)faces.add(readFace(SharedRuntime.object(value)));
+            portrait=reanalyzed(portrait,faces);
         }
         if(skin!=null&&!skin.isEmpty())portrait=portrait.withGlobalSkinMask(mask(skin));
         if(locate&&bodyJson!=null&&!bodyJson.isEmpty()) {
@@ -118,6 +129,26 @@ public final class SharedRetouch {
         }
         if(foreground!=null&&!foreground.isEmpty()){int amount=n(p,"protection",70);if(amount<0||amount>100)throw new IOException("背景保护强度无效。");portrait=portrait.withBodyShape(portrait.bodyShape.withBackgroundProtection(mask(foreground),amount));}
         check(cancel);return resultFor(withPortrait(local,p,portrait),p,cancel);
+    }
+    /** Re-running detection may reorder faces. Never assign one person's edits to two detections. */
+    public static PhotoPortrait reanalyzed(PhotoPortrait portrait,List<PhotoPortrait.Face> found) {
+        List<PhotoPortrait.Face> previous=new ArrayList<>(portrait.faces()),result=new ArrayList<>();
+        for(PhotoPortrait.Face f:found) {
+            PhotoPortrait.Face match=null;
+            double best=.7;
+            for(PhotoPortrait.Face old:previous) {
+                double distance=Math.hypot((old.cx-f.cx)/Math.max(old.rx,f.rx),(old.cy-f.cy)/Math.max(old.ry,f.ry));
+                if(distance<best){best=distance;match=old;}
+            }
+            if(match!=null) {
+                previous.remove(match);
+                f=f.withSettings(match.settings).withRetouch(match.retouch).withTone(match.tone)
+                        .withStrokes(match.strokes).withEnabled(match.enabled).withBodySkinMask(match.bodySkinMask)
+                        .withZones(match.zones.withHair(f.zones.hair));
+            }
+            result.add(f);
+        }
+        return portrait.withFaces(result);
     }
     public static String patch(String json,int[] pixels,int width,int height,BooleanSupplier cancel)throws IOException {
         Map<String,Object> p=SharedJson.object(json);PhotoLocalEdits local=local(p);Object raw=p.get("points");
@@ -131,9 +162,9 @@ public final class SharedRetouch {
         return result(local,cancel,null);
     }
     public static String result(PhotoLocalEdits local,BooleanSupplier cancel,Boolean tonePerFace)throws IOException {
-        return result(local,cancel,tonePerFace,"");
+        return result(local,cancel,tonePerFace,"",0);
     }
-    private static String result(PhotoLocalEdits local,BooleanSupplier cancel,Boolean tonePerFace,String regionId)throws IOException {
+    private static String result(PhotoLocalEdits local,BooleanSupplier cancel,Boolean tonePerFace,String regionId,double aspect)throws IOException {
         ByteArrayOutputStream bytes=new ByteArrayOutputStream();local.write(new DataOutputStream(bytes));if(bytes.size()>1_048_576)throw new IOException("编辑数据已达上限。");
         String data=local.isEmpty()?"":Base64.getEncoder().encodeToString(bytes.toByteArray());Map<String,Object> result=SharedLocalEdits.request("local.describe",SharedRuntime.map("localData",data),cancel);
         PhotoPortrait p=regionId.isEmpty()?local.portrait:local.regions().get(regionIndex(local,regionId)).portrait;boolean storedPerFace=false;List<Object> faces=new ArrayList<>();for(PhotoPortrait.Face f:p.faces()){storedPerFace|=f.tone.presetId!=SkinTone.ORIGINAL;Map<String,Object> v=SharedRuntime.map("cx",f.cx,"cy",f.cy,"rx",f.rx,"ry",f.ry,"roll",f.roll,"enabled",f.enabled,"brightness",f.settings.brightness,"warmth",f.settings.warmth,"redness",f.settings.redness,"smoothing",f.settings.smoothing,"texture",f.settings.texture,"light",f.settings.light,"shadows",f.settings.shadows,"hasLandmarks",f.landmarks!=null,"hasBodySkinMask",f.bodySkinMask!=null,"toneBody",f.tone.body,"strokeCount",f.strokes.size(),"toneId",f.tone.presetId,"toneRgb",f.tone.colorRGB,"toneAmount",f.tone.amount);if(f.landmarks!=null){List<Object> points=new ArrayList<>();for(double point:f.landmarks.copyPoints())points.add(point);v.put("landmarks",points);}for(PortraitRetouch.Parameter k:PortraitRetouch.Parameter.values())v.put(k.name(),f.retouch.get(k));faces.add(v);}
@@ -142,6 +173,14 @@ public final class SharedRetouch {
         List<Object> heals=new ArrayList<>();for(PhotoPortrait.Heal h:p.heals())heals.add(SharedRuntime.map("sx",h.sx,"sy",h.sy,"tx",h.tx,"ty",h.ty,"radius",h.radius,"feather",h.feather,"enabled",h.enabled));
         List<Object> tones=new ArrayList<>();for(SkinTone.Entry tone:SkinTone.presets())tones.add(SharedRuntime.map("id",tone.id,"name",tone.label,"color",tone.colorRGB));result.put("tones",tones);
         result.put("portrait",SharedRuntime.map("faces",faces,"body",body,"skin",skin,"heals",heals,"tonePerFace",tonePerFace==null?storedPerFace:tonePerFace,"hasSkinMask",p.globalSkinMask!=null,"skinPixels",skinPixels(p.globalSkinMask),"hasBodyMask",p.bodyShape.backgroundMask!=null,"protection",p.bodyShape.backgroundProtection,"singleLeg",p.bodyShape.singleLeg));
+        Map<String,Object> description=SharedRuntime.object(result.get("portrait"));
+        description.put("skinSelection",SharedSkinRefinement.skinDescription(p.skinSelection));
+        description.put("toneBalance",SharedSkinRefinement.toneDescription(p.toneBalance));
+        for(int i=0;i<p.faces().size();i++){
+            PhotoPortrait.Face face=p.faces().get(i);
+            SharedRuntime.object(faces.get(i)).put("skinRgb",(face.skinR<<16)|(face.skinG<<8)|face.skinB);
+            SharedRuntime.object(faces.get(i)).put("zones",SharedPortraitZones.describe(face,aspect));
+        }
         if(!regionId.isEmpty()){PhotoPortrait.Settings s=local.regions().get(regionIndex(local,regionId)).skinSettings;SharedRuntime.object(result.get("portrait")).put("regionSkin",SharedRuntime.map("brightness",s.brightness,"warmth",s.warmth,"redness",s.redness,"smoothing",s.smoothing,"texture",s.texture,"light",s.light,"shadows",s.shadows));}
         result.put("regionId",regionId);result.put("sourcePositioning",!local.portrait.bodyShape.isNeutral());check(cancel);return SharedJson.encode(result);
     }
@@ -149,6 +188,13 @@ public final class SharedRetouch {
         PhotoPortrait.Face f=new PhotoPortrait.Face(d(v,"cx",.5),d(v,"cy",.5),d(v,"rx",.1),d(v,"ry",.15),d(v,"roll",0),n(v,"skinR",180),n(v,"skinG",140),n(v,"skinB",120),true,PhotoPortrait.Settings.NONE,Collections.emptyList());
         if(v.get("landmarks") instanceof List){List<?> raw=(List<?>)v.get("landmarks");double[] points=new double[raw.size()];for(int i=0;i<points.length;i++)points[i]=number(raw.get(i));f=f.withLandmarks(new PhotoPortrait.Landmarks(points));}
         if(v.get("skinMask") instanceof Map){Map<String,Object> m=SharedRuntime.object(v.get("skinMask"));try{f=f.withSkinMask(new PhotoPortrait.SkinMask(d(m,"left",-1),d(m,"top",-1),d(m,"right",1),d(m,"bottom",1),Base64.getDecoder().decode(SharedRuntime.text(m,"data",32768))));}catch(IllegalArgumentException bad){throw new IOException("面部皮肤分析结果无效。",bad);}}
+        if(f.skinMask!=null && v.containsKey("hairMask")) {
+            PhotoPortrait.SkinMask m=f.skinMask;
+            try {
+                byte[] hair=Base64.getDecoder().decode(SharedRuntime.text(v,"hairMask",32768));
+                f=f.withZones(f.zones.withHair(new PhotoPortrait.SkinMask(m.left,m.top,m.right,m.bottom,hair)));
+            }catch(IllegalArgumentException invalid){throw new IOException("头发分析结果无效。",invalid);}
+        }
         return f;
     }
     private static PhotoPortrait.Face face(PhotoPortrait p,int i)throws IOException{if(i<0||i>=p.faces().size())throw new IOException("请先选择一张人脸。");return p.faces().get(i);}

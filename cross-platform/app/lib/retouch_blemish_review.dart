@@ -16,6 +16,7 @@ import 'retouch_original_controls.dart'
 
 const _accent = Color(0xffffe335);
 const _background = Color(0xff17221e);
+const _workbenchMonitorColors = WorkbenchColors(Brightness.dark);
 
 @immutable
 class RetouchBlemishCandidate {
@@ -139,10 +140,12 @@ class RetouchBlemishMarkers extends StatelessWidget {
     required this.candidates,
     required this.selected,
     this.focusedIndex,
+    this.workbench = false,
   });
   final List<RetouchBlemishCandidate> candidates;
   final Set<int> selected;
   final int? focusedIndex;
+  final bool workbench;
 
   @override
   Widget build(BuildContext context) => IgnorePointer(
@@ -162,6 +165,7 @@ class RetouchBlemishMarkers extends StatelessWidget {
                     candidates: candidates,
                     selected: selected,
                     focusedIndex: focusedIndex,
+                    workbench: workbench,
                   ),
                 ),
               ),
@@ -185,23 +189,29 @@ class RetouchBlemishMarkerPainter extends CustomPainter {
     required List<RetouchBlemishCandidate> candidates,
     required Set<int> selected,
     this.focusedIndex,
+    this.workbench = false,
   }) : candidates = List.unmodifiable(candidates),
        selected = Set.unmodifiable(selected);
 
   final List<RetouchBlemishCandidate> candidates;
   final Set<int> selected;
   final int? focusedIndex;
+  final bool workbench;
 
   @override
   void paint(Canvas canvas, Size size) {
     final markers = RetouchBlemishMarkerGeometry.project(candidates, size);
+    final accent = workbench ? _workbenchMonitorColors.accent : _accent;
+    final background = workbench ? workbenchMonitor : _background;
+    final foreground = workbench ? workbenchMonitorText : Colors.white;
+    final muted = workbench ? workbenchMonitorMuted : const Color(0xffd5dbd7);
     for (final marker in [
       ...markers.where((m) => m.candidate.index != focusedIndex),
       ...markers.where((m) => m.candidate.index == focusedIndex),
     ]) {
       final checked = selected.contains(marker.candidate.index);
       final focused = marker.candidate.index == focusedIndex;
-      final color = checked ? _accent : const Color(0xffd5dbd7);
+      final color = checked ? accent : muted;
       final ring = Paint()
         ..style = PaintingStyle.stroke
         ..color = const Color(0xdd000000)
@@ -219,7 +229,7 @@ class RetouchBlemishMarkerPainter extends CustomPainter {
           marker.target,
           marker.radius + 4,
           ring
-            ..color = Colors.white
+            ..color = foreground
             ..strokeWidth = 1.2,
         );
       }
@@ -238,13 +248,13 @@ class RetouchBlemishMarkerPainter extends CustomPainter {
       canvas.drawCircle(
         marker.badge.center,
         13,
-        Paint()..color = checked ? _accent : _background,
+        Paint()..color = checked ? accent : background,
       );
       canvas.drawCircle(
         marker.badge.center,
         13,
         ring
-          ..color = focused ? Colors.white : const Color(0xcc000000)
+          ..color = focused ? foreground : const Color(0xcc000000)
           ..strokeWidth = focused ? 2 : 1,
       );
       final label = TextPainter(
@@ -253,7 +263,7 @@ class RetouchBlemishMarkerPainter extends CustomPainter {
           style: TextStyle(
             fontSize: 12,
             fontWeight: FontWeight.w700,
-            color: checked ? _background : Colors.white,
+            color: checked ? background : foreground,
           ),
         ),
         textDirection: TextDirection.ltr,
@@ -270,7 +280,8 @@ class RetouchBlemishMarkerPainter extends CustomPainter {
   bool shouldRepaint(RetouchBlemishMarkerPainter oldDelegate) =>
       !listEquals(oldDelegate.candidates, candidates) ||
       !setEquals(oldDelegate.selected, selected) ||
-      oldDelegate.focusedIndex != focusedIndex;
+      oldDelegate.focusedIndex != focusedIndex ||
+      oldDelegate.workbench != workbench;
 }
 
 Future<List<int>?> showRetouchBlemishReview(
@@ -480,7 +491,9 @@ class _BlemishReviewState extends State<RetouchBlemishReview> {
   Widget photo() => ValueListenableBuilder<bool>(
     valueListenable: widget.isCurrent,
     builder: (context, current, _) => !current
-        ? const ColoredBox(color: _background)
+        ? ColoredBox(
+            color: widget.workbenchPortrait ? workbenchMonitor : _background,
+          )
         : LayoutBuilder(
             builder: (context, constraints) {
               viewport = constraints.biggest;
@@ -524,6 +537,7 @@ class _BlemishReviewState extends State<RetouchBlemishReview> {
                       candidates: candidates,
                       selected: selected,
                       focusedIndex: focusedIndex,
+                      workbench: widget.workbenchPortrait,
                     ),
                   ],
                 ),
@@ -720,12 +734,11 @@ class _BlemishReviewState extends State<RetouchBlemishReview> {
       children: [
         WorkbenchToolHeader(
           title: '候选瑕疵',
+          leading: WorkbenchSubtoolBack(
+            key: const ValueKey('blemish-cancel'),
+            onPressed: closing ? null : cancel,
+          ),
           actions: [
-            TextButton(
-              key: const ValueKey('blemish-cancel'),
-              onPressed: closing ? null : cancel,
-              child: const Text('取消'),
-            ),
             FilledButton(
               key: const ValueKey('blemish-confirm'),
               onPressed: canConfirm ? confirm : null,

@@ -22,6 +22,10 @@ class BatchPhoto {
       ).map((b) => b.toRadixString(16).padLeft(2, '0')).join();
   final Json row;
   Photo? photo;
+  // Keep the list entry for editing and naming. Only the frozen export may
+  // read pixels and adjustments from its private AI result.
+  Photo? aiResult;
+  String? sourceSha;
   Json? recipe;
   String? output, error;
   String operation;
@@ -120,6 +124,19 @@ class BatchExport extends ChangeNotifier {
           }
         }
         if (row['recipe'] != null) item.recipe = object(row['recipe']);
+        if (row['aiResult'] != null) {
+          final result = Photo.fromJson(object(row['aiResult']));
+          final sha = row['sourceSha'] as String?;
+          if (!currentEffects ||
+              item.recipe == null ||
+              !p.isWithin(p.join(state.core.root, 'originals'), result.path) ||
+              sha == null ||
+              !RegExp(r'^[0-9a-f]{64}$').hasMatch(sha)) {
+            throw const FormatException('AI 编辑记录无效。');
+          }
+          item.aiResult = result;
+          item.sourceSha = sha;
+        }
         if (row['version'] != null) {
           final version = object(row['version']), output = version['path'];
           if (output is String &&
@@ -166,6 +183,8 @@ class BatchExport extends ChangeNotifier {
         // remain immutable, while an unfinished task still resumes its frozen recipe.
         for (final item in items) {
           item.operation = BatchPhoto(item.row).operation;
+          item.aiResult = null;
+          item.sourceSha = null;
           item.recipe = item.version = item.receipt = null;
           item.output = item.error = null;
           item.phase = '等待处理';
@@ -208,6 +227,10 @@ class BatchExport extends ChangeNotifier {
             'id': i.row['id'],
             'operation': i.operation,
             'photo': i.photo?.toJson(),
+            if (i.aiResult != null) ...{
+              'aiResult': i.aiResult!.toJson(),
+              'sourceSha': i.sourceSha,
+            },
             'recipe': i.recipe,
             'version': i.version,
             'receipt': i.receipt,
@@ -231,6 +254,8 @@ class BatchExport extends ChangeNotifier {
       _recipeBytes -= utf8.encode(jsonEncode(item.recipe)).length;
     }
     item.recipe = null;
+    item.aiResult = null;
+    item.sourceSha = null;
     changed();
   }
 
@@ -241,6 +266,8 @@ class BatchExport extends ChangeNotifier {
         16,
         (_) => Random.secure().nextInt(256),
       ).map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+      item.aiResult = null;
+      item.sourceSha = null;
       item.recipe = item.version = item.receipt = null;
       item.output = item.error = null;
       item.phase = '等待处理';
@@ -394,11 +421,33 @@ class BatchExport extends ChangeNotifier {
       }
       item.phase = '读取编辑';
       changed();
-      final saved = await call('draft.load', {
-        'path': item.photo!.path,
+      final original = item.photo!;
+      if (currentEffects) {
+        await state.core.waitForClosingDraft(original.path, owner);
+      }
+      var saved = await call('draft.load', {
+        'path': original.path,
         'owner': owner,
       });
       check();
+      Photo? ai;
+      if (currentEffects && state.activeAiResult(original, owner) != null) {
+        final sha = saved['sourceSha'] as String?;
+        ai = sha == null
+            ? null
+            : state.activeAiResult(original, owner, sourceSha: sha);
+        if (ai == null) {
+          throw const AppFailure('原片已变化，请重新确认 AI 编辑结果。');
+        }
+        await state.core.waitForClosingDraft(ai.path, owner);
+        saved = await call('draft.load', {'path': ai.path, 'owner': owner});
+        check();
+        if (!RegExp(r'^[0-9a-f]{64}$')
+            .hasMatch(saved['sourceSha'] as String? ?? '')) {
+          throw const AppFailure('AI 编辑结果无法校验，请重新打开照片。');
+        }
+      }
+      item.sourceSha = saved['sourceSha'] as String?;
       final recipe = saved['recipe'] == null
           ? Recipe().data
           : object(saved['recipe']);
@@ -412,6 +461,7 @@ class BatchExport extends ChangeNotifier {
         throw const AppFailure('本批次编辑数据较多，请返回并减少选择的照片数量。');
       }
       item.recipe = object(jsonDecode(encoded));
+      item.aiResult = ai;
       _recipeBytes += bytes;
     }
   }
@@ -498,9 +548,17 @@ class BatchExport extends ChangeNotifier {
         item.phase = '导出 JPEG';
         changed();
         try {
+          final input = item.aiResult ?? item.photo!;
+          if (item.aiResult != null && !await File(input.path).exists()) {
+            throw const AppFailure('本次导出的 AI 编辑结果已不可用，请新建任务。');
+          }
           final result = await call('media.export', {
-            'path': item.photo!.path,
-            ...exportLocationArguments(item.photo!),
+            'path': input.path,
+            ...exportLocationArguments(input),
+            if (item.aiResult != null) ...{
+              'snapshot': true,
+              'expectedSourceSha': item.sourceSha,
+            },
             'recipe': item.recipe!,
             'owner': owner,
             'size': size,
@@ -540,6 +598,25 @@ class BatchExport extends ChangeNotifier {
             check();
             item.receipt = receipt;
             item.phase = this.targetId == null ? '已保存到系统相册' : '已保存到文件夹';
+            if (currentEffects && this.targetId == null) {
+              // A confirmed gallery write must never be retried because the
+              // secondary, local album index could not be updated.
+              var indexed = false;
+              try {
+                indexed = await state.recordAiAlbumExport(
+                  item.aiResult ?? item.photo!,
+                  item.version!,
+                  receipt,
+                  owner,
+                );
+              } catch (_) {
+                // The saved photo is still available in the phone gallery.
+              }
+              if (!indexed) {
+                receipt['appAlbumUpdated'] = false;
+                item.phase = '已保存到手机相册，应用相册未更新';
+              }
+            }
             await persist();
             changed();
           } catch (failure) {

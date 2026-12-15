@@ -37,6 +37,7 @@ public final class SharedSlots implements AutoCloseable {
     private long next;
     private boolean owned,consumed;
     private String session="",cameraId="",snapshot="";
+    private String trialCameraId="",trialPhotoCameraId="";
     private Map<Integer,byte[]> slots=new LinkedHashMap<>();
     private Map<String,Object> preparation;
     private byte[] requested,confirmed;
@@ -90,8 +91,12 @@ public final class SharedSlots implements AutoCloseable {
         close();stage(connection,sessionId,identity);return initialize(cancel,retainHealthy);
     }
     void stage(Transport connection,String sessionId,String identity){
+        stage(connection,sessionId,identity,"");
+    }
+    void stage(Transport connection,String sessionId,String identity,String inheritedPhotoId){
         if(transport!=null)throw new IllegalStateException("槽位通道尚未移交。");
         transport=connection;session=sessionId;cameraId=identity;next=1;consumed=false;
+        trialCameraId="";trialPhotoCameraId=inheritedPhotoId;
     }
     Object openStagedSession(BooleanSupplier cancel)throws IOException{return initialize(cancel,true);}
     private Object initialize(BooleanSupplier cancel,boolean retainHealthy)throws IOException {
@@ -105,6 +110,11 @@ public final class SharedSlots implements AutoCloseable {
             // Persist only a hash, never the serial itself. Unknown identity remains session scoped.
             String serial=SharedCameraMutationStore.serial(identified.serialNumber());
             if(!serial.isEmpty())cameraId=SharedCameraMutationStore.sha(("huevia-slot-camera-v1\n"+identified.manufacturer()+"\n"+identified.model()+"\n"+serial).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            if(trialPhotoCameraId.isEmpty()){
+                PtpIpClient photoPeer=connection instanceof WifiTransport?((WifiTransport)connection).current():null;
+                trialPhotoCameraId=SharedCamera.trustedPhotoIdentity(photoPeer,identified);
+            }
+            trialCameraId=serial.isEmpty()?trialPhotoCameraId:cameraId;
             requireReadCapabilities(device);
             if(!owned){command(0x1002,0,1);owned=true;}refresh(cancel);return state();
         }catch(IOException|RuntimeException error){if(!retainHealthy||!(transport instanceof WifiTransport)&&!(transport!=null&&transport.inheritedTransaction()>0)||!isConnected()||cancel.getAsBoolean())close();throw error;}
@@ -159,7 +169,7 @@ public final class SharedSlots implements AutoCloseable {
         if(Boolean.TRUE.equals(journal.read().get("pending"))||Boolean.TRUE.equals(journal.read().get("parametersPending")))throw new IOException("上次操作结果待核对，请先只读核对；不会重复写入。");
         String kind=SharedRuntime.text(p,"kind",16);int target=SharedRuntime.integer(p,"target",0);target(target);
         byte[] old=slots.get(target);if(old==null)throw new IOException("目标槽位不属于当前快照。");
-        PictureControlData before=PictureControlData.parse(old);String explanation="";
+        PictureControlData before=PictureControlData.parse(old);String explanation="",sourceSha256="";
         Map<String,Object> compatibility=null;
         if(kind.equals("delete")){
             if(!device.supportsOperation(0x90ce)||before.hasNoBasePictureControl())throw new IOException("此槽位为空或相机未提供删除能力。");
@@ -174,6 +184,7 @@ public final class SharedSlots implements AutoCloseable {
                 String path=SharedRuntime.text(p,"path",4096);File file=new File(path).getCanonicalFile();
                 if(!file.toPath().startsWith(root.toPath())||!file.isFile()||file.length()<8||file.length()>NcpFile.MAX_BYTES)throw new IOException("请选择已导入 App 的 NCP、NP2 或 NP3 文件。");
                 byte[] original=Files.readAllBytes(file.toPath());
+                sourceSha256=SharedCameraMutationStore.sha(original);
                 boolean tuning=!Np3Container.isNp3(original)||Boolean.TRUE.equals(p.get("detailOverride"));
                 CameraPresetProjection.Plan projection=CameraPresetProjection.plan(original,
                         tuning?SharedRuntime.integer(p,"middleQuarter",4):null,tuning?SharedRuntime.integer(p,"clarityQuarter",0):null);
@@ -187,6 +198,7 @@ public final class SharedSlots implements AutoCloseable {
         check(cancel);confirmed=old.clone();
         preparation=SharedRuntime.map("confirmationId",UUID.randomUUID().toString(),"session",session,"snapshot",snapshot,"kind",kind,"target",target,"targetLabel","C"+(target-200),"beforeName",before.registrationName(),"beforeSha256",SharedCameraMutationStore.sha(old),"overwrite",!before.hasNoBasePictureControl(),"name",requested==null?"":PictureControlData.parse(requested).registrationName(),"desiredSha256",requested==null?"":SharedCameraMutationStore.sha(requested),"explanation",explanation);
         if(p.containsKey("source"))preparation.put("source",p.get("source"));
+        if(!sourceSha256.isEmpty())preparation.put("sourceSha256",sourceSha256);
         if(compatibility!=null)preparation.put("compatibility",compatibility);
         preparation.put("parameters",SharedSlotParameters.values(parameters));preparation.put("parameterSummary",parameters.summary());
         return new LinkedHashMap<>(preparation);
@@ -212,6 +224,8 @@ public final class SharedSlots implements AutoCloseable {
         }
         check(cancel);byte[] finalTarget=read(0x90cc,next++,target,0);PictureControlData.parse(finalTarget);match(confirmed,finalTarget);
         Map<String,Object> record=new LinkedHashMap<>(plan);record.put("pending",true);record.put("cameraId",cameraId);record.put("model",device.model());record.put("actionId",UUID.randomUUID().toString());record.put("phase","resultUnknown");record.put("time",System.currentTimeMillis());
+        record.put("trialCameraId",trialCameraId);
+        record.put("trustedPhotoCameraId",trialPhotoCameraId);
         Map<String,Object> other=new LinkedHashMap<>();for(Map.Entry<Integer,byte[]> item:before.entrySet())if(item.getKey()!=target)other.put(String.valueOf(item.getKey()),SharedCameraMutationStore.sha(item.getValue()));record.put("otherSlots",other);
         journal.save(record);consumed=true; // The durable intent and one-shot budget precede mutation.
         try{

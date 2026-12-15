@@ -51,6 +51,9 @@ from pathlib import Path
 plugins=json.loads(Path('.flutter-plugins-dependencies').read_text())
 if plugins.get('swift_package_manager_enabled',{}).get('ios') is not False:
     raise SystemExit('Apple native plugins must consistently use CocoaPods')
+if not any(plugin.get('name') == 'flutter_secure_storage_darwin' and plugin.get('native_build')
+           for plugin in plugins['plugins']['ios']):
+    raise SystemExit('iOS secure storage plugin missing from CocoaPods resolution')
 print('Verified project-level CocoaPods-only native plugin resolution')
 PY
 fi

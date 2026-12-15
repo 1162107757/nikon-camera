@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:huevia/album_edit_status.dart';
 import 'package:huevia/domain.dart';
+import 'package:huevia/raw_appearance.dart';
 import 'package:path/path.dart' as p;
 
 class _StatusCore extends HueviaCore {
@@ -52,6 +53,61 @@ void main() {
       core,
     );
   }
+
+  test('AI-only edits mark the original and phone RAW until Undo, only for their owner', () async {
+    final (state, core) = setup();
+    core.edited = false;
+    final row = {
+      'id': 'asset:one',
+      'name': 'raw.nef',
+      'bytes': 15,
+      'modified': 123,
+    };
+    final raw = Photo(p.join(core.root, 'originals', 'raw.nef'), 'raw.nef', {
+      'raw': true,
+      'gallerySources': [row],
+      'lastDevelopment': {'appearance': rawRenderAppearance},
+    });
+    final working = Photo(state.photos.single.path, 'working.jpg', {
+      'rawSource': raw.path,
+      'development': rawAppearanceSettings(raw.info['lastDevelopment']),
+    });
+    final result = Photo(p.join(core.root, 'originals', 'ai.jpg'), 'ai.jpg', {
+      'aiOriginalV1': AiPhotoSource(working, 'alice', 'a' * 64).link,
+    });
+    for (final photo in [raw, working, result]) {
+      File(photo.path).createSync(recursive: true);
+    }
+    state.photos = [raw, working, result];
+    final status = AlbumEditStatus(state)..refresh();
+    await status.ready;
+    expect(status.isEdited(working), isTrue);
+    expect(status.isEdited(raw), isTrue);
+    expect(status.editedIds([row], phone: true), {'asset:one'});
+    expect(
+      status.editedIds([
+        {...row, 'modified': 124},
+      ], phone: true),
+      isEmpty,
+    );
+    state.session = {};
+    state.notifyListeners();
+    await status.ready;
+    expect(status.isEdited(raw), isFalse);
+    state.session = {
+      'user': {'id': 'alice'},
+    };
+    state.notifyListeners();
+    await status.ready;
+    expect(status.isEdited(raw), isTrue);
+    state.photos = [raw, working];
+    state.notifyListeners();
+    await status.ready;
+    expect(status.editedIds([row], phone: true), isEmpty);
+    expect(status.isEdited(working), isFalse);
+    status.dispose();
+    state.dispose();
+  });
 
   test('Edited badge follows native current-owner status and disappears after resetting edits', () async {
     final (state, core) = setup();

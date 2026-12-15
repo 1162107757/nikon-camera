@@ -27,6 +27,7 @@ public final class SharedRuntime {
     private final OnlinePresetRepository online;
     private final EditorPresetCatalog editorCatalog;
     private final AccountRepository accounts;
+    private final SharedActivation activation;
     private final CommunityRepository community;
     private final OnlinePresetSearch search;
     private final String installationId;
@@ -36,6 +37,7 @@ public final class SharedRuntime {
     private final SharedCommunityLinks discussionLinks;
     private final SharedSubmissions submissions;
     private final SharedProfile profile;
+    private final SharedPortraitBatch portraitBatch = new SharedPortraitBatch(this);
     private SharedProjects projectRuntime;
     private String storageWarning="";
     private PhotoAdjustmentCopy.Receipt copyReceipt;
@@ -56,6 +58,7 @@ public final class SharedRuntime {
         search=new OnlinePresetSearch(online);
         installationId=installationId(root,installation);
         accounts=new AccountRepository(store,new SharedQqLoginTransport(transport,installationId));
+        activation=new SharedActivation(accounts,transport);
         community=new CommunityRepository(accounts);
         community.setInstallationId(installationId);
         submissions=new SharedSubmissions(root,SharedSubmissions.network(accounts,community,installationId),this::guardOwner);
@@ -71,15 +74,16 @@ public final class SharedRuntime {
     }
     public static boolean publicNetworkOperation(String operation) {
         return "online.page".equals(operation)||"online.search".equals(operation)||"online.preview".equals(operation)
-                ||"online.cameraName".equals(operation)||"online.convertPlan".equals(operation)
-                ||"editor.catalog".equals(operation)||"community.get".equals(operation);
+                ||"online.cameraName".equals(operation)||"online.cameraSource".equals(operation)||"online.convertPlan".equals(operation)
+                ||"editor.catalog".equals(operation)||"community.get".equals(operation)||SharedActivation.supports(operation);
     }
     public String requestPublic(String operation,String json,BooleanSupplier cancel)throws IOException {
         if(!accountNetworkOperation(operation)&&!publicNetworkOperation(operation))throw new IOException("此操作不能在公共网络队列执行。");
         if(cancel.getAsBoolean())throw new java.io.InterruptedIOException("操作已取消。");
-        return SharedJson.encode(publicRequest(operation,SharedJson.object(json)));
+        return SharedJson.encode(publicRequest(operation,SharedJson.object(json),cancel));
     }
-    private Object publicRequest(String operation,Map<String,Object> p)throws IOException {
+    private Object publicRequest(String operation,Map<String,Object> p,BooleanSupplier cancel)throws IOException {
+        if(SharedActivation.supports(operation))return activation.request(operation,p);
         switch(operation){
             case "account.challenge":return accounts.challenge(installationId);
             case "account.login":if(p.containsKey("owner"))guardOwner(text(p,"owner",64));return authenticated(accounts.login(text(p,"username",32),text(p,"password",256)));
@@ -115,6 +119,21 @@ public final class SharedRuntime {
                 OnlinePreset selected=OnlinePreset.fromMap(object(p.get("preset")));
                 return map("cameraName",PresetFile.validate(editorCatalog.read(selected)).registrationName);
             }
+            case "online.cameraSource":{
+                String owner=text(p,"owner",64);
+                long generation=cameraSourceOwnerGeneration(owner);
+                OnlinePreset selected=OnlinePreset.fromMap(object(p.get("preset")));
+                byte[] bytes=online.readForPreview(selected,(downloaded,total)->{
+                    if(cancel.getAsBoolean())throw new InterruptedIOException("准备预设已取消。");
+                });
+                PresetFile file=PresetFile.validate(bytes);
+                Map<String,Object> source=map("fileBase64",Base64.getEncoder().encodeToString(bytes),
+                        "fileFormat",file.fileFormat,"cameraName",file.registrationName);
+                if(cancel.getAsBoolean())throw new InterruptedIOException("准备预设已取消。");
+                if(generation!=cameraSourceOwnerGeneration(owner))
+                    throw new AccountException("SESSION_CHANGED",0,"登录状态已变化，请重新打开预设。");
+                return source;
+            }
             case "online.convertPlan":{
                 String owner=text(p,"owner",64);guardOwner(owner);
                 long generation=accounts.sessionGeneration();
@@ -134,6 +153,13 @@ public final class SharedRuntime {
             default:throw new IOException("未知公共网络操作。");
         }
     }
+    private long cameraSourceOwnerGeneration(String owner)throws IOException {
+        synchronized(accounts){
+            if(accounts.isLogoutPending()||!owner.equals(SharedPersonal.currentOwner(accounts)))
+                throw new AccountException("SESSION_CHANGED",0,"登录状态已变化，请重新打开预设。");
+            return accounts.sessionGeneration();
+        }
+    }
     public synchronized void guardProfile(String owner,String updatedAt)throws IOException{profile.guard(owner,updatedAt);}
     public synchronized String prepareAvatar(String owner,String updatedAt,byte[] jpeg)throws IOException{return SharedJson.encode(profile.prepare(owner,updatedAt,jpeg));}
     public byte[] preset(String id)throws IOException{if(id==null||id.isEmpty())return new byte[0];requirePreset(id);return library.readPreset(id);}
@@ -149,6 +175,7 @@ public final class SharedRuntime {
     }
     public synchronized String request(String operation,String json,BooleanSupplier cancel,DoubleConsumer progress)throws IOException {
         Map<String,Object> p=SharedJson.object(json);Object result;
+        if(SharedActivation.supports(operation))return SharedJson.encode(activation.request(operation,p));
         if(operation.startsWith("downloads."))return SharedJson.encode(SharedDownloads.request(this,operation,p,cancel));
         if(operation.startsWith("album."))return cc.huevia.album.SharedAlbumOperations.request(this,operation,json,cancel);
         if(operation.startsWith("legacy.")){
@@ -164,6 +191,11 @@ public final class SharedRuntime {
         if(operation.startsWith("submission."))return SharedJson.encode(submissions.request(operation,p,cancel));
         if(operation.startsWith("recipe."))return SharedJson.encode(recipes(operation,p));
         if(operation.equals("photo.copy")||operation.equals("photo.copyUndo"))return SharedJson.encode(copyAdjustments(operation,p,cancel,progress));
+        if(operation.equals("portrait.batchApply")||operation.equals("portrait.batchUndo")){
+            String owner=text(p,"owner",64);guardOwner(owner);long generation=accounts.sessionGeneration();
+            return SharedJson.encode(portraitBatch.request(operation,p,
+                    ()->!cancel.getAsBoolean()&&generation==accounts.sessionGeneration()&&owner.equals(SharedPersonal.currentOwner(accounts)),progress));
+        }
         if(operation.startsWith("version."))return SharedJson.encode(versions(operation,p,cancel));
         if(operation.startsWith("local."))return SharedJson.encode(SharedLocalEdits.request(operation,p,cancel));
         if(operation.startsWith("toneCards.")){
@@ -176,7 +208,7 @@ public final class SharedRuntime {
             return SharedJson.encode(SharedExportSpecs.describe(frozen,p,cancel));
         }
         switch(operation){
-            case "editor.catalog":result=publicRequest(operation,p);break;
+            case "editor.catalog":result=publicRequest(operation,p,cancel);break;
             case "editor.prepare":{
                 String owner=text(p,"owner",64);guardOwner(owner);
                 File source=privateFile(text(p,"path",4096));
@@ -287,8 +319,8 @@ public final class SharedRuntime {
                 }else bytes=preset(text(p,"id",64));
                 result=map("cameraName",PresetFile.validate(bytes).registrationName);break;
             }
-            case "online.page":case "online.search":case "online.preview":case "online.cameraName":case "online.convertPlan":
-                result=publicRequest(operation,p);break;
+            case "online.page":case "online.search":case "online.preview":case "online.cameraName":case "online.cameraSource":case "online.convertPlan":
+                result=publicRequest(operation,p,cancel);break;
             case "online.download":{
                 String owner=text(p,"owner",64);
                 if(owner.isEmpty())throw new AccountException("AUTH_REQUIRED",401,"请先登录账号，再保存到我的预设。");
@@ -324,11 +356,11 @@ public final class SharedRuntime {
                 value.put("storageWarning",storageWarning);value.put("logoutPending",accounts.isLogoutPending());result=value;break;
             }
             case "account.challenge":case "account.login":case "account.register":case "account.qq":case "account.refresh":
-                result=publicRequest(operation,p);break;
+                result=publicRequest(operation,p,cancel);break;
             case "account.avatarCommit":result=authenticated(profile.commit(text(p,"owner",64),text(p,"receipt",64),text(p,"sha256",64)));break;
             case "account.avatarReset":result=authenticated(profile.reset(text(p,"owner",64),text(p,"updatedAt",64)));break;
             case "account.avatarDiscard":profile.discardForOwner(text(p,"owner",64),text(p,"receipt",64));result=map("discarded",true);break;
-            case "account.logout":case "community.get":result=publicRequest(operation,p);break;
+            case "account.logout":case "community.get":result=publicRequest(operation,p,cancel);break;
             case "community.write":result=community.writeForOwner(text(p,"method",6),text(p,"path",2048),object(p.get("body")),text(p,"ownerId",64));break;
             case "community.discussion":{
                 guardOwner(text(p,"owner",64));String id=text(p,"id",64);requirePreset(id);PresetRecord record=library.findBySha256(id);
@@ -385,7 +417,7 @@ public final class SharedRuntime {
         switch(operation){
             case "recipe.pack":{
                 PhotoEditStore.Draft source=reviewView(text(p,"path",4096),owner,SharedJson.encode(object(p.get("recipe"))));
-                PhotoEditStore.Draft portable=new PhotoEditStore.Draft(source.sourceSha,source.presetBytes(),source.name,source.strength,source.adjustments,PhotoGeometry.NONE,PhotoBorder.NONE,source.localEdits,false);
+                PhotoEditStore.Draft portable=new PhotoEditStore.Draft(source.sourceSha,source.presetBytes(),source.name,source.strength,source.adjustments,PhotoGeometry.NONE,PhotoBorder.NONE,SharedPortraitZones.withoutZones(source.localEdits),false);
                 return map("bundle",map("kind","huevia.recipe","schema",1,"name",text(p,"name",160),"preset",Base64.getEncoder().encodeToString(source.presetBytes()),"recipe",SharedEdits.recipe(portable)));
             }
             case "recipe.unpack":{
@@ -395,7 +427,7 @@ public final class SharedRuntime {
                 String name="";if(preset.length>0)name=PresetFile.validate(preset).registrationName;
                 SharedRecipe incoming=new SharedRecipe(SharedJson.encode(object(bundle.get("recipe"))));
                 PhotoEditStore.Draft current=reviewView(text(p,"path",4096),owner,SharedJson.encode(object(p.get("recipe"))));
-                PhotoEditStore.Draft next=new PhotoEditStore.Draft(current.sourceSha,preset,name,incoming.strength,incoming.adjustments,current.geometry,current.border,incoming.local,false);
+                PhotoEditStore.Draft next=new PhotoEditStore.Draft(current.sourceSha,preset,name,incoming.strength,incoming.adjustments,current.geometry,current.border,SharedPortraitZones.withoutZones(incoming.local),false);
                 edits.retainPreset(owner,next);
                 return map("recipe",SharedEdits.recipe(next),"name",text(bundle,"name",160));
             }

@@ -112,14 +112,8 @@ extension _EditorCreative on _EditorPageState {
     panelRevision.value++;
   }
 
-  Widget creativeDock() => Container(
-    height: menuDockHeight,
-    decoration: const BoxDecoration(
-      color: Color(0xff222d28),
-      borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
-    ),
-    clipBehavior: Clip.antiAlias,
-    child: EditorCreativeDock(
+  Widget creativeDock() {
+    final dock = EditorCreativeDock(
       controller: creativeController!,
       onFinish: closeCreative,
       onMask: (visible) {
@@ -130,6 +124,16 @@ extension _EditorCreative on _EditorPageState {
           clearRegionLayer();
         }
       },
-    ),
-  );
+    );
+    if (widget.workbench != null) return dock;
+    return Container(
+      height: menuDockHeight,
+      decoration: const BoxDecoration(
+        color: Color(0xff222d28),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: dock,
+    );
+  }
 }

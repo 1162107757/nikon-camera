@@ -5,7 +5,7 @@ import { verifyFeedbackLive } from '../scripts/verify-feedback-live.mjs';
 
 async function fixture(overrides = {}) {
   const assets = {};
-  for (const name of ['index.html', 'app.js', 'support-records.js', 'support.css']) {
+  for (const name of ['index.html', 'app.js', 'api.js', 'support-records.js', 'support.css']) {
     assets[name] = await readFile(new URL('../admin/' + name, import.meta.url), 'utf8');
   }
   return async (url, options = {}) => {
@@ -25,9 +25,21 @@ async function fixture(overrides = {}) {
 
 test('deployment accepts the actual admin entry graph and checks protected API and invalid App submission', async () => {
   const report = await verifyFeedbackLive('https://example.test', { fetchImpl: await fixture() });
-  assert.equal(report.checks.length, 6);
-  assert.equal(Object.keys(report.assets).length, 4);
+  assert.ok(report.checks.includes('feedbackDownloadClient'));
+  assert.equal(report.checks.length, 7);
+  assert.equal(Object.keys(report.assets).length, 5);
   assert.equal(report.feedbackCreated, false);
+});
+
+test('deployment rejects a stale request client or a missing attachment download option', async () => {
+  for (const [file, transform, expected] of [
+    ['api.js', source => source.replace('download = false, ', ''), /ignores download option/],
+    ['api.js', source => source.replace('return response.blob()', 'return response.json()'), /must return a Blob/],
+    ['support-records.js', source => source.replace('download: true', 'download: false'), /download flag is missing/],
+  ]) {
+    const fetchImpl = await fixture({ [file]: transform });
+    await assert.rejects(verifyFeedbackLive('https://example.test', { fetchImpl }), expected);
+  }
 });
 
 test('deployment rejects a published feedback module whose navigation was omitted', async () => {

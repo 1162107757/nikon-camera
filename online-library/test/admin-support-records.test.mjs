@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
+import { resolveObjectURL } from 'node:buffer';
 import test from 'node:test';
 import { setImmediate as settle } from 'node:timers/promises';
+import { api as adminApi, ApiError } from '../admin/api.js';
 import { mountSupport } from '../admin/support.js';
 import { mountFeedback } from '../admin/support-records.js';
 
@@ -112,4 +114,42 @@ test('feedback displays only message, contact and time; attachment reads require
   assert.ok(root.button('下一页').disabled);
   page.destroy();
   assert.ok(calls.at(-1).options.signal.aborted);
+});
+
+test('feedback downloads JSON bytes through the admin request client and handles an expired session', async t => {
+  const { root, downloads } = fixture(t);
+  const id = '98b9b899-6907-4091-8792-ea3a67d03db4';
+  const report = JSON.stringify({ message: '传输中断\n“原图” & <RAW> 📷', events: ['USB', 'Wi-Fi'] }, null, 2);
+  const errors = [];
+  let expired = false;
+  t.mock.method(globalThis, 'fetch', async path => {
+    if (path.endsWith('/api/feedback?page=1&pageSize=25')) {
+      return Response.json({ items: [{ id, message: '下载失败', hasDiagnostics: true }], hasMore: false });
+    }
+    assert.ok(path.endsWith(`/api/feedback/${id}/diagnostics`));
+    if (expired) return Response.json({ error: { code: 'LOGIN_REQUIRED', message: '请重新登录' } }, { status: 401 });
+    return new Response(report, { headers: { 'Content-Type': 'application/json; charset=utf-8' } });
+  });
+  const page = mountFeedback(root, { api: adminApi, onError: error => { errors.push(error); return error.status === 401; } });
+  t.after(() => page.destroy());
+  await settle();
+  const trigger = root.button('下载诊断报告');
+  trigger.click();
+  await settle();
+  assert.deepEqual(errors, []);
+  assert.equal(downloads.length, 1);
+  const [[url, filename]] = downloads;
+  assert.equal(filename, `Huevia-诊断-${id}.json`);
+  assert.equal(await resolveObjectURL(url).text(), report);
+  assert.equal(document.body.children.length, 0);
+
+  expired = true;
+  trigger.click();
+  await settle();
+  assert.equal(errors.length, 1);
+  assert.ok(errors[0] instanceof ApiError);
+  assert.equal(errors[0].status, 401);
+  assert.equal(errors[0].code, 'LOGIN_REQUIRED');
+  assert.equal(downloads.length, 1);
+  assert.equal(trigger.disabled, false);
 });

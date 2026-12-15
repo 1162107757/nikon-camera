@@ -36,6 +36,7 @@ extension _WorkbenchPortrait on _RetouchWorkspaceState {
   bool get workbenchPortraitRail =>
       workbenchPortraitLayout &&
       !workbenchAdvanced &&
+      !skinToolActive &&
       !patchMode &&
       regionStart == null &&
       inlineSelection == null &&
@@ -89,6 +90,7 @@ extension _WorkbenchPortrait on _RetouchWorkspaceState {
         section == tab && !choosingGroup) {
       return;
     }
+    if (tab == 0 && section != 0 && faceMode != 0) _workbenchFaceMode(0);
     refreshPortrait(() => workbenchTransition = true);
     try {
       if (bodyStart != null) {
@@ -122,6 +124,13 @@ extension _WorkbenchPortrait on _RetouchWorkspaceState {
     unawaited(refreshPortraitOverlay());
   }
 
+  void fitWorkbenchPortraitPhoto() {
+    cancelOriginalPhotoGesture();
+    originalGestureLocal = null;
+    cancelBrushSizing();
+    viewport.value = Matrix4.identity();
+  }
+
   Widget buildWorkbenchPortraitSubpanel() {
     final idle = workbenchPortraitIdle && !workbenchTransition;
     return WorkbenchPortraitSubpanel(
@@ -135,24 +144,15 @@ extension _WorkbenchPortrait on _RetouchWorkspaceState {
             children: [
               WorkbenchToolHeader(
                 title: workbenchToolsTitle,
-                leading: WorkbenchToolAction(
+                leading: WorkbenchSubtoolBack(
                   key: const Key('workbench-portrait-tool-back'),
-                  icon: Icons.chevron_left_rounded,
-                  label: '返回上一级人像工具',
                   onPressed: exitRequested ? null : requestExit,
                 ),
                 actions: [
                   WorkbenchToolAction(
                     icon: Icons.fit_screen_outlined,
                     label: '适应照片',
-                    onPressed: idle
-                        ? () {
-                            cancelOriginalPhotoGesture();
-                            originalGestureLocal = null;
-                            cancelBrushSizing();
-                            viewport.value = Matrix4.identity();
-                          }
-                        : null,
+                    onPressed: idle ? fitWorkbenchPortraitPhoto : null,
                   ),
                 ],
               ),
@@ -437,31 +437,35 @@ extension _WorkbenchPortrait on _RetouchWorkspaceState {
     },
   );
 
-  Widget workbenchPortraitDetails(String title, List<Widget> controls) =>
-      Builder(
-        builder: (context) {
-          final colors = Theme.of(context).colorScheme;
-          return ExpansionTile(
-            key: PageStorageKey('workbench-portrait-details-$title'),
-            title: Text(
-              title,
-              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500),
-            ),
-            minTileHeight: 44,
-            tilePadding: const EdgeInsets.symmetric(horizontal: 6),
-            childrenPadding: const EdgeInsets.symmetric(horizontal: 6),
-            collapsedTextColor: colors.onSurfaceVariant,
-            textColor: colors.primary,
-            collapsedIconColor: colors.onSurfaceVariant,
-            iconColor: colors.primary,
-            shape: Border(top: BorderSide(color: colors.outlineVariant)),
-            collapsedShape: Border(
-              top: BorderSide(color: colors.outlineVariant),
-            ),
-            children: controls,
-          );
-        },
+  Widget workbenchPortraitDetails(
+    String title,
+    List<Widget> controls, {
+    bool enabled = true,
+    ValueChanged<bool>? onExpansionChanged,
+  }) => Builder(
+    builder: (context) {
+      final colors = Theme.of(context).colorScheme;
+      return ExpansionTile(
+        key: PageStorageKey('workbench-portrait-details-$title'),
+        enabled: enabled,
+        onExpansionChanged: onExpansionChanged,
+        title: Text(
+          title,
+          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500),
+        ),
+        minTileHeight: 44,
+        tilePadding: const EdgeInsets.symmetric(horizontal: 6),
+        childrenPadding: const EdgeInsets.symmetric(horizontal: 6),
+        collapsedTextColor: colors.onSurfaceVariant,
+        textColor: colors.primary,
+        collapsedIconColor: colors.onSurfaceVariant,
+        iconColor: colors.primary,
+        shape: Border(top: BorderSide(color: colors.outlineVariant)),
+        collapsedShape: Border(top: BorderSide(color: colors.outlineVariant)),
+        children: controls,
       );
+    },
+  );
 
   Widget workbenchFaceChooser(bool idle) => Wrap(
     alignment: WrapAlignment.spaceBetween,
@@ -484,7 +488,7 @@ extension _WorkbenchPortrait on _RetouchWorkspaceState {
     ],
   );
 
-  void setWorkbenchFaceTool({required bool blemish}) {
+  void setWorkbenchFaceTool({required bool blemish, bool inline = false}) {
     if (!workbenchPortraitIdle) return;
     cancelBrushSizing();
     refreshPortrait(() {
@@ -494,7 +498,7 @@ extension _WorkbenchPortrait on _RetouchWorkspaceState {
       faceMode = blemish ? 2 : 1;
       healMode = blemish;
       selectionBrush = 0;
-      workbenchAdvanced = true;
+      if (!inline) workbenchAdvanced = true;
     });
   }
 
@@ -508,6 +512,13 @@ extension _WorkbenchPortrait on _RetouchWorkspaceState {
     const fine = ['UNDER_EYE', 'EYE_DETAIL', 'EYE_WHITE', 'FILL', 'TEETH'];
     return [
       workbenchFaceChooser(idle),
+      if (canShowBatchPortrait)
+        workbenchPortraitAction(
+          '同一人物批量精修',
+          idle && canOpenBatchPortrait
+              ? () => unawaited(openBatchPortrait())
+              : null,
+        ),
       workbenchPortraitGroup(
         '面部调整',
         action: workbenchPortraitAction(
@@ -550,11 +561,15 @@ extension _WorkbenchPortrait on _RetouchWorkspaceState {
             '点按祛痘',
             idle ? () => setWorkbenchFaceTool(blemish: true) : null,
           ),
-          workbenchPortraitAction(
-            '更多人像工具',
-            idle ? openWorkbenchPortraitAdvanced : null,
-          ),
         ],
+      ),
+      workbenchPortraitDetails(
+        '更多人像工具',
+        workbenchInlineFaceTools(idle),
+        enabled: idle,
+        onExpansionChanged: (expanded) {
+          if (!expanded && faceMode != 0) _workbenchFaceMode(0);
+        },
       ),
     ];
   }
@@ -579,6 +594,7 @@ extension _WorkbenchPortrait on _RetouchWorkspaceState {
         ),
       ),
     ),
+    if (editingRegionId?.isNotEmpty != true) ...portraitSkinEntries(idle),
     for (final (label, key) in [
       ('磨皮', 'smoothing'),
       ('匀肤', 'EVENNESS'),

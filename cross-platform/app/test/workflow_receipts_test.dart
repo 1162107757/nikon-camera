@@ -80,6 +80,9 @@ class ReceiptCore extends HueviaCore {
     }
     if (op == 'media.info') return {'width': 64, 'height': 64, 'raw': false};
     if (op == 'media.export') {
+      if (args['snapshot'] == true && args['expectedSourceSha'] != sha(path!)) {
+        throw const AppFailure('导出快照与原图不匹配。');
+      }
       if (!exportStarted.isCompleted) exportStarted.complete();
       await exportGate?.future;
       if (failExport) throw const AppFailure('模拟导出失败');

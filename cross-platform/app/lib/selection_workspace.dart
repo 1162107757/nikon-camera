@@ -371,12 +371,14 @@ class _SelectionBodyState extends State<_SelectionBody> {
   Future<void> more() async {
     final anchorContext = moreAnchor.currentContext;
     if (!ready || anchorContext == null) return;
+    final palette = WorkbenchColors.maybeOf(anchorContext);
     final overlay =
         Overlay.of(context).context.findRenderObject()! as RenderBox;
     final anchor = anchorContext.findRenderObject()! as RenderBox;
     final origin = anchor.localToGlobal(Offset.zero, ancestor: overlay);
     final value = await showMenu<String>(
-      context: config.workbenchPortrait ? anchorContext : context,
+      context: palette == null ? context : anchorContext,
+      color: palette?.surface,
       position: RelativeRect.fromRect(
         Rect.fromLTWH(
           origin.dx,
@@ -753,14 +755,17 @@ class _SelectionBodyState extends State<_SelectionBody> {
     return Column(
       children: [
         WorkbenchToolHeader(
-          title: '编辑选区',
+          title: config.workbenchPortrait ? '编辑选区' : '选区画笔',
+          leading: config.workbenchPortrait
+              ? WorkbenchSubtoolBack(onPressed: closing ? null : close)
+              : null,
           actions: [
-            TextButton(
-              onPressed: closing ? null : close,
-              child: const Text('取消'),
-            ),
             FilledButton(
-              key: const Key('workbench-portrait-selection-apply'),
+              key: Key(
+                config.workbenchPortrait
+                    ? 'workbench-portrait-selection-apply'
+                    : 'workbench-selection-apply',
+              ),
               onPressed:
                   ready &&
                       !maskBusy &&
@@ -939,21 +944,31 @@ class _SelectionBodyState extends State<_SelectionBody> {
         );
       }
       final scale = MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 3.2);
-      final panel = SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            header(),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-              child: Text(
-                stageHint,
-                style: const TextStyle(color: workspaceWhite, fontSize: 12),
-              ),
+      final panel = Builder(
+        builder: (panelContext) {
+          if (WorkbenchColors.maybeOf(panelContext) != null) {
+            return _workbenchSelectionControls(panelContext);
+          }
+          return SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                header(),
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 4,
+                  ),
+                  child: Text(
+                    stageHint,
+                    style: const TextStyle(color: workspaceWhite, fontSize: 12),
+                  ),
+                ),
+                controls(scale),
+              ],
             ),
-            controls(scale),
-          ],
-        ),
+          );
+        },
       );
       return config.embeddedLayoutBuilder?.call(context, photo, panel) ??
           Column(

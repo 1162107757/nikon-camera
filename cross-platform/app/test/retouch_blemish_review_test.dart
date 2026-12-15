@@ -108,6 +108,7 @@ void main() {
       );
       expect(find.byKey(const Key('test-candidate-filmstrip')), findsOneWidget);
       expect(find.text('已选 2 / 2 处'), findsOneWidget);
+      expect(markers(tester).workbench, isTrue);
       await tester.tap(find.byKey(const ValueKey('blemish-select-none')));
       await tester.pump();
       final confirm = find.byKey(const ValueKey('blemish-confirm'));
@@ -203,11 +204,15 @@ void main() {
         y: .5,
         radius: .04,
       );
-      Future<List<int>> sample(Set<int> selected) async {
+      Future<List<int>> sample(
+        Set<int> selected, {
+        bool workbench = false,
+      }) async {
         final recorder = ui.PictureRecorder();
         RetouchBlemishMarkerPainter(
           candidates: const [candidate],
           selected: selected,
+          workbench: workbench,
         ).paint(Canvas(recorder), const Size(200, 100));
         final picture = recorder.endRecording();
         try {
@@ -243,6 +248,13 @@ void main() {
       );
       expect(checked.sublist(2), [255, 227, 53, 255]);
       expect(unchecked.sublist(2), [23, 34, 30, 255]);
+
+      final workbenchChecked = await sample({0}, workbench: true);
+      final workbenchUnchecked = await sample({}, workbench: true);
+      expect(workbenchChecked[0], 0);
+      expect(workbenchChecked[1], greaterThan(0));
+      expect(workbenchChecked.sublist(2), [242, 175, 123, 255]);
+      expect(workbenchUnchecked.sublist(2), [25, 27, 23, 255]);
     },
   );
 

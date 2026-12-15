@@ -164,10 +164,11 @@ function png(data) {
 }
 
 const SOF = new Set([0xc0, 0xc1, 0xc2, 0xc3, 0xc5, 0xc6, 0xc7, 0xc9, 0xca, 0xcb, 0xcd, 0xce, 0xcf]);
-function jpeg(data) {
+function jpeg(data, omitMetadata) {
   let offset = 2, frame = false, scan = false, entropy = 0;
   const components = new Set();
   while (offset < data.length) {
+    const segmentStart = offset;
     if (data[offset++] !== 0xff) invalidImage('JPEG 标记无效。');
     while (offset < data.length && data[offset] === 0xff) offset++;
     if (offset >= data.length) invalidImage('JPEG 标记被截断。');
@@ -182,6 +183,7 @@ function jpeg(data) {
     const length = data.readUInt16BE(offset);
     if (length < 2 || length > data.length - offset) invalidImage('JPEG 数据段长度无效。');
     const body = data.subarray(offset + 2, offset + length); offset += length;
+    if (omitMetadata && (marker === 0xfe || marker >= 0xe0 && marker <= 0xef)) omitMetadata(segmentStart, offset);
     if (SOF.has(marker)) {
       if (frame || body.length < 6 || ![8, 12, 16].includes(body[0]) || body[5] < 1 || body[5] > 4 || body.length !== 6 + body[5] * 3) invalidImage('JPEG 帧首部无效。');
       dimensions(body.readUInt16BE(3), body.readUInt16BE(1)); frame = true;
@@ -210,6 +212,21 @@ function jpeg(data) {
     }
   }
   invalidImage('JPEG 缺少完整结束标记。');
+}
+
+/** Strip all APPn/COM segments, including embedded thumbnails, EXIF, GPS, XMP and IPTC across scans. */
+export function cleanRecipeSample(data) {
+  if (!Buffer.isBuffer(data) || data.length > 1048576 || data[0] !== 0xff || data[1] !== 0xd8) {
+    invalidImage('请使用不超过 1 MiB 的 JPEG 样片。');
+  }
+  const parts = [];
+  let start = 0;
+  jpeg(data, (from, to) => {
+    if (start < from) parts.push(data.subarray(start, from));
+    start = to;
+  });
+  parts.push(data.subarray(start));
+  return Buffer.concat(parts);
 }
 
 function gifSubBlocks(data, position) {

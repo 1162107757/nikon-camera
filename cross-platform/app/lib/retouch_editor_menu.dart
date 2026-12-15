@@ -13,7 +13,93 @@ class EditorPortraitMenuPanel extends EditingToolPanel {
   final Widget history;
 }
 
+/// Shared by the local portrait workspace and the editor's AI image flow.
+class EditorPortraitCategories extends StatelessWidget {
+  const EditorPortraitCategories({
+    super.key,
+    required this.selected,
+    required this.enabled,
+    required this.inRegion,
+    required this.onSelect,
+  });
+
+  final int selected;
+  final bool enabled, inRegion;
+  final ValueChanged<int> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final scale = MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 2.0);
+    return SizedBox(
+      height: math.max(44, 32 + 12 * scale),
+      child: LayoutBuilder(
+        builder: (context, bounds) {
+          final unit = bounds.maxWidth / (inRegion ? 4.7 : 6.7);
+          Widget category(int id, String label) {
+            final wide = id == 3 || id == 5;
+            return SizedBox(
+              width: math.max(
+                unit * (wide ? 1.35 : 1),
+                (wide ? 60 : 43) * scale,
+              ),
+              child: TextButton(
+                key: ValueKey('editor-portrait-section-$id'),
+                onPressed: enabled ? () => onSelect(id) : null,
+                style: TextButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 2),
+                  foregroundColor: selected == id
+                      ? retouchOriginalAccent
+                      : retouchOriginalMuted,
+                  minimumSize: const Size(44, 44),
+                ),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (id == 5)
+                        const Icon(Icons.auto_awesome_outlined, size: 14),
+                      Text(
+                        label,
+                        maxLines: 1,
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          }
+
+          return SingleChildScrollView(
+            key: const Key('editor-portrait-categories'),
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                for (final (id, label, _) in editorPortraitMenuEntries)
+                  if (!inRegion || (id != 2 && id != 4)) category(id, label),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
 extension _EditorPortraitMenu on _RetouchWorkspaceState {
+  Json get portraitImageSize {
+    final width =
+        frame?['sourceWidth'] ?? frame?['width'] ?? widget.photo.info['width'];
+    final height =
+        frame?['sourceHeight'] ??
+        frame?['height'] ??
+        widget.photo.info['height'];
+    return width is num && height is num && width > 1 && height > 1
+        ? {'width': width.toInt(), 'height': height.toInt()}
+        : {};
+  }
+
   bool get menuPortraitIdle => workbenchPortraitIdle && !menuTransition;
   int get menuPortraitSection => patchMode
       ? 4
@@ -22,7 +108,9 @@ extension _EditorPortraitMenu on _RetouchWorkspaceState {
       : tab;
 
   Future<bool> commitEditorPortrait() async {
-    if (!menuPortraitIdle || !originalPortraitReady) return false;
+    if (!menuPortraitIdle || !originalPortraitReady) {
+      return false;
+    }
     refreshPortrait(() => menuTransition = true);
     try {
       await finishToneSelection();
@@ -45,7 +133,13 @@ extension _EditorPortraitMenu on _RetouchWorkspaceState {
   }
 
   Future<void> selectEditorPortraitSection(int section) async {
-    if (!menuPortraitIdle || section == menuPortraitSection) return;
+    if (!menuPortraitIdle || section == menuPortraitSection) {
+      return;
+    }
+    if (section == 5) {
+      widget.onPortraitAi?.call();
+      return;
+    }
     refreshPortrait(() => menuTransition = true);
     try {
       await finishToneSelection();
@@ -63,11 +157,6 @@ extension _EditorPortraitMenu on _RetouchWorkspaceState {
           skinParameter = 'NATURAL';
           manual = healMode = photoSampling = false;
         });
-        if (!hasUsableSkin(data)) {
-          await perform('media.retouchAnalyze', {
-            'mode': 'skin',
-          }, remember: false);
-        }
       } else {
         await originalSection(section);
       }
@@ -76,6 +165,19 @@ extension _EditorPortraitMenu on _RetouchWorkspaceState {
         refreshPortrait(() => menuTransition = false);
       }
     }
+  }
+
+  Future<void> openMenuBatchPortrait() async {
+    if (!menuPortraitIdle || !canShowBatchPortrait) return;
+    if (faces.isEmpty) {
+      await detectFaces();
+      if (!menuPortraitIdle || error != null) return;
+      if (!canOpenBatchPortrait) {
+        refreshPortrait(() => notice = '未识别到适合批量精修的人脸。');
+        return;
+      }
+    }
+    await openBatchPortrait();
   }
 
   Future<void> applyMenuNaturalLook(String name) async {
@@ -106,6 +208,14 @@ extension _EditorPortraitMenu on _RetouchWorkspaceState {
 
   Widget buildEditorPortraitMenu() {
     final scale = MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 2.0);
+    if (skinToolActive) {
+      return EditorPortraitMenuPanel(
+        preferredHeight: 312 + (scale - 1) * 40,
+        onCommit: null,
+        history: const SizedBox.shrink(),
+        child: buildPortraitSkinPanel(),
+      );
+    }
     final idle = menuPortraitIdle;
     final natural = menuPortraitSection == 3;
     final controls = patchMode
@@ -176,13 +286,34 @@ extension _EditorPortraitMenu on _RetouchWorkspaceState {
                 ],
               ),
             ),
-            originalValue(
-              '精修强度',
-              'NATURAL',
-              skin,
-              action: 'skin',
-              permitted: hasUsableSkin(data),
-            ),
+            if (hasUsableSkin(data))
+              originalValue('精修强度', 'NATURAL', skin, action: 'skin')
+            else
+              RetouchOriginalSlider(
+                label: '精修强度',
+                value: 0,
+                min: 0,
+                max: 100,
+                // The slider tracks the pending value. Analyse just once
+                // on release, then use the regular live slider above.
+                onChanged: idle ? (_) {} : null,
+                onChangeEnd: (value) {
+                  if (menuPortraitIdle &&
+                      menuPortraitSection == 3 &&
+                      value.round() > 0) {
+                    unawaited(
+                      originalNatural(settings: {'NATURAL': value.round()}),
+                    );
+                  }
+                },
+              ),
+            if (canShowBatchPortrait)
+              workbenchPortraitAction(
+                '同一人物批量精修',
+                idle && (faces.isEmpty || canOpenBatchPortrait)
+                    ? () => unawaited(openMenuBatchPortrait())
+                    : null,
+              ),
           ]
         : tab == 0
         ? originalFaceControls()
@@ -201,48 +332,11 @@ extension _EditorPortraitMenu on _RetouchWorkspaceState {
         color: const Color(0xff232b26),
         child: Column(
           children: [
-            SizedBox(
-              height: math.max(44, 32 + 12 * scale),
-              child: LayoutBuilder(
-                builder: (context, bounds) => SingleChildScrollView(
-                  key: const Key('editor-portrait-categories'),
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    children: [
-                      for (final entry in editorPortraitMenuEntries)
-                        if (editingRegionId?.isNotEmpty != true ||
-                            ![2, 4].contains(entry.$1))
-                          SizedBox(
-                            width: math.max(bounds.maxWidth / 5, 64 * scale),
-                            child: TextButton(
-                              key: ValueKey(
-                                'editor-portrait-section-${entry.$1}',
-                              ),
-                              onPressed: idle
-                                  ? () => unawaited(
-                                      selectEditorPortraitSection(entry.$1),
-                                    )
-                                  : null,
-                              style: TextButton.styleFrom(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 2,
-                                ),
-                                foregroundColor: menuPortraitSection == entry.$1
-                                    ? retouchOriginalAccent
-                                    : retouchOriginalMuted,
-                                minimumSize: const Size(44, 44),
-                              ),
-                              child: Text(
-                                entry.$2,
-                                maxLines: 1,
-                                style: const TextStyle(fontSize: 11),
-                              ),
-                            ),
-                          ),
-                    ],
-                  ),
-                ),
-              ),
+            EditorPortraitCategories(
+              selected: menuPortraitSection,
+              enabled: idle,
+              inRegion: editingRegionId?.isNotEmpty == true,
+              onSelect: (id) => unawaited(selectEditorPortraitSection(id)),
             ),
             Expanded(
               child: SingleChildScrollView(

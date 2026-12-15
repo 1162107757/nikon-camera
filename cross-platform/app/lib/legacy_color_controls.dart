@@ -1,13 +1,64 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 
+import 'camera_workbench_layout.dart';
+
 const _yellow = Color(0xffffe335);
 const _white = Color(0xfff4f5f7);
 const _muted = Color(0xffc8cdca);
+
+/// The workbench scrolls around the plot. A gesture starting inside the
+/// painted plot belongs to the adjustment, including strictly vertical edits.
+class WorkbenchColorDragSurface extends StatelessWidget {
+  const WorkbenchColorDragSurface({
+    super.key,
+    required this.enabled,
+    required this.onDown,
+    required this.onMove,
+    required this.onUp,
+    required this.onCancel,
+    this.child,
+  });
+
+  final bool enabled;
+  final ValueChanged<PointerDownEvent> onDown;
+  final ValueChanged<PointerMoveEvent> onMove;
+  final ValueChanged<PointerUpEvent> onUp;
+  final ValueChanged<PointerCancelEvent> onCancel;
+  final Widget? child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!enabled) return child ?? const SizedBox.expand();
+    return RawGestureDetector(
+      behavior: HitTestBehavior.opaque,
+      gestures: {
+        EagerGestureRecognizer:
+            GestureRecognizerFactoryWithHandlers<EagerGestureRecognizer>(
+              () => EagerGestureRecognizer(
+                allowedButtonsFilter: (buttons) => buttons == kPrimaryButton,
+              ),
+              (_) {},
+            ),
+      },
+      child: Listener(
+        behavior: HitTestBehavior.opaque,
+        onPointerDown: (event) {
+          if (event.buttons == kPrimaryButton) onDown(event);
+        },
+        onPointerMove: onMove,
+        onPointerUp: onUp,
+        onPointerCancel: onCancel,
+        child: child,
+      ),
+    );
+  }
+}
 
 /// The original colour dialog's compact eight-colour, three-axis control pane.
 /// The parent owns the tentative recipe, preview, and Apply/Cancel transaction.
@@ -22,6 +73,7 @@ class LegacyHslControls extends StatelessWidget {
     this.onEnd,
     this.enabled = true,
     this.compact = false,
+    this.showResetActions = false,
   }) : assert(values.length == 24),
        assert(selectedBand >= 0 && selectedBand < 8);
 
@@ -31,7 +83,7 @@ class LegacyHslControls extends StatelessWidget {
   final ValueChanged<List<int>> onChanged;
   final VoidCallback? onStart, onEnd;
   final bool enabled;
-  final bool compact;
+  final bool compact, showResetActions;
 
   static const names = ['红', '橙', '黄', '绿', '青', '蓝', '紫', '洋红'];
   static const colors = [
@@ -62,112 +114,145 @@ class LegacyHslControls extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: EdgeInsets.fromLTRB(12, compact ? 4 : 8, 12, compact ? 4 : 8),
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: Row(
+  Widget build(BuildContext context) {
+    final workbench = WorkbenchColors.maybeOf(context);
+    final scale = MediaQuery.textScalerOf(context).scale(1);
+    Widget bandButton(int band) => Semantics(
+      selected: selectedBand == band,
+      child: SizedBox(
+        height: workbench == null
+            ? (compact ? 44 : 48)
+            : math.max(44.0, 12.0 + 15.0 * scale),
+        child: TextButton(
+          key: ValueKey('hsl-band-$band'),
+          onPressed: enabled ? () => onBandChanged(band) : null,
+          style: TextButton.styleFrom(
+            padding: EdgeInsets.zero,
+            foregroundColor: selectedBand == band
+                ? workbench?.accent ?? _yellow
+                : workbench?.ink ?? _white,
+            backgroundColor: selectedBand == band
+                ? workbench?.selection ?? _yellow.withValues(alpha: .15)
+                : Colors.transparent,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(8),
+            ),
+          ),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              if (compact)
-                PopupMenuButton<bool>(
-                  tooltip: 'HSL 重置',
-                  enabled: enabled,
-                  onSelected: reset,
-                  itemBuilder: (_) => const [
-                    PopupMenuItem(value: false, child: Text('重置此颜色')),
-                    PopupMenuItem(value: true, child: Text('重置 HSL')),
-                  ],
-                  child: const SizedBox(
-                    width: 44,
-                    height: 44,
-                    child: Icon(Icons.more_horiz, size: 18),
-                  ),
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  color: colors[band],
+                  shape: BoxShape.circle,
                 ),
-              for (var band = 0; band < 8; band++)
-                Semantics(
-                  selected: selectedBand == band,
-                  child: SizedBox(
-                    width:
-                        48.0 *
-                        MediaQuery.textScalerOf(context).scale(1).clamp(1, 1.4),
-                    height: compact ? 44 : 48,
-                    child: TextButton(
-                      key: ValueKey('hsl-band-$band'),
-                      onPressed: enabled ? () => onBandChanged(band) : null,
-                      style: TextButton.styleFrom(
-                        padding: EdgeInsets.zero,
-                        foregroundColor: selectedBand == band
-                            ? _yellow
-                            : _white,
-                        backgroundColor: selectedBand == band
-                            ? _yellow.withValues(alpha: .15)
-                            : Colors.transparent,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                      ),
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          DecoratedBox(
-                            decoration: BoxDecoration(
-                              color: colors[band],
-                              shape: BoxShape.circle,
-                            ),
-                            child: const SizedBox(width: 9, height: 9),
-                          ),
-                          const SizedBox(height: 3),
-                          Text(
-                            names[band],
-                            style: const TextStyle(fontSize: 12),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
+                child: const SizedBox.square(dimension: 9),
+              ),
+              const SizedBox(height: 3),
+              Text(names[band], style: const TextStyle(fontSize: 12)),
             ],
           ),
         ),
-        SizedBox(height: compact ? 4 : 8),
-        for (var axis = 0; axis < 3; axis++)
-          _ColorSlider(
-            key: ValueKey('hsl-axis-$axis'),
-            label: ['色相', '饱和度', '明亮度'][axis],
-            semanticLabel:
-                '${names[selectedBand]}色${['色相', '饱和度', '明亮度'][axis]}',
-            value: values[selectedBand * 3 + axis],
-            min: -100,
-            max: 100,
+      ),
+    );
+    final resetMenu = compact && !showResetActions
+        ? PopupMenuButton<bool>(
+            tooltip: 'HSL 重置',
             enabled: enabled,
-            compact: compact,
-            onStart: onStart,
-            onEnd: onEnd,
-            onChanged: (value) => edit(axis, value),
-          ),
-        if (!compact)
-          Row(
-            children: [
-              Expanded(
-                child: _textButton(
-                  '重置此颜色',
-                  enabled ? () => reset(false) : null,
-                ),
-              ),
-              Expanded(
-                child: _textButton(
-                  '重置 HSL',
-                  enabled ? () => reset(true) : null,
-                ),
-              ),
+            onSelected: reset,
+            itemBuilder: (_) => const [
+              PopupMenuItem(value: false, child: Text('重置此颜色')),
+              PopupMenuItem(value: true, child: Text('重置 HSL')),
             ],
-          ),
-      ],
-    ),
-  );
+            child: const SizedBox.square(
+              dimension: 44,
+              child: Icon(Icons.more_horiz, size: 18),
+            ),
+          )
+        : null;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(12, compact ? 4 : 8, 12, compact ? 4 : 8),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (workbench == null)
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  ?resetMenu,
+                  for (var band = 0; band < 8; band++)
+                    SizedBox(
+                      width: 48.0 * scale.clamp(1.0, 1.4),
+                      child: bandButton(band),
+                    ),
+                ],
+              ),
+            )
+          else
+            DecoratedBox(
+              decoration: BoxDecoration(
+                color: workbench.film,
+                border: Border.all(color: workbench.line),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Column(
+                      children: [
+                        for (final first in [0, 4])
+                          Row(
+                            children: [
+                              for (var band = first; band < first + 4; band++)
+                                Expanded(child: bandButton(band)),
+                            ],
+                          ),
+                      ],
+                    ),
+                  ),
+                  ?resetMenu,
+                ],
+              ),
+            ),
+          SizedBox(height: compact ? 4 : 8),
+          for (var axis = 0; axis < 3; axis++)
+            _ColorSlider(
+              key: ValueKey('hsl-axis-$axis'),
+              label: ['色相', '饱和度', '明亮度'][axis],
+              semanticLabel:
+                  '${names[selectedBand]}色${['色相', '饱和度', '明亮度'][axis]}',
+              value: values[selectedBand * 3 + axis],
+              min: -100,
+              max: 100,
+              enabled: enabled,
+              compact: compact,
+              onStart: onStart,
+              onEnd: onEnd,
+              onChanged: (value) => edit(axis, value),
+            ),
+          if (!compact || showResetActions)
+            Row(
+              children: [
+                Expanded(
+                  child: _textButton(
+                    '重置此颜色',
+                    enabled ? () => reset(false) : null,
+                  ),
+                ),
+                Expanded(
+                  child: _textButton(
+                    '重置 HSL',
+                    enabled ? () => reset(true) : null,
+                  ),
+                ),
+              ],
+            ),
+        ],
+      ),
+    );
+  }
 }
 
 /// The legacy palette maps horizontal position to colour intensity and vertical
@@ -213,44 +298,47 @@ class LegacyPaletteControls extends StatelessWidget {
     onEnd?.call();
   }
 
-  Widget readouts(BuildContext context) => SizedBox(
-    height: 48,
-    child: Row(
-      children: [
-        _iconButton(Icons.undo, '撤销调色盘', enabled ? onUndo : null),
-        for (final colour in [true, false])
-          Expanded(
-            child: TextButton(
-              key: Key(colour ? 'palette-color-value' : 'palette-tone-value'),
-              onPressed: enabled ? () => exact(context, colour) : null,
-              style: TextButton.styleFrom(
-                padding: EdgeInsets.zero,
-                minimumSize: const Size(48, 48),
-                foregroundColor: _white,
-              ),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Text(
-                    colour ? '颜色' : '影调',
-                    style: const TextStyle(
-                      fontSize: 10,
-                      height: 1,
-                      color: _muted,
+  Widget readouts(BuildContext context) {
+    final workbench = WorkbenchColors.maybeOf(context);
+    return SizedBox(
+      height: 48,
+      child: Row(
+        children: [
+          _iconButton(Icons.undo, '撤销调色盘', enabled ? onUndo : null),
+          for (final colour in [true, false])
+            Expanded(
+              child: TextButton(
+                key: Key(colour ? 'palette-color-value' : 'palette-tone-value'),
+                onPressed: enabled ? () => exact(context, colour) : null,
+                style: TextButton.styleFrom(
+                  padding: EdgeInsets.zero,
+                  minimumSize: const Size(48, 48),
+                  foregroundColor: workbench?.ink ?? _white,
+                ),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text(
+                      colour ? '颜色' : '影调',
+                      style: TextStyle(
+                        fontSize: 10,
+                        height: 1,
+                        color: workbench?.muted ?? _muted,
+                      ),
                     ),
-                  ),
-                  Text(
-                    _signed(colour ? color : tone),
-                    style: const TextStyle(fontSize: 12, height: 1),
-                  ),
-                ],
+                    Text(
+                      _signed(colour ? color : tone),
+                      style: const TextStyle(fontSize: 12, height: 1),
+                    ),
+                  ],
+                ),
               ),
             ),
-          ),
-        _iconButton(Icons.redo, '重做调色盘', enabled ? onRedo : null),
-      ],
-    ),
-  );
+          _iconButton(Icons.redo, '重做调色盘', enabled ? onRedo : null),
+        ],
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) => Padding(
@@ -268,7 +356,10 @@ class LegacyPaletteControls extends StatelessWidget {
                   scope,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 12, color: _white),
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: WorkbenchColors.maybeOf(context)?.ink ?? _white,
+                  ),
                 ),
               ),
               Expanded(
@@ -381,79 +472,96 @@ class _LegacyCleanupControlsState extends State<LegacyCleanupControls> {
   );
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        axis(0, '强度'),
-        Row(
-          children: [
-            _iconButton(
-              Icons.undo,
-              '撤销去灰调整',
-              widget.enabled && !widget.analyzing ? widget.onUndo : null,
+  Widget build(BuildContext context) {
+    final workbench = WorkbenchColors.maybeOf(context);
+    final needsAnalysis =
+        workbench != null && (!widget.hasAnalysis || widget.analyzing);
+    final analysisAction = _textButton(
+      widget.analyzing
+          ? '正在分析画面…'
+          : widget.hasAnalysis
+          ? '重新分析'
+          : '自动分析',
+      widget.enabled && !widget.analyzing ? widget.onAnalyze : null,
+      key: const Key('cleanup-analyze'),
+    );
+    final canCancelAnalysis =
+        widget.analyzing && widget.onCancelAnalysis != null;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (needsAnalysis)
+            Row(
+              children: [
+                Expanded(child: analysisAction),
+                if (canCancelAnalysis)
+                  _textButton('取消分析', widget.onCancelAnalysis),
+              ],
             ),
-            _iconButton(
-              Icons.redo,
-              '重做去灰调整',
-              widget.enabled && !widget.analyzing ? widget.onRedo : null,
-            ),
-            const Expanded(
-              child: Text(
-                '按住画面右下角对比',
-                textAlign: TextAlign.center,
-                maxLines: 2,
-                style: TextStyle(fontSize: 11, color: _muted),
+          axis(0, '强度'),
+          Row(
+            children: [
+              _iconButton(
+                Icons.undo,
+                '撤销去灰调整',
+                widget.enabled && !widget.analyzing ? widget.onUndo : null,
               ),
-            ),
-            _iconButton(
-              Icons.refresh,
-              '重置去灰',
-              widget.enabled && !widget.analyzing ? widget.onReset : null,
-            ),
-          ],
-        ),
-        Row(
-          children: [
-            Expanded(
-              child: Semantics(
-                expanded: expanded,
-                child: _textButton(
-                  expanded ? '收起高级' : '高级',
-                  widget.enabled
-                      ? () {
-                          setState(() => expanded = !expanded);
-                          widget.onExpandedChanged?.call(expanded);
-                        }
-                      : null,
-                  key: const Key('cleanup-advanced'),
+              _iconButton(
+                Icons.redo,
+                '重做去灰调整',
+                widget.enabled && !widget.analyzing ? widget.onRedo : null,
+              ),
+              Expanded(
+                child: Text(
+                  '按住画面右下角对比',
+                  textAlign: TextAlign.center,
+                  maxLines: 2,
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: workbench?.muted ?? _muted,
+                  ),
                 ),
               ),
-            ),
-            if (widget.analyzing && widget.onCancelAnalysis != null)
-              _textButton('取消分析', widget.onCancelAnalysis),
-          ],
-        ),
-        if (expanded) ...[
-          axis(1, '去灰雾'),
-          axis(2, '降噪'),
-          SizedBox(
-            width: double.infinity,
-            child: _textButton(
-              widget.analyzing
-                  ? '正在分析画面…'
-                  : widget.hasAnalysis
-                  ? '重新分析'
-                  : '自动分析',
-              widget.enabled && !widget.analyzing ? widget.onAnalyze : null,
-              key: const Key('cleanup-analyze'),
-            ),
+              _iconButton(
+                Icons.refresh,
+                '重置去灰',
+                widget.enabled && !widget.analyzing ? widget.onReset : null,
+              ),
+            ],
           ),
+          Row(
+            children: [
+              Expanded(
+                child: Semantics(
+                  expanded: expanded,
+                  child: _textButton(
+                    expanded ? '收起高级' : '高级',
+                    widget.enabled
+                        ? () {
+                            setState(() => expanded = !expanded);
+                            widget.onExpandedChanged?.call(expanded);
+                          }
+                        : null,
+                    key: const Key('cleanup-advanced'),
+                  ),
+                ),
+              ),
+              if (!needsAnalysis && canCancelAnalysis)
+                _textButton('取消分析', widget.onCancelAnalysis),
+            ],
+          ),
+          if (expanded) ...[
+            axis(1, '去灰雾'),
+            axis(2, '降噪'),
+            if (!needsAnalysis)
+              SizedBox(width: double.infinity, child: analysisAction),
+          ],
         ],
-      ],
-    ),
-  );
+      ),
+    );
+  }
 }
 
 /// Compact numeric row with a tap-to-enter readout. Interrupted multi-touch
@@ -529,6 +637,7 @@ class _ColorSliderState extends State<_ColorSlider> {
 
   @override
   Widget build(BuildContext context) {
+    final workbench = WorkbenchColors.maybeOf(context);
     final scale = MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 2.0);
     return SizedBox(
       height: math.max(widget.compact ? 44.0 : 48.0, 30 * scale),
@@ -538,7 +647,7 @@ class _ColorSliderState extends State<_ColorSlider> {
             width: 56.0 * scale.clamp(1, 1.5),
             child: Text(
               widget.label,
-              style: const TextStyle(fontSize: 12, color: _white),
+              style: TextStyle(fontSize: 12, color: workbench?.ink ?? _white),
             ),
           ),
           Expanded(
@@ -559,10 +668,13 @@ class _ColorSliderState extends State<_ColorSlider> {
               },
               child: SliderTheme(
                 data: SliderTheme.of(context).copyWith(
-                  activeTrackColor: _yellow,
-                  inactiveTrackColor: const Color(0x35ffffff),
-                  thumbColor: _yellow,
-                  overlayColor: _yellow.withValues(alpha: .12),
+                  activeTrackColor: workbench?.accent ?? _yellow,
+                  inactiveTrackColor:
+                      workbench?.line ?? const Color(0x35ffffff),
+                  thumbColor: workbench?.accent ?? _yellow,
+                  overlayColor: (workbench?.accent ?? _yellow).withValues(
+                    alpha: .12,
+                  ),
                   trackHeight: 2,
                   thumbShape: const RoundSliderThumbShape(
                     enabledThumbRadius: 6,
@@ -592,7 +704,13 @@ class _ColorSliderState extends State<_ColorSlider> {
               style: TextButton.styleFrom(
                 padding: EdgeInsets.zero,
                 minimumSize: const Size(48, 48),
-                foregroundColor: _yellow,
+                foregroundColor: workbench?.accent ?? _yellow,
+                backgroundColor: workbench?.film,
+                shape: workbench == null
+                    ? null
+                    : RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(8),
+                      ),
               ),
               child: Text(
                 '${widget.min < 0 ? _signed(widget.value) : widget.value}${widget.suffix}',
@@ -730,6 +848,20 @@ class _LegacyPalettePadState extends State<LegacyPalettePad> {
       final size = bounds.biggest;
       final scale = MediaQuery.textScalerOf(context).scale(1);
       final rect = frame(size, scale);
+      final workbench = WorkbenchColors.maybeOf(context);
+      final paint = CustomPaint(
+        size: size,
+        painter: _PalettePainter(
+          field,
+          rect,
+          widget.color,
+          widget.tone,
+          scale,
+          widget.enabled,
+          widget.wide,
+          workbench,
+        ),
+      );
       return Semantics(
         label: '调色盘，左右调整颜色浓淡，上下调整影调对比',
         value: '颜色 ${_signed(widget.color)}，影调 ${_signed(widget.tone)}',
@@ -768,61 +900,92 @@ class _LegacyPalettePadState extends State<LegacyPalettePad> {
             }
             return KeyEventResult.handled;
           },
-          child: Listener(
-            onPointerDown: (event) {
-              if (pointers.isEmpty) interrupted = false;
-              pointers.add(event.pointer);
-              if (pointers.length > 1) {
-                interrupted = true;
-                finish(cancel: true);
-              }
-            },
-            onPointerUp: (event) => pointers.remove(event.pointer),
-            onPointerCancel: (event) {
-              pointers.remove(event.pointer);
-              interrupted = true;
-              finish(cancel: true);
-            },
-            child: GestureDetector(
-              key: const Key('legacy-palette-pad'),
-              behavior: HitTestBehavior.opaque,
-              onPanStart: !widget.enabled
-                  ? null
-                  : (event) {
-                      if (rect.contains(event.localPosition)) {
-                        start();
-                        move(event.localPosition, rect);
-                      }
-                    },
-              onPanUpdate: !widget.enabled
-                  ? null
-                  : (event) => move(event.localPosition, rect),
-              onPanEnd: !widget.enabled ? null : (_) => finish(),
-              onPanCancel: !widget.enabled ? null : () => finish(cancel: true),
-              onTapUp: !widget.enabled
-                  ? null
-                  : (event) {
-                      if (interrupted || !rect.contains(event.localPosition)) {
-                        return;
-                      }
-                      start();
-                      move(event.localPosition, rect);
-                      finish();
-                    },
-              child: CustomPaint(
-                size: size,
-                painter: _PalettePainter(
-                  field,
-                  rect,
-                  widget.color,
-                  widget.tone,
-                  scale,
-                  widget.enabled,
-                  widget.wide,
+          child: workbench != null
+              ? Stack(
+                  key: const Key('legacy-palette-pad'),
+                  fit: StackFit.expand,
+                  children: [
+                    paint,
+                    Positioned.fromRect(
+                      rect: rect,
+                      child: WorkbenchColorDragSurface(
+                        key: const Key('workbench-palette-touch'),
+                        enabled: widget.enabled,
+                        onDown: (event) {
+                          if (pointers.isEmpty) interrupted = false;
+                          pointers.add(event.pointer);
+                          if (pointers.length > 1) {
+                            interrupted = true;
+                            finish(cancel: true);
+                            return;
+                          }
+                          start();
+                          move(event.localPosition + rect.topLeft, rect);
+                        },
+                        onMove: (event) {
+                          if (pointers.contains(event.pointer)) {
+                            move(event.localPosition + rect.topLeft, rect);
+                          }
+                        },
+                        onUp: (event) {
+                          if (pointers.remove(event.pointer)) finish();
+                        },
+                        onCancel: (event) {
+                          if (!pointers.remove(event.pointer)) return;
+                          interrupted = true;
+                          finish(cancel: true);
+                        },
+                      ),
+                    ),
+                  ],
+                )
+              : Listener(
+                  onPointerDown: (event) {
+                    if (pointers.isEmpty) interrupted = false;
+                    pointers.add(event.pointer);
+                    if (pointers.length > 1) {
+                      interrupted = true;
+                      finish(cancel: true);
+                    }
+                  },
+                  onPointerUp: (event) => pointers.remove(event.pointer),
+                  onPointerCancel: (event) {
+                    pointers.remove(event.pointer);
+                    interrupted = true;
+                    finish(cancel: true);
+                  },
+                  child: GestureDetector(
+                    key: const Key('legacy-palette-pad'),
+                    behavior: HitTestBehavior.opaque,
+                    onPanStart: !widget.enabled
+                        ? null
+                        : (event) {
+                            if (rect.contains(event.localPosition)) {
+                              start();
+                              move(event.localPosition, rect);
+                            }
+                          },
+                    onPanUpdate: !widget.enabled
+                        ? null
+                        : (event) => move(event.localPosition, rect),
+                    onPanEnd: !widget.enabled ? null : (_) => finish(),
+                    onPanCancel: !widget.enabled
+                        ? null
+                        : () => finish(cancel: true),
+                    onTapUp: !widget.enabled
+                        ? null
+                        : (event) {
+                            if (interrupted ||
+                                !rect.contains(event.localPosition)) {
+                              return;
+                            }
+                            start();
+                            move(event.localPosition, rect);
+                            finish();
+                          },
+                    child: paint,
+                  ),
                 ),
-              ),
-            ),
-          ),
         ),
       );
     },
@@ -838,12 +1001,14 @@ class _PalettePainter extends CustomPainter {
     this.scale,
     this.enabled,
     this.wide,
+    this.workbench,
   );
   final ui.Image? field;
   final Rect rect;
   final int color, tone;
   final double scale;
   final bool enabled, wide;
+  final WorkbenchColors? workbench;
   @override
   void paint(Canvas canvas, Size size) {
     final rounded = RRect.fromRectAndRadius(rect, const Radius.circular(12));
@@ -864,7 +1029,7 @@ class _PalettePainter extends CustomPainter {
     canvas.restore();
     final ink = Paint()
       ..style = PaintingStyle.stroke
-      ..color = const Color(0x28ffffff)
+      ..color = workbench?.line ?? const Color(0x28ffffff)
       ..strokeWidth = 1;
     canvas.drawRRect(rounded, ink);
     ink.color = const Color(0x36ffffff);
@@ -882,6 +1047,9 @@ class _PalettePainter extends CustomPainter {
       rect.left + rect.width * (color + 100) / 200,
       rect.bottom - rect.height * (tone + 100) / 200,
     );
+    final marker = workbench?.dark == true
+        ? workbench!.ink
+        : workbench?.surface ?? Colors.white;
     canvas.drawCircle(
       point,
       9,
@@ -896,14 +1064,17 @@ class _PalettePainter extends CustomPainter {
       Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1
-        ..color = Colors.white,
+        ..color = marker,
     );
-    canvas.drawCircle(point, 5, Paint()..color = Colors.white);
+    canvas.drawCircle(point, 5, Paint()..color = marker);
     void label(String value, Offset center) {
       final text = TextPainter(
         text: TextSpan(
           text: value,
-          style: TextStyle(fontSize: 11 * scale, color: _muted),
+          style: TextStyle(
+            fontSize: 11 * scale,
+            color: workbench?.muted ?? _muted,
+          ),
         ),
         textDirection: TextDirection.ltr,
       )..layout();
@@ -925,7 +1096,8 @@ class _PalettePainter extends CustomPainter {
       old.tone != tone ||
       old.scale != scale ||
       old.enabled != enabled ||
-      old.wide != wide;
+      old.wide != wide ||
+      old.workbench?.dark != workbench?.dark;
 }
 
 /// Shared by legacy colour readouts, including the curve workspace's exact point dialog.
@@ -1033,25 +1205,34 @@ class _ColorNumberDialogState extends State<_ColorNumberDialog> {
 }
 
 Widget _textButton(String label, VoidCallback? onPressed, {Key? key}) =>
-    TextButton(
-      key: key,
-      onPressed: onPressed,
-      style: TextButton.styleFrom(
-        minimumSize: const Size(48, 48),
-        padding: const EdgeInsets.symmetric(horizontal: 4),
-        foregroundColor: _yellow,
-        textStyle: const TextStyle(fontSize: 12),
-      ),
-      child: Text(label, maxLines: 2, textAlign: TextAlign.center),
+    Builder(
+      builder: (context) {
+        final workbench = WorkbenchColors.maybeOf(context);
+        return TextButton(
+          key: key,
+          onPressed: onPressed,
+          style: TextButton.styleFrom(
+            minimumSize: const Size(48, 48),
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            foregroundColor: workbench?.accent ?? _yellow,
+            textStyle: const TextStyle(fontSize: 12),
+          ),
+          child: Text(label, maxLines: 2, textAlign: TextAlign.center),
+        );
+      },
     );
 Widget _iconButton(IconData icon, String label, VoidCallback? callback) =>
-    IconButton(
-      onPressed: callback,
-      tooltip: label,
-      color: _white,
-      constraints: const BoxConstraints.tightFor(width: 48, height: 48),
-      iconSize: 22,
-      icon: Icon(icon),
+    Builder(
+      builder: (context) => WorkbenchColors.maybeOf(context) != null
+          ? WorkbenchToolAction(icon: icon, label: label, onPressed: callback)
+          : IconButton(
+              onPressed: callback,
+              tooltip: label,
+              color: _white,
+              constraints: const BoxConstraints.tightFor(width: 48, height: 48),
+              iconSize: 22,
+              icon: Icon(icon),
+            ),
     );
 Widget _historyRow(
   String name,

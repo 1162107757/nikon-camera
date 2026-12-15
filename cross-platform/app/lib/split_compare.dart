@@ -23,6 +23,8 @@ class SplitCompare extends StatefulWidget {
     this.warningRect = const Rect.fromLTWH(0, 0, 1, 1),
     this.warningCorner = 0,
     this.effectSize,
+    this.effectPreviewWidth,
+    this.framingIdentity,
     this.detailController,
     this.originalDetailController,
     this.viewportState,
@@ -44,6 +46,11 @@ class SplitCompare extends StatefulWidget {
   final Rect warningRect;
   final double warningCorner;
   final Size? effectSize;
+  final int? effectPreviewWidth;
+
+  /// Paint successive preview resolutions in one contained composition.
+  /// Change the identity when a new photo, crop, or border changes the frame.
+  final Object? framingIdentity;
   final EditingDetailPreviewController? detailController,
       originalDetailController;
   final EditingViewportState? viewportState;
@@ -70,8 +77,10 @@ class _SplitCompareState extends State<SplitCompare> {
   double divider = .5;
   Size viewport = Size.zero;
   Rect imageRect = Rect.zero;
+  Size? _framingSize;
   bool reportScheduled = false;
   bool hasShownEffectFrame = false;
+  bool _fullEffect = false;
 
   @override
   void initState() {
@@ -138,6 +147,10 @@ class _SplitCompareState extends State<SplitCompare> {
   @override
   void didUpdateWidget(covariant SplitCompare oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.effect != widget.effect) _fullEffect = false;
+    if (oldWidget.framingIdentity != widget.framingIdentity) {
+      _framingSize = null;
+    }
     if (oldWidget.viewportState != widget.viewportState ||
         oldWidget.keepFitOnResize != widget.keepFitOnResize ||
         oldWidget.transformationController != widget.transformationController) {
@@ -171,23 +184,33 @@ class _SplitCompareState extends State<SplitCompare> {
   }) => Stack(
     fit: StackFit.expand,
     children: [
-      Image.file(
-        File(path),
-        width: double.infinity,
-        height: double.infinity,
-        fit: widget.photoFit,
-        gaplessPlayback: true,
-        frameBuilder: effectSurface && widget.initialPlaceholder != null
-            ? (_, child, frame, synchronous) {
-                if (synchronous || frame != null) hasShownEffectFrame = true;
-                return hasShownEffectFrame ? child : widget.initialPlaceholder!;
-              }
-            : null,
-        excludeFromSemantics: true,
-        errorBuilder: (_, _, _) => Center(
-          child: TextButton(
-            onPressed: widget.onRetry,
-            child: const Text('重试预览'),
+      frameLayer(
+        Image.file(
+          File(path),
+          cacheWidth:
+              effectSurface &&
+                  !_fullEffect &&
+                  displayTransform.value.getMaxScaleOnAxis() <= 1.001
+              ? widget.effectPreviewWidth
+              : null,
+          width: double.infinity,
+          height: double.infinity,
+          fit: layerFit,
+          gaplessPlayback: true,
+          frameBuilder: effectSurface && widget.initialPlaceholder != null
+              ? (_, child, frame, synchronous) {
+                  if (synchronous || frame != null) hasShownEffectFrame = true;
+                  return hasShownEffectFrame
+                      ? child
+                      : widget.initialPlaceholder!;
+                }
+              : null,
+          excludeFromSemantics: true,
+          errorBuilder: (_, _, _) => Center(
+            child: TextButton(
+              onPressed: widget.onRetry,
+              child: const Text('重试预览'),
+            ),
           ),
         ),
       ),
@@ -198,12 +221,34 @@ class _SplitCompareState extends State<SplitCompare> {
         ),
     ],
   );
+
+  bool get hasFixedFrame => _framingSize != null && !imageRect.isEmpty;
+
+  BoxFit get layerFit => hasFixedFrame ? BoxFit.fill : widget.photoFit;
+
+  Widget frameLayer(Widget child) => hasFixedFrame
+      ? Positioned.fromRect(rect: imageRect, child: child)
+      : child;
+
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
       viewport = Size(box.maxWidth, box.maxHeight);
-      final pixels = widget.effectSize ?? widget.selectionSize;
-      imageRect = pixels == null || pixels.isEmpty || viewport.isEmpty
+      final sampledPixels = widget.effectSize ?? widget.selectionSize;
+      // Interactive and settled renders can round the same composition to
+      // different aspect ratios. Keep the first displayed fit for this frame.
+      if (widget.framingIdentity != null &&
+          sampledPixels != null &&
+          !sampledPixels.isEmpty &&
+          sampledPixels.isFinite) {
+        _framingSize ??= sampledPixels;
+      }
+      final pixels = _framingSize ?? sampledPixels;
+      imageRect =
+          pixels == null ||
+              pixels.isEmpty ||
+              !pixels.isFinite ||
+              viewport.isEmpty
           ? Rect.zero
           : Alignment.center.inscribe(
               applyBoxFit(widget.photoFit, pixels, viewport).destination,
@@ -234,6 +279,14 @@ class _SplitCompareState extends State<SplitCompare> {
       );
       Widget surface(String path) => InteractiveViewer(
         transformationController: displayTransform,
+        onInteractionUpdate: widget.effectPreviewWidth == null
+            ? null
+            : (_) {
+                if (!_fullEffect &&
+                    displayTransform.value.getMaxScaleOnAxis() > 1.001) {
+                  setState(() => _fullEffect = true);
+                }
+              },
         panEnabled: !widget.fitPreview,
         scaleEnabled: !widget.fitPreview,
         minScale: 1,
@@ -252,40 +305,42 @@ class _SplitCompareState extends State<SplitCompare> {
               if (!widget.enabled &&
                   widget.warning != null &&
                   widget.selectionSize != null)
-                IgnorePointer(
-                  child: ExcludeSemantics(
-                    child: FittedBox(
-                      fit: BoxFit.contain,
-                      child: SizedBox(
-                        width: widget.selectionSize!.width,
-                        height: widget.selectionSize!.height,
-                        child: Stack(
-                          children: [
-                            Positioned.fromRect(
-                              rect: Rect.fromLTWH(
-                                widget.warningRect.left *
-                                    widget.selectionSize!.width,
-                                widget.warningRect.top *
-                                    widget.selectionSize!.height,
-                                widget.warningRect.width *
-                                    widget.selectionSize!.width,
-                                widget.warningRect.height *
-                                    widget.selectionSize!.height,
-                              ),
-                              child: ClipRRect(
-                                borderRadius: BorderRadius.circular(
-                                  widget.warningCorner *
-                                      widget.warningRect.width *
+                frameLayer(
+                  IgnorePointer(
+                    child: ExcludeSemantics(
+                      child: FittedBox(
+                        fit: hasFixedFrame ? BoxFit.fill : BoxFit.contain,
+                        child: SizedBox(
+                          width: widget.selectionSize!.width,
+                          height: widget.selectionSize!.height,
+                          child: Stack(
+                            children: [
+                              Positioned.fromRect(
+                                rect: Rect.fromLTWH(
+                                  widget.warningRect.left *
                                       widget.selectionSize!.width,
+                                  widget.warningRect.top *
+                                      widget.selectionSize!.height,
+                                  widget.warningRect.width *
+                                      widget.selectionSize!.width,
+                                  widget.warningRect.height *
+                                      widget.selectionSize!.height,
                                 ),
-                                child: RawImage(
-                                  image: widget.warning,
-                                  fit: BoxFit.fill,
-                                  filterQuality: FilterQuality.none,
+                                child: ClipRRect(
+                                  borderRadius: BorderRadius.circular(
+                                    widget.warningCorner *
+                                        widget.warningRect.width *
+                                        widget.selectionSize!.width,
+                                  ),
+                                  child: RawImage(
+                                    image: widget.warning,
+                                    fit: BoxFit.fill,
+                                    filterQuality: FilterQuality.none,
+                                  ),
                                 ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                       ),
                     ),
@@ -294,17 +349,19 @@ class _SplitCompareState extends State<SplitCompare> {
               if (!widget.enabled &&
                   widget.selection != null &&
                   widget.selectionSize != null)
-                IgnorePointer(
-                  child: ExcludeSemantics(
-                    child: FittedBox(
-                      fit: BoxFit.contain,
-                      child: SizedBox(
-                        width: widget.selectionSize!.width,
-                        height: widget.selectionSize!.height,
-                        child: RawImage(
-                          image: widget.selection,
-                          fit: BoxFit.fill,
-                          filterQuality: FilterQuality.low,
+                frameLayer(
+                  IgnorePointer(
+                    child: ExcludeSemantics(
+                      child: FittedBox(
+                        fit: hasFixedFrame ? BoxFit.fill : BoxFit.contain,
+                        child: SizedBox(
+                          width: widget.selectionSize!.width,
+                          height: widget.selectionSize!.height,
+                          child: RawImage(
+                            image: widget.selection,
+                            fit: BoxFit.fill,
+                            filterQuality: FilterQuality.low,
+                          ),
                         ),
                       ),
                     ),

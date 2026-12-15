@@ -84,25 +84,43 @@ class AlbumEditStatus extends ChangeNotifier {
 
   bool isEdited(Photo photo) {
     if (_owner != owner || state.session['logoutPending'] == true) return false;
-    if (statuses[photo.path]?['edited'] == true) return true;
+    if (_hasEdit(photo)) return true;
     if (photo.info['raw'] == true) {
       final working = state.workingPhotoFor(photo);
-      return working != null && statuses[working.path]?['edited'] == true;
+      return working != null && _hasEdit(working);
     }
     return false;
   }
 
-  Set<String> editedIds(List<Json> rows, {required bool phone}) => {
-    for (final row in rows)
-      if (state.photos.any(
-        (photo) =>
-            isEdited(photo) &&
-            (phone
-                ? state.phonePhotoMatches(photo, row)
-                : photo.path == row['id']),
-      ))
-        row['id'] as String,
-  };
+  bool _hasEdit(Photo photo) {
+    final status = statuses[photo.path];
+    if (status?['edited'] == true) return true;
+    if (status?['unavailable'] == true) return false;
+    final sha = status?['sourceSha'];
+    final sourceSha = sha is String ? sha : null;
+    return state.activeAiResult(photo, owner, sourceSha: sourceSha) != null;
+  }
+
+  Set<String> editedIds(List<Json> rows, {required bool phone}) {
+    if (rows.isEmpty) return {};
+    if (!phone) {
+      final paths = rows.map((row) => row['id']).toSet();
+      return {
+        for (final photo in state.photos)
+          if (paths.contains(photo.path) && isEdited(photo)) photo.path,
+      };
+    }
+    final linked = state.photos
+        .where(
+          (photo) => photo.info['gallerySources'] is List && isEdited(photo),
+        )
+        .toList();
+    return {
+      for (final row in rows)
+        if (linked.any((photo) => state.phonePhotoMatches(photo, row)))
+          row['id'] as String,
+    };
+  }
 
   Future<void> linkPhoneRows(List<Json> rows) async {
     _phoneRows = List.of(rows);
@@ -112,7 +130,7 @@ class AlbumEditStatus extends ChangeNotifier {
     for (final row in rows) {
       if (!current(generation, expected)) return;
       final candidates = state.photos
-          .where((photo) => isEdited(photo) && photo.name == row['name'])
+          .where((photo) => photo.name == row['name'] && isEdited(photo))
           .toList();
       if (candidates.isEmpty ||
           candidates.any((photo) => state.phonePhotoMatches(photo, row))) {

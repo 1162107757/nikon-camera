@@ -200,6 +200,7 @@ class _RawState extends WorkspaceState {
     String? displayName,
     bool Function()? isCurrent,
     bool preserveExistingName = false,
+    AiPhotoSource? aiSource,
   }) async => Photo('${core.root}/working.jpg', displayName ?? 'working.jpg', {
     'raw': false,
     'width': 800,

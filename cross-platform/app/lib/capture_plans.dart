@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:file_selector/file_selector.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'camera_live.dart';
@@ -38,6 +39,9 @@ Future<void> _restoreCapturePlanFormat(
     if (store.current && plan != null && live.selectedFormat == initial) {
       live.selectFormat(CameraLiveFormat.fromWire(plan.format));
     }
+    if (store.current && state.ready && state.core.businessEnabled) {
+      await recoverCaptureJobs(state);
+    }
   } catch (failure) {
     if (store.current) {
       capturePlanNotice(state).value = '拍摄方案未能恢复，请重新选择：$failure';
@@ -45,38 +49,135 @@ Future<void> _restoreCapturePlanFormat(
   }
 }
 
-Future<CapturePlan?> activeCapturePlan(AppState state) async {
-  final data = await CreativeStore(state).read(), active = data['activePlan'];
+CapturePlan? _capturePlan(Json data, String projectId) {
+  final active = data['activePlan'];
   final all = [
     ...CapturePlan.defaults(),
     ...((data['plans'] as List?) ?? []).map((x) => CapturePlan(object(x))),
   ];
-  final plan = all.where((x) => x.id == active).firstOrNull;
+  var plan = all.where((x) => x.id == active).firstOrNull;
+  final look = (data['projectLooks'] as Map?)?[projectId];
+  if (projectId.isNotEmpty && look is Map) {
+    final base = plan?.data ?? object(look['base']);
+    plan = CapturePlan({
+      ...base,
+      'preset': look['preset'],
+      'strength': look['strength'],
+    });
+  }
   plan?.validate();
   return plan;
+}
+
+Future<CapturePlan?> activeCapturePlan(
+  AppState state, {
+  String projectId = '',
+}) async => _capturePlan(await CreativeStore(state).read(), projectId);
+
+// A workbench preference or Nikon's send queue can override the idle selection.
+CameraLiveFormat _currentCaptureFormat(CameraLive live) =>
+    live.active || live.working ? live.receptionFormat : live.selectedFormat;
+
+Future<CapturePlan> applyCapturePlanLook(
+  AppState state, {
+  required String projectId,
+  required CapturePlan? expected,
+  required String presetId,
+  required int strength,
+}) async {
+  if (projectId.isEmpty) throw const AppFailure('请先打开拍摄项目。');
+  late CapturePlan result;
+  await CreativeStore(state).update((data) {
+    final current = _capturePlan(data, projectId);
+    if (!mapEquals(current?.data, expected?.data)) {
+      throw const AppFailure('拍摄方案已变化，请重新打开定色。');
+    }
+    if (presetId.isNotEmpty && !state.presets.any((p) => p.id == presetId)) {
+      throw const AppFailure('所选预设已不可用，请重新选择。');
+    }
+    final base =
+        current?.data ??
+        {
+          'id': 'onsite',
+          'name': '现场出片',
+          'format': _currentCaptureFormat(state.cameraLive).name,
+          'edge': 3000,
+          'watermark': false,
+        };
+    result = CapturePlan({...base, 'preset': presetId, 'strength': strength});
+    result.validate();
+    final looks = object(data['projectLooks'] ?? {});
+    looks[projectId] = {'base': base, 'preset': presetId, 'strength': strength};
+    data['projectLooks'] = looks;
+  });
+  return result;
+}
+
+ValueListenable<int> captureJobsRevision(AppState state) =>
+    CreativeStore(state).captureChanges;
+
+String _captureKey(String path, String projectId) =>
+    projectId.isEmpty ? path : '${Uri.encodeComponent(projectId)}|$path';
+
+Future<Json?> captureJobForPhoto(
+  AppState state,
+  String sourcePath, {
+  String projectId = '',
+}) async {
+  final jobs = object((await CreativeStore(state).read())['captureJobs'] ?? {});
+  final scoped = _captureKey(sourcePath, projectId);
+  final key = jobs.containsKey(scoped) ? scoped : sourcePath;
+  final row = jobs[key];
+  if (row is Map &&
+      projectId.isNotEmpty &&
+      row['projectId'] != null &&
+      row['projectId'] != projectId) {
+    return null;
+  }
+  return row is Map ? {...object(row), 'jobKey': key} : null;
 }
 
 Future<void> rememberCapturePlan(
   AppState state,
   Photo photo,
-  CapturePlan plan,
-) async {
+  CapturePlan plan, {
+  String projectId = '',
+}) async {
   plan.validate();
   final store = CreativeStore(state);
   await store.update((data) {
     final jobs = data['captureJobs'] is Map
         ? object(data['captureJobs'])
         : <String, dynamic>{};
-    jobs.putIfAbsent(
-      photo.path,
-      () => {
-        'photo': photo.toJson(),
-        'plan': workflowCopy(plan.data),
-        'phase': 'queued',
-        'created': DateTime.now().millisecondsSinceEpoch,
-        'token': workflowId(),
-      },
-    );
+    final starred = state.starredPhotos.contains(photo.starKey);
+    final scoped = _captureKey(photo.path, projectId);
+    final legacy = jobs[photo.path];
+    if (projectId.isNotEmpty &&
+        !jobs.containsKey(scoped) &&
+        legacy is Map &&
+        (legacy['projectId'] == null || legacy['projectId'] == projectId)) {
+      // An interrupted receive can replay a receipt written before project keys
+      // existed. Adopt it in place so its token, running worker and output survive.
+      jobs[photo.path] = {
+        ...object(legacy),
+        'projectId': projectId,
+        'starKey': photo.starKey,
+      };
+    } else {
+      jobs.putIfAbsent(
+        scoped,
+        () => {
+          'photo': {'name': photo.name, 'path': photo.path},
+          'starKey': photo.starKey,
+          if (projectId.isNotEmpty) 'projectId': projectId,
+          'plan': workflowCopy(plan.data),
+          'phase': plan.starredOnly && !starred ? 'awaitingStar' : 'queued',
+          if (starred) 'priority': true,
+          'created': DateTime.now().millisecondsSinceEpoch,
+          'token': workflowId(),
+        },
+      );
+    }
     if (jobs.length > 1000) {
       for (final key in jobs.keys.toList()) {
         if (jobs.length <= 1000) break;
@@ -85,6 +186,64 @@ Future<void> rememberCapturePlan(
     }
     data['captureJobs'] = jobs;
   });
+}
+
+/// Only promote queued work. A later unstar cannot cancel a running or completed export.
+Future<void> promoteCaptureStars(AppState state, Set<String> stars) async {
+  if (stars.isEmpty || state.core.root.isEmpty) return;
+  final store = CreativeStore(state);
+  bool matches(Object? row) =>
+      row is Map &&
+      stars.contains(row['starKey']) &&
+      (row['phase'] == 'awaitingStar' ||
+          (row['phase'] == 'queued' && row['priority'] != true));
+  final initial = object((await store.read())['captureJobs'] ?? {});
+  if (!initial.values.any(matches)) return;
+  await store.update((data) {
+    final jobs = object(data['captureJobs'] ?? {});
+    for (final entry in jobs.entries.toList()) {
+      if (matches(entry.value)) {
+        jobs[entry.key] = {
+          ...object(entry.value),
+          'phase': 'queued',
+          'priority': true,
+        };
+      }
+    }
+    data['captureJobs'] = jobs;
+  });
+  if (store.current) unawaited(resumeCapturePlans(state));
+}
+
+Future<void> recoverCaptureJobs(AppState state) async {
+  final store = CreativeStore(state);
+  final jobs = object((await store.read())['captureJobs'] ?? {});
+  if (jobs.values.any(
+    (row) =>
+        row is Map &&
+        (row['phase'] == 'awaitingStar' ||
+            (row['phase'] == 'queued' &&
+                row['starKey'] != null &&
+                row['priority'] != true)),
+  )) {
+    // A process can exit after the native star has been saved but before its
+    // capture job is promoted. Reconcile from the original library's durable star set.
+    try {
+      final result = await state.core.call('photo.stars', {
+        'owner': store.owner,
+      });
+      if (!store.current) return;
+      await promoteCaptureStars(
+        state,
+        Set<String>.from(result['keys'] as List),
+      );
+    } catch (failure) {
+      if (store.current) {
+        capturePlanNotice(state).value = '星标读取失败，可重新打开拍摄方案重试：$failure';
+      }
+    }
+  }
+  if (store.current) unawaited(resumeCapturePlans(state));
 }
 
 Future<void> changeCaptureJob(
@@ -97,15 +256,19 @@ Future<void> changeCaptureJob(
     final jobs = object(data['captureJobs'] ?? {});
     if (jobs[key] is! Map) throw const AppFailure('出片任务已不存在。');
     final row = object(jobs[key]);
+    if (retry && row['phase'] == 'awaitingStar') {
+      throw const AppFailure('请先在工作台为这张原片加星。');
+    }
     if (row['phase'] == 'complete' &&
         (!retry || state.photos.any((photo) => photo.path == row['output']))) {
       throw const AppFailure('成片已保存，可直接查看。');
     }
-    row['phase'] = retry ? 'queued' : 'canceled';
+    row['phase'] = retry ? _retryPhase(state, row) : 'canceled';
     row['token'] = workflowId();
     row.remove('error');
     row.remove('output');
     row.remove('version');
+    row.remove('completedAt');
     jobs[key] = row;
     data['captureJobs'] = jobs;
   });
@@ -113,6 +276,13 @@ Future<void> changeCaptureJob(
   await _planSessions[state]?['${store.owner}|$key']?.batch.cancel();
   if (retry && store.current) unawaited(resumeCapturePlans(state));
 }
+
+String _retryPhase(AppState state, Json row) =>
+    row['plan'] is Map &&
+        row['plan']['starredOnly'] == true &&
+        !state.starredPhotos.contains(row['starKey'])
+    ? 'awaitingStar'
+    : 'queued';
 
 Future<void> retryCapturePlans(AppState state) async {
   final store = CreativeStore(state);
@@ -122,8 +292,11 @@ Future<void> retryCapturePlans(AppState state) async {
       if (jobs[key] is! Map) continue;
       final row = object(jobs[key]);
       if (row['phase'] != 'failed') continue;
-      jobs[key] = {...row, 'phase': 'queued', 'token': workflowId()}
-        ..remove('error');
+      jobs[key] = {
+        ...row,
+        'phase': _retryPhase(state, row),
+        'token': workflowId(),
+      }..remove('error');
     }
     data['captureJobs'] = jobs;
   });
@@ -137,7 +310,10 @@ Future<void> deleteCapturePlan(AppState state, String id) async {
         .map(object)
         .where((row) => row['id'] != id)
         .toList();
-    if (data['activePlan'] == id) data.remove('activePlan');
+    if (data['activePlan'] == id) {
+      data.remove('activePlan');
+      data.remove('projectLooks');
+    }
     // Every receipt has its own frozen plan, so existing jobs remain recoverable.
   });
 }
@@ -147,11 +323,25 @@ Future<void> resumeCapturePlans(AppState state) {
       previous = _planWorkers[state] ?? Future<void>.value();
   final next = previous.then((_) async {
     if (!store.current) return;
-    final data = await store.read(),
-        jobs = data['captureJobs'] is Map
-            ? object(data['captureJobs'])
-            : <String, dynamic>{};
-    for (final entry in jobs.entries) {
+    while (store.current) {
+      final jobs = object((await store.read())['captureJobs'] ?? {});
+      final candidates = jobs.entries.where((entry) {
+        final row = entry.value;
+        return row is! Map ||
+            !const {
+              'awaitingStar',
+              'complete',
+              'canceled',
+              'failed',
+            }.contains(row['phase']);
+      });
+      // Re-read priorities between exports, without interrupting a running job.
+      final entry =
+          candidates
+              .where((e) => e.value is Map && e.value['priority'] == true)
+              .firstOrNull ??
+          candidates.firstOrNull;
+      if (entry == null) return;
       if (!store.current) return;
       final saved = entry.value is Map
           ? object(entry.value)
@@ -165,7 +355,6 @@ Future<void> resumeCapturePlans(AppState state) {
         });
         continue;
       }
-      if (['complete', 'canceled', 'failed'].contains(saved['phase'])) continue;
       final token = saved['token'];
       Future<bool> currentJob() async {
         if (!store.current) return false;
@@ -178,8 +367,11 @@ Future<void> resumeCapturePlans(AppState state) {
       }
 
       if (!await currentJob()) continue;
+      final sourcePath = saved['photo'] is Map
+          ? saved['photo']['path']
+          : entry.key;
       final original = state.photos
-          .where((x) => x.path == entry.key)
+          .where((x) => x.path == sourcePath)
           .firstOrNull;
       if (original == null) {
         await store.update((data) {
@@ -189,7 +381,7 @@ Future<void> resumeCapturePlans(AppState state) {
             return;
           }
           all[entry.key] = {
-            ...saved,
+            ...object(all[entry.key]),
             'phase': 'failed',
             'error': '原片已不在应用相册中，无法继续出片。',
           };
@@ -211,18 +403,28 @@ Future<void> resumeCapturePlans(AppState state) {
               (all[entry.key] as Map)['token'] != token) {
             return;
           }
-          all[entry.key] = {...saved, 'phase': 'processing'};
+          all[entry.key] = {...object(all[entry.key]), 'phase': 'processing'};
           data['captureJobs'] = all;
         });
         if (!await currentJob()) continue;
         capturePlanNotice(state).value = '${plan.name} · 正在处理 ${original.name}';
         final item = session.items.single, photo = await session.ensure(item);
         if (!await currentJob()) continue;
+        // For RAW this identifies the prepared JPEG used by the renderer.
+        final sourceSha = item.sourceSha;
+        if (sourceSha == null ||
+            !RegExp(r'^[a-f0-9]{64}$').hasMatch(sourceSha)) {
+          throw const AppFailure('原图校验失败，请重试出片。');
+        }
         var recipe = Recipe().data;
         if (plan.preset.isNotEmpty) {
           // This job owns the recipe frozen at receipt time, including a RAW
           // carrier's neutral seed. Do not overwrite an existing editor draft.
-          recipe = {...recipe, 'presetId': plan.preset, 'strength': 100};
+          recipe = {
+            ...recipe,
+            'presetId': plan.preset,
+            'strength': plan.strength,
+          };
         }
         final outputRecipe = workflowCopy(recipe);
         if (plan.watermark) {
@@ -239,6 +441,7 @@ Future<void> resumeCapturePlans(AppState state) {
         final output = await session.batch.call('media.export', {
           'path': photo.path,
           'owner': store.owner,
+          'expectedSourceSha': sourceSha,
           'recipe': outputRecipe,
           'snapshot': true,
           'size': plan.edge == 0 ? 'full' : 'custom',
@@ -272,8 +475,9 @@ Future<void> resumeCapturePlans(AppState state) {
             return;
           }
           all[entry.key] = {
-            ...saved,
+            ...object(all[entry.key]),
             'phase': 'complete',
+            'completedAt': DateTime.now().millisecondsSinceEpoch,
             'output': result.path,
             'version': output['id'],
           };
@@ -293,7 +497,11 @@ Future<void> resumeCapturePlans(AppState state) {
                 (all[entry.key] as Map)['token'] != token) {
               return;
             }
-            all[entry.key] = {...saved, 'phase': 'failed', 'error': '$failure'};
+            all[entry.key] = {
+              ...object(all[entry.key]),
+              'phase': 'failed',
+              'error': '$failure',
+            };
             data['captureJobs'] = all;
           });
           capturePlanNotice(state).value =
@@ -339,7 +547,8 @@ class _CapturePlansPageState extends State<CapturePlansPage> {
       );
   List<CapturePlan> plans = CapturePlan.defaults();
   String selected = 'portrait', format = 'mixed', preset = '', active = '';
-  int edge = 3000;
+  int edge = 3000, strength = 100;
+  bool starredOnly = false, hasProjectLooks = false;
   bool watermark = false, busy = false, loading = true, accountChanged = false;
   String? error, message;
   @override
@@ -367,9 +576,17 @@ class _CapturePlansPageState extends State<CapturePlansPage> {
           ),
         ];
         active = saved['activePlan'] as String? ?? '';
+        hasProjectLooks = (saved['projectLooks'] as Map?)?.isNotEmpty == true;
       });
-      select(plans.where((x) => x.id == active).firstOrNull ?? plans.first);
-      unawaited(resumeCapturePlans(widget.state));
+      final enabled = plans.where((x) => x.id == active).firstOrNull;
+      select(
+        enabled ??
+            CapturePlan({
+              ...plans.first.data,
+              'format': _currentCaptureFormat(widget.state.cameraLive).name,
+            }),
+      );
+      await recoverCaptureJobs(widget.state);
     } catch (f) {
       if (mounted) setState(() => error = '$f');
     } finally {
@@ -388,6 +605,8 @@ class _CapturePlansPageState extends State<CapturePlansPage> {
           ? plan.preset
           : '';
       edge = plan.edge;
+      strength = plan.strength;
+      starredOnly = plan.starredOnly;
       watermark = plan.watermark;
       message = null;
     });
@@ -399,6 +618,8 @@ class _CapturePlansPageState extends State<CapturePlansPage> {
     'prefix': prefix.text.trim(),
     'format': format,
     'preset': preset,
+    'strength': strength,
+    'starredOnly': starredOnly,
     'edge': edge,
     'watermark': watermark,
     'signature': signature.text.trim(),
@@ -420,7 +641,7 @@ class _CapturePlansPageState extends State<CapturePlansPage> {
       final live = widget.state.cameraLive;
       if (enable) {
         if (live.active || live.working) {
-          if (live.selectedFormat.name != format) {
+          if (live.receptionFormat.name != format) {
             throw const AppFailure('请先停止边拍边传，再切换接收格式。相机连接会保留。');
           }
         } else if (!live.selectFormat(CameraLiveFormat.fromWire(format))) {
@@ -487,7 +708,12 @@ class _CapturePlansPageState extends State<CapturePlansPage> {
                   children: [
                     for (final p in plans)
                       ChoiceChip(
-                        label: Text(p.name),
+                        label: Text(
+                          p.name,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        tooltip: p.name,
                         selected: selected == p.id,
                         onSelected: busy ? null : (_) => select(p),
                       ),
@@ -519,6 +745,7 @@ class _CapturePlansPageState extends State<CapturePlansPage> {
                 DropdownButtonFormField<String>(
                   key: ValueKey('capture-preset-$selected-$preset'),
                   initialValue: preset,
+                  isExpanded: true,
                   decoration: const InputDecoration(labelText: '新照片自动套用'),
                   items: [
                     const DropdownMenuItem(value: '', child: Text('不自动套用')),
@@ -536,6 +763,22 @@ class _CapturePlansPageState extends State<CapturePlansPage> {
                       ? null
                       : (v) => setState(() => preset = v ?? ''),
                 ),
+                const SizedBox(height: 12),
+                const Text('自动出片范围'),
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    for (final only in [false, true])
+                      ChoiceChip(
+                        key: ValueKey('capture-output-starred-$only'),
+                        label: Text(only ? '仅星标出片' : '全部出片'),
+                        selected: starredOnly == only,
+                        onSelected: busy
+                            ? null
+                            : (_) => setState(() => starredOnly = only),
+                      ),
+                  ],
+                ),
                 const SizedBox(height: 16),
                 TextField(
                   controller: prefix,
@@ -546,6 +789,7 @@ class _CapturePlansPageState extends State<CapturePlansPage> {
                 DropdownButtonFormField<int>(
                   key: ValueKey('capture-size-$selected-$edge'),
                   initialValue: edge,
+                  isExpanded: true,
                   decoration: const InputDecoration(labelText: '成片尺寸'),
                   items: const [
                     DropdownMenuItem(value: 2048, child: Text('长边 2048')),
@@ -593,15 +837,21 @@ class _CapturePlansPageState extends State<CapturePlansPage> {
                   onPressed: busy ? null : save,
                   child: const Text('另存为我的方案'),
                 ),
-                if (active.isNotEmpty)
+                if (active.isNotEmpty || hasProjectLooks)
                   TextButton(
                     onPressed: busy
                         ? null
                         : () async {
-                            await store.update(
-                              (data) => data.remove('activePlan'),
-                            );
-                            if (mounted) setState(() => active = '');
+                            await store.update((data) {
+                              data.remove('activePlan');
+                              data.remove('projectLooks');
+                            });
+                            if (mounted) {
+                              setState(() {
+                                active = '';
+                                hasProjectLooks = false;
+                              });
+                            }
                           },
                     child: const Text('停用自动出片方案'),
                   ),
@@ -613,6 +863,7 @@ class _CapturePlansPageState extends State<CapturePlansPage> {
                             final yes = await showDialog<bool>(
                               context: context,
                               builder: (dialog) => AlertDialog(
+                                scrollable: true,
                                 title: const Text('删除这个拍摄方案？'),
                                 content: const Text(
                                   '删除后将停用此方案，已接收的出片任务、原片和成片会保留。',

@@ -2,6 +2,9 @@ part of 'editor.dart';
 
 /// Binds photo selection to the active editor's draft lifecycle.
 class EditorWorkbenchController {
+  _WorkbenchAdjustmentSection _adjustmentSection =
+      _WorkbenchAdjustmentSection.light;
+  final _adjustmentOffsets = <_WorkbenchAdjustmentSection, double>{};
   _EditorPageState? _editor;
   int? _tab;
   int _portraitSection = 0;
@@ -20,10 +23,13 @@ class EditorWorkbenchChrome {
     this.initialPreview,
     this.autoPresetControl,
     this.reception,
+    this.delivery,
+    this.onFirstLook,
     this.follow = true,
     this.onFollow,
     this.position = '',
     this.onStarredExport,
+    this.portraitBatchPhotos,
   });
 
   final Widget filmstrip;
@@ -31,9 +37,12 @@ class EditorWorkbenchChrome {
   final VoidCallback onEditing;
   final String projectName, position;
   final Widget? reception;
+  final Widget? delivery;
+  final VoidCallback? onFirstLook;
   final bool follow;
   final VoidCallback? onFollow;
   final Future<void> Function()? onStarredExport;
+  final List<Photo> Function()? portraitBatchPhotos;
 
   /// The selected photo's filmstrip preview, shared with its thumbnail tile.
   final Future<ImageProvider?>? initialPreview;
@@ -240,7 +249,11 @@ extension _EditorWorkbench on _EditorPageState {
     }
   }
 
-  Widget workbenchMonitorToolbar(EditorWorkbenchChrome chrome) => ColoredBox(
+  Widget workbenchMonitorToolbar(
+    EditorWorkbenchChrome chrome, {
+    required bool compact,
+    required bool iconOnly,
+  }) => ColoredBox(
     color: workbenchMonitorBar,
     child: Padding(
       padding: const EdgeInsets.symmetric(horizontal: 6),
@@ -251,14 +264,16 @@ extension _EditorWorkbench on _EditorPageState {
               TextSpan(
                 children: [
                   TextSpan(
-                    text: chrome.position,
+                    text: compact
+                        ? chrome.position.replaceAll(' ', '')
+                        : chrome.position,
                     style: const TextStyle(
                       color: workbenchMonitorText,
                       fontFamily: 'monospace',
                       fontSize: 11,
                     ),
                   ),
-                  if (chrome.position.isNotEmpty)
+                  if (chrome.position.isNotEmpty && !compact)
                     TextSpan(
                       text: chrome.follow ? '  ·  跟随最新' : '  ·  已锁定',
                       style: const TextStyle(
@@ -272,10 +287,19 @@ extension _EditorWorkbench on _EditorPageState {
               overflow: TextOverflow.ellipsis,
             ),
           ),
+          if (chrome.onFirstLook != null)
+            _workbenchMonitorButton(
+              key: const Key('workbench-first-look'),
+              icon: Icons.palette_outlined,
+              label: '首张定色',
+              iconOnly: iconOnly,
+              onPressed: chrome.onFirstLook,
+            ),
           _workbenchMonitorButton(
             key: const Key('workbench-compare'),
             icon: Icons.compare_outlined,
             label: '原图对比',
+            iconOnly: compact,
             selected: compare,
             onPressed:
                 toolsEnabled &&
@@ -293,6 +317,7 @@ extension _EditorWorkbench on _EditorPageState {
                     ? Icons.fit_screen_outlined
                     : Icons.zoom_in_rounded,
                 label: zoomed ? '适应' : '放大',
+                iconOnly: compact,
                 onPressed: preview == null ? null : toggleWorkbenchZoom,
               );
             },
@@ -308,6 +333,7 @@ extension _EditorWorkbench on _EditorPageState {
     required String label,
     required VoidCallback? onPressed,
     bool selected = false,
+    bool iconOnly = false,
   }) => TextButton(
     key: key,
     onPressed: onPressed,
@@ -318,18 +344,24 @@ extension _EditorWorkbench on _EditorPageState {
       disabledForegroundColor: const Color(0xff807d73),
       backgroundColor: selected ? const Color(0xff44372a) : Colors.transparent,
       padding: const EdgeInsets.symmetric(horizontal: 5),
-      minimumSize: const Size(40, 32),
+      minimumSize: const Size(48, 32),
       tapTargetSize: MaterialTapTargetSize.padded,
       visualDensity: VisualDensity.standard,
       textStyle: const TextStyle(fontSize: 11),
     ),
-    child: Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [Icon(icon, size: 15), const SizedBox(width: 4), Text(label)],
-    ),
+    child: iconOnly
+        ? Tooltip(message: label, child: Icon(icon, size: 19))
+        : Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 15),
+              const SizedBox(width: 4),
+              Text(label),
+            ],
+          ),
   );
 
-  Widget workbenchPhotoInfo() => ColoredBox(
+  Widget workbenchPhotoInfo({required bool compact}) => ColoredBox(
     color: workbenchMonitorBar,
     child: Padding(
       padding: const EdgeInsets.symmetric(horizontal: 6),
@@ -368,6 +400,7 @@ extension _EditorWorkbench on _EditorPageState {
               },
             ),
           ),
+          ?widget.workbench?.delivery,
           ListenableBuilder(
             listenable: widget.state,
             builder: (_, _) {
@@ -378,6 +411,7 @@ extension _EditorWorkbench on _EditorPageState {
                 key: const Key('workbench-star'),
                 icon: starred ? Icons.star_rounded : Icons.star_border_rounded,
                 label: starred ? '已加星' : '加星',
+                iconOnly: compact,
                 selected: starred,
                 onPressed: sameOwner ? toggleWorkbenchStar : null,
               );
@@ -434,6 +468,11 @@ extension _EditorWorkbench on _EditorPageState {
     final colors = WorkbenchColors(Theme.of(context).brightness);
     final portrait = panel is WorkbenchPortraitPanel;
     final portraitSubpanel = panel is WorkbenchPortraitSubpanel;
+    final insideAdjustment = childTool && !portrait && !portraitSubpanel;
+    final needsPanelBack =
+        insideAdjustment &&
+        panel is! EditorColorPanel &&
+        creativeController == null;
     final canClosePortrait =
         portrait && panel.onCommit != null && workbenchPortraitTask != null;
     final mode = portrait || portraitSubpanel ? 8 : chrome.controller._tab;
@@ -443,16 +482,12 @@ extension _EditorWorkbench on _EditorPageState {
       8 => '人像',
       _ => '',
     };
-    final panelHeight = panel is EditingToolPanel
-        ? panel.preferredHeight
-        : 275.0;
-    // Older embedded tools still draw their own dark photo controls.
-    final toolsColors = childTool && !portrait && !portraitSubpanel
-        ? const WorkbenchColors(Brightness.dark)
-        : colors;
-    final toolTheme = toolsColors.toolTheme(
+    final panelHeight =
+        (panel is EditingToolPanel ? panel.preferredHeight : 275.0) +
+        (needsPanelBack ? WorkbenchSubtoolBack.height : 0);
+    final toolTheme = colors.toolTheme(
       hueviaTheme(
-        toolsColors.dark ? Brightness.dark : Brightness.light,
+        colors.dark ? Brightness.dark : Brightness.light,
         home: false,
       ),
     );
@@ -462,13 +497,13 @@ extension _EditorWorkbench on _EditorPageState {
             data: toolTheme,
             child: Material(
               key: const Key('workbench-tool-inspector'),
-              color: toolsColors.surface,
+              color: colors.surface,
               child: DecoratedBox(
                 decoration: BoxDecoration(
                   border:
                       MediaQuery.orientationOf(context) == Orientation.landscape
-                      ? Border(left: BorderSide(color: toolsColors.line))
-                      : Border(top: BorderSide(color: toolsColors.line)),
+                      ? Border(left: BorderSide(color: colors.line))
+                      : Border(top: BorderSide(color: colors.line)),
                 ),
                 child: Column(
                   children: [
@@ -520,6 +555,15 @@ extension _EditorWorkbench on _EditorPageState {
                           ),
                         ],
                       ),
+                    if (needsPanelBack)
+                      WorkbenchToolHeader(
+                        title: '进阶',
+                        leading: WorkbenchSubtoolBack(
+                          key: const Key('workbench-advanced-panel-back'),
+                          onPressed: () => unawaited(leaveEditor()),
+                        ),
+                        actions: const [],
+                      ),
                     Expanded(child: panel),
                   ],
                 ),
@@ -532,24 +576,40 @@ extension _EditorWorkbench on _EditorPageState {
         colors: colors,
         projectName: chrome.projectName,
         reception: chrome.reception,
-        backLabel: childTool && !portrait ? '返回上一级工具' : '返回项目列表',
-        onBack: portrait ? leaveWorkbenchPortrait : leaveEditor,
+        onBack: childTool && !portrait
+            ? null
+            : portrait
+            ? leaveWorkbenchPortrait
+            : leaveEditor,
       ),
       viewer: ColoredBox(
         key: const Key('workbench-viewer'),
         color: workbenchMonitor,
-        child: Column(
-          children: [
-            if (!childTool) workbenchMonitorToolbar(chrome),
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.all(6),
-                child: ClipRect(child: photo),
-              ),
-            ),
-            if (!childTool || portrait || portraitSubpanel)
-              workbenchPhotoInfo(),
-          ],
+        child: LayoutBuilder(
+          builder: (context, bounds) {
+            // Allow for the inspector and filmstrip, not just screen width.
+            // Reserve the photo index before showing secondary button labels.
+            final width = bounds.maxWidth - 12;
+            final em = MediaQuery.textScalerOf(context).scale(11);
+            return Column(
+              children: [
+                if (!childTool)
+                  workbenchMonitorToolbar(
+                    chrome,
+                    compact: width < 90 + 17 * em,
+                    iconOnly: width < 126 + 9 * em,
+                  ),
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.all(6),
+                    child: ClipRect(child: photo),
+                  ),
+                ),
+                if (!childTool || portrait || portraitSubpanel)
+                  workbenchPhotoInfo(compact: width < 64 + 13 * em),
+              ],
+            );
+          },
         ),
       ),
       filmstrip: ValueListenableBuilder(
@@ -563,6 +623,11 @@ extension _EditorWorkbench on _EditorPageState {
         follow: chrome.follow,
         onFollow: chrome.onFollow,
         selectedTool: panel == null ? null : mode,
+        onReturnToSelectedTool:
+            insideAdjustment &&
+                (embeddedBack != null || creativeController != null)
+            ? () => unawaited(leaveEditor())
+            : null,
         onTool: childTool
             ? canClosePortrait
                   ? (next) {
@@ -594,9 +659,7 @@ extension _EditorWorkbench on _EditorPageState {
         Expanded(
           child: tab == 1
               ? workbenchAdjustments()
-              : SingleChildScrollView(
-                  child: Column(children: [workbenchFilterDock(), ?autoPreset]),
-                ),
+              : workbenchFilterDock(autoPreset: autoPreset),
         ),
       ],
     );

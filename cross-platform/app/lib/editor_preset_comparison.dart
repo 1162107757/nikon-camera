@@ -192,17 +192,27 @@ class _PresetComparisonPageState extends State<_PresetComparisonPage> {
         await editor.settleLocalAdjustments();
         if (!active()) return;
         final recipe = editor.recipe.clone().data;
-        final previewRecipe = preset == null
-            ? (Recipe().data..addEntries(
-                recipe.entries.where(
-                  (field) => field.key == 'geometry' || field.key == 'border',
-                ),
-              ))
-            : (recipe
-                ..['presetId'] = id
-                ..['presetName'] = preset.name
-                ..remove('presetCameraName')
-                ..['strength'] = 100);
+        if (preset == null) {
+          final before = await editor.renderOriginalFrame(
+            recipe,
+            job: job,
+            maxEdge: 960,
+          );
+          if (!active()) {
+            await editor.discardPreview(before.path, waitForDecode: false);
+            return;
+          }
+          setState(() {
+            slot.path = before.path;
+            slot.size = before.size;
+          });
+          return;
+        }
+        final previewRecipe = (recipe
+          ..['presetId'] = id
+          ..['presetName'] = preset.name
+          ..remove('presetCameraName')
+          ..['strength'] = 100);
         final result = await core.call('media.reviewPreview', {
           'path': widget.path,
           'owner': editor.owner,

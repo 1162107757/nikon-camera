@@ -213,7 +213,7 @@ public final class RetouchMenuBoundaryTest {
         yes(Boolean.TRUE.equals(portrait(SharedJson.object(plain)).get("tonePerFace")));
         rejects(()->SharedRetouch.request("media.retouchChange",SharedJson.encode(SharedRuntime.map("localData",one.get("localData"),"action","clearPortrait")),()->true));
         yes(local(one).portrait.heals().size()==1);
-        return checks;
+        return checks + PortraitRefinementBoundaryTest.run() + PortraitZonesBoundaryTest.run();
     }
     public static void main(String[] args)throws Exception { System.out.println("Portrait menu checks: "+run()); }
 }

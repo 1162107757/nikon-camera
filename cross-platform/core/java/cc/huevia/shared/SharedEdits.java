@@ -60,6 +60,7 @@ public final class SharedEdits {
     }
     private PhotoEditStore.Draft prepare(File source,String owner,String json,Predicate<String> visible,boolean persist)throws IOException{
         String sha=sourceIdentity(source,false);SharedRecipe recipe=new SharedRecipe(json);PhotoEditStore store=new PhotoEditStore(root,owner);
+        SharedPortraitZones.validateSource(recipe.local,sha);
         PhotoEditStore.Draft previous=store.read(sha);byte[] bytes;String name;
         if(recipe.presetId.isEmpty()){bytes=new byte[0];name="无滤镜";}
         else if(previous!=null&&recipe.presetId.equals(previous.presetSha)){bytes=previous.presetBytes();name=previous.name;}

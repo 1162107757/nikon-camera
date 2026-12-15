@@ -8,6 +8,10 @@ import 'package:huevia/camera_live.dart';
 import 'package:huevia/camera_live_card.dart';
 import 'package:huevia/domain.dart';
 import 'package:huevia/theme.dart';
+// ignore: depend_on_referenced_packages
+import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
+// ignore: depend_on_referenced_packages
+import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
 
 const camera =
     'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
@@ -46,6 +50,8 @@ class LiveCore extends HueviaCore {
   String activeFormat = 'jpeg';
   String transport = 'wifi';
   String session = 'session-one', activeWatch = '', activeToken = '';
+  String? livePollFailure, liveStopSession;
+  VoidCallback? afterLiveStop;
   String? corruptReceipt;
   int exports = 0, downloads = 0;
   Completer<void>? downloadGate;
@@ -72,7 +78,10 @@ class LiveCore extends HueviaCore {
     'supportsLive': true,
     'nikonSendQueue': nikonSendQueue,
     'transport': transport,
-    'liveFormats': ['jpeg', if (supportsRaw) 'raw'],
+    'liveFormats': [
+      'jpeg',
+      if (supportsRaw) ...['raw', 'mixed'],
+    ],
   };
   Json liveState() => {
     'exists': persistentActive || completed.isNotEmpty,
@@ -154,6 +163,7 @@ class LiveCore extends HueviaCore {
         return liveState();
       case 'camera.live.poll':
         await pollGate?.future;
+        if (livePollFailure case final failure?) throw AppFailure(failure);
         bool matches(Json item) =>
             activeFormat == 'mixed' ||
             (item['raw'] == true) == (activeFormat == 'raw');
@@ -277,7 +287,10 @@ class LiveCore extends HueviaCore {
         return liveState();
       case 'camera.live.stop':
         if (activeWatch == payload['watchId']) activeWatch = '';
-        return {'stopped': true};
+        session = liveStopSession ?? session;
+        final stopped = {...status(), 'stopped': true};
+        afterLiveStop?.call();
+        return stopped;
       default:
         throw StateError('Unexpected $operation');
     }
@@ -356,6 +369,126 @@ void main() {
       state.dispose();
       await core.events.close();
     });
+    for (final format in CameraLiveFormat.values) {
+      test(
+        'Workbench fresh ${format.name} downloads only matching new files',
+        () async {
+          core.transport = 'usb';
+          core.usePreset = false;
+          final live = state.controller;
+          expect(
+            live.workbenchReceiveFormats(core.status()),
+            CameraLiveFormat.values,
+          );
+          await live.startForWorkbench(
+            'project-one',
+            '拍摄',
+            receiveFormat: format,
+          );
+          expect(live.receptionFormat, format);
+          expect(live.selectedFormat, CameraLiveFormat.jpeg);
+          expect(core.lastStart['format'], format.name);
+          expect(core.lastStart.containsKey('cursor'), isFalse);
+          core.visible = [
+            shot(2),
+            {...shot(3, raw: true), 'name': 'DSC_2.NEF'},
+          ];
+          await live.pollOnce();
+          await live.pollOnce();
+          expect(live.error, isNull);
+          expect(state.registered.map(p.extension), [
+            if (format != CameraLiveFormat.raw) '.jpg',
+            if (format != CameraLiveFormat.jpeg) '.nef',
+          ]);
+          final downloads = core.requests.where(
+            (request) => request.$1 == 'camera.download',
+          );
+          expect(
+            downloads.map((request) => request.$2['format']),
+            everyElement(format.name),
+          );
+        },
+      );
+    }
+    test(
+      'Workbench RAW preference persists independently of Nikon queue format',
+      () async {
+        final prior = SharedPreferencesAsyncPlatform.instance;
+        SharedPreferencesAsyncPlatform.instance =
+            InMemorySharedPreferencesAsync.empty();
+        addTearDown(() => SharedPreferencesAsyncPlatform.instance = prior);
+        final live = state.controller;
+        expect(await live.loadWorkbenchReceiveFormat(), isNull);
+        await live.saveWorkbenchReceiveFormat(CameraLiveFormat.raw);
+        core.nikonSendQueue = true;
+        expect(live.workbenchReceiveFormats(core.status()), isEmpty);
+        await live.startForWorkbench(
+          'project-one',
+          '拍摄',
+          receiveFormat: CameraLiveFormat.raw,
+        );
+        expect(live.receptionFormat, CameraLiveFormat.mixed);
+        expect(core.lastStart['queueScope'], 'newPhotos');
+        expect(core.lastStart['format'], 'mixed');
+        final reopened = CameraLive(state, automatic: false);
+        try {
+          expect(
+            await reopened.loadWorkbenchReceiveFormat(),
+            CameraLiveFormat.raw,
+          );
+        } finally {
+          reopened.dispose();
+        }
+      },
+    );
+    test(
+      'Workbench rejects an unsupported receive mode without arming transport',
+      () async {
+        core.supportsRaw = false;
+        final live = state.controller;
+        expect(live.workbenchReceiveFormats(core.status()), [
+          CameraLiveFormat.jpeg,
+        ]);
+        await live.startForWorkbench(
+          'project-one',
+          '拍摄',
+          receiveFormat: CameraLiveFormat.mixed,
+        );
+        expect(live.active, isFalse);
+        expect(live.phase, CameraLivePhase.failed);
+        expect(core.calls, isNot(contains('camera.live.start')));
+      },
+    );
+    test(
+      'Workbench resumes a saved format and recovers it after reconnect',
+      () async {
+        final live = state.controller;
+        core.persistentActive = true;
+        core.activeFormat = 'raw';
+        await live.startForWorkbench(
+          'project-one',
+          '拍摄',
+          receiveFormat: CameraLiveFormat.mixed,
+        );
+        expect(live.active, isTrue);
+        expect(live.receptionFormat, CameraLiveFormat.raw);
+        expect(core.lastStart['cursor'], core.cursor);
+        expect(core.lastStart['format'], 'raw');
+        final oldSession = live.session;
+        expect(live.connectionLost(expectedSession: oldSession), isTrue);
+        core.session = 'workbench-reconnected';
+        expect(
+          await live.resumeAfterReconnect(
+            core.status(),
+            previousSession: oldSession,
+          ),
+          isTrue,
+        );
+        expect(core.lastStart['format'], 'raw');
+        expect(live.receptionFormat, CameraLiveFormat.raw);
+        expect(live.selectedFormat, CameraLiveFormat.jpeg);
+      },
+    );
     for (final raw in [false, true]) {
       test(
         'USB ${raw ? 'NEF' : 'JPEG'} receives once and soft stop retains the session',
@@ -453,6 +586,90 @@ void main() {
         expect(
           live.latestPreviewPath,
           p.join(core.root, 'raw-thumbnails', '${sha(3)}.jpg'),
+        );
+      },
+    );
+    test(
+      'Nikon backlog consent follows only the session restored by stop',
+      () async {
+        core
+          ..nikonSendQueue = true
+          ..usePreset = false
+          ..liveStopSession = 'restored-same-camera';
+        final live = state.controller;
+        await live.start('project-one', '拍摄');
+        core.visible = [shot(2)];
+        await live.pollOnce();
+        core.livePollFailure = '相机还有开拍前标记的待发送照片。请停止接收。';
+        await live.pollOnce();
+        final issue = live.cameraQueueIssue!;
+        expect(issue.reason, CameraLiveQueueBlock.oldPhoto);
+        expect(core.lastStart['queueScope'], 'newPhotos');
+        final previousAcks = core.calls
+            .where((op) => op == 'camera.live.ack')
+            .length;
+        await live.acceptCameraQueue(issue, canRestart: () => true);
+        expect(live.phase, CameraLivePhase.watching);
+        expect(live.session, 'restored-same-camera');
+        expect(core.lastStart['queueScope'], 'cameraQueue');
+        expect(
+          core.calls.where((op) => op == 'camera.live.ack'),
+          hasLength(previousAcks),
+        );
+        expect(state.registered, hasLength(1));
+
+        core
+          ..livePollFailure = null
+          ..visible = [shot(1), shot(3)];
+        await live.pollOnce();
+        expect(state.registered, hasLength(3));
+      },
+    );
+    test(
+      'Nikon backlog consent cannot start on a later replacement connection',
+      () async {
+        core
+          ..nikonSendQueue = true
+          ..liveStopSession = 'restored-same-camera'
+          ..afterLiveStop = () => core.session = 'other-connection';
+        final live = state.controller;
+        await live.start('project-one', '拍摄');
+        core.livePollFailure = '相机还有开拍前标记的待发送照片。';
+        await live.pollOnce();
+        await live.acceptCameraQueue(
+          live.cameraQueueIssue!,
+          canRestart: () => true,
+        );
+        expect(live.active, false);
+        expect(live.error, contains('相机连接已改变'));
+        expect(
+          core.calls.where((op) => op == 'camera.live.start'),
+          hasLength(1),
+        );
+        expect(core.downloads, 0);
+      },
+    );
+    test(
+      'Nikon unknown-storage queue can stop without accepting prior files',
+      () async {
+        core.nikonSendQueue = true;
+        final live = state.controller;
+        await live.start('project-one', '拍摄');
+        core.livePollFailure = '这张待发送照片来自开始时无法核对的存储卡。';
+        await live.pollOnce();
+        final issue = live.cameraQueueIssue!;
+        expect(issue.reason, CameraLiveQueueBlock.unknownStorage);
+        expect(await live.stopForCameraQueue(issue), true);
+        expect(live.active, false);
+        expect(
+          core.calls.where((op) => op == 'camera.live.start'),
+          hasLength(1),
+        );
+        expect(core.calls, isNot(contains('camera.live.ack')));
+        await live.acceptCameraQueue(issue, canRestart: () => true);
+        expect(
+          core.calls.where((op) => op == 'camera.live.start'),
+          hasLength(1),
         );
       },
     );
@@ -1295,11 +1512,13 @@ void main() {
           core.visible = [shot(2)];
           await live.pollOnce();
           live.didChangeAppLifecycleState(AppLifecycleState.paused);
-          if (retired)
+          if (retired) {
             expect(live.connectionLost(expectedSession: live.session), true);
+          }
           core.session = 'session-two';
-          if (retired)
+          if (retired) {
             expect(live.connectionRestored(session: core.session), true);
+          }
           live.didChangeAppLifecycleState(AppLifecycleState.resumed);
           final restored = await live.resumeAfterReconnect(
             core.status(),

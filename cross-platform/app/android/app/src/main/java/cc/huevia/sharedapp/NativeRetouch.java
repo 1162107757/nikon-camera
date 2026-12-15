@@ -14,7 +14,21 @@ import java.util.function.*;
 /** CPU-only original model inference. Analysis images never leave the device. */
 final class NativeRetouch {
     static String request(Context context,SharedRuntime runtime,String operation,Map<String,Object> p,File source,BooleanSupplier cancel,DoubleConsumer progress)throws IOException {
-        String owner=SharedRuntime.text(p,"owner",64);runtime.guardOwner(owner);String identity=runtime.sourceIdentity(source.getPath(),true),json=SharedJson.encode(p),result;List<Object> people=null;
+        String owner=SharedRuntime.text(p,"owner",64);
+        runtime.guardOwner(owner);
+        boolean zones=operation.equals("media.retouchChange") && "zones".equals(p.get("action"));
+        boolean patch=zones && p.get("value") instanceof Map && ((Map<?,?>)p.get("value")).containsKey("patch");
+        // Local slider changes are pure draft edits. Only accepting generated pixels needs
+        // the stronger, uncached identity check used by the generation and export paths.
+        boolean tentative=zones && !patch;
+        String identity=runtime.sourceIdentity(source.getPath(),!tentative),result;
+        Map<String,Object> payload=p;
+        if (patch) {
+            payload=new LinkedHashMap<>(p);
+            payload.put("_zoneSourceSha",identity);
+        }
+        String json=SharedJson.encode(payload);
+        List<Object> people=null;
         if(operation.equals("media.retouchDescribe")||operation.equals("media.retouchChange")){
             if(operation.equals("media.retouchChange")&&"manualFace".equals(p.get("action"))){Bitmap image=decode(source,1280,cancel);try{Map<String,Object> value=SharedRuntime.object(p.get("value"));double cx=((Number)value.get("cx")).doubleValue(),cy=((Number)value.get("cy")).doubleValue();double rx=value.get("rx") instanceof Number?((Number)value.get("rx")).doubleValue():.12,ry=value.get("ry") instanceof Number?((Number)value.get("ry")).doubleValue():.18;PhotoPortrait.Face face=PhotoPortraitDetection.manualFace(image,cx,cy,rx,ry);value.put("skinR",face.skinR);value.put("skinG",face.skinG);value.put("skinB",face.skinB);json=SharedJson.encode(p);}finally{image.recycle();}}
             result=SharedRetouch.request(operation,json,cancel);
@@ -36,14 +50,15 @@ final class NativeRetouch {
                         runtime.guardOwner(owner);runtime.validateSource(source.getPath(),identity);return SharedJson.encode(selection);
                     }else if(mode.equals("face")) {
                         List<PhotoPortrait.Face> found=PhotoPortraitDetection.detect(image,cancel);
-                        if(!found.isEmpty())found=PhotoFaceSkinMask.refine(context,image,PhotoFaceLandmarks.refine(context,image,found,cancel),cancel);
-                        List<PhotoPortrait.Face> retained=new ArrayList<>();for(PhotoPortrait.Face candidate:found){for(PhotoPortrait.Face old:portrait.faces())if(Math.hypot(old.cx-candidate.cx,old.cy-candidate.cy)<Math.max(old.rx,candidate.rx)*.7){candidate=candidate.withSettings(old.settings).withRetouch(old.retouch).withTone(old.tone).withStrokes(old.strokes).withEnabled(old.enabled).withBodySkinMask(old.bodySkinMask);break;}retained.add(candidate);}found=retained;
-                        portrait=portrait.withFaces(found);
+                        if(!found.isEmpty())found=PhotoFaceSkinMask.refine(context,image,PhotoFaceLandmarks.refine(context,image,found,cancel),cancel,
+                            (face,hair)->face.withZones(face.zones.withHair(hair)));
+                        portrait=SharedRetouch.reanalyzed(portrait,found);
                     }else if(mode.equals("faceBody")) {
                         if(portrait.faces().isEmpty())throw new IOException("请先选择一张人脸。");
                         portrait=portrait.withFaces(PhotoFaceBodySkin.refine(context,image,portrait.faces(),cancel));
                     }else if(mode.equals("skin")) {
-                        PhotoPersonAnalysis.Result found=PhotoPersonAnalysis.analyze(context,image,cancel);
+                        PhotoPersonAnalysis.Result found=PhotoPersonAnalysis.analyze(context,image,cancel,
+                            (face,hair)->face.withZones(face.zones.withHair(hair)));
                         portrait=portrait.withGlobalSkinMask(found.skin);if(portrait.faces().isEmpty())portrait=portrait.withFaces(found.faces);
                     }else if(mode.equals("body")) {
                         PhotoBodyAnalysis.Result found=PhotoBodyAnalysis.analyze(context,image,cancel);
@@ -58,7 +73,11 @@ final class NativeRetouch {
             }finally{image.recycle();}
         }
         if(people!=null){Map<String,Object> value=SharedJson.object(result);value.put("people",people);value.put("selectedPerson",Boolean.FALSE.equals(p.get("locate"))?-1:SharedRuntime.integer(p,"person",0));result=SharedJson.encode(value);}
-        if(cancel.getAsBoolean())throw new InterruptedIOException("编辑计算已停止。");runtime.guardOwner(owner);runtime.validateSource(source.getPath(),identity);progress.accept(1);return result;
+        if(cancel.getAsBoolean())throw new InterruptedIOException("编辑计算已停止。");
+        runtime.guardOwner(owner);
+        if(!tentative)runtime.validateSource(source.getPath(),identity);
+        else if(!identity.equals(runtime.sourceIdentity(source.getPath(),false)))throw new IOException("照片已变化，请重新选择精修区域。");
+        progress.accept(1);return result;
     }
     private static Bitmap decode(File source,int edge,BooleanSupplier cancel)throws IOException {
         BitmapFactory.Options o=new BitmapFactory.Options();o.inJustDecodeBounds=true;BitmapFactory.decodeFile(source.getPath(),o);

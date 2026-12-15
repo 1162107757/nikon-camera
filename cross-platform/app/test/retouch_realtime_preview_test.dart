@@ -140,7 +140,7 @@ void main() {
       final f = await open(tester), core = f.core;
       final dynamic editor = f.editor;
       final slider = scalar(tester);
-      slider.onChangeStart!(0);
+      expect(slider.onTryChangeStart!(0), isTrue);
       slider.onChanged!(10);
       await tester.pump();
       final first = core.frames.last;
@@ -166,7 +166,8 @@ void main() {
       expect(editor.undo, isEmpty);
       // A fresh pointer while final refinement is pending must not start a second
       // gesture using the old gesture's callbacks or issue concurrent commands.
-      slider.onChangeStart!(30);
+      expect(scalar(tester).onChanged, isNull);
+      expect(slider.onTryChangeStart!(30), isFalse);
       slider.onChanged!(70);
       slider.onChangeEnd!(70);
       finalFrame.gate.complete();
@@ -175,6 +176,7 @@ void main() {
       expect(editor.chosen['brightness'], 30);
       expect(editor.undo, hasLength(1));
       expect(editor.scalarStart, isNull);
+      expect(scalar(tester).onChanged, isNotNull);
       expect(core.maximumActive, 1);
       core.hold = false;
       final history = editor.history(false) as Future<void>;
@@ -195,7 +197,7 @@ void main() {
       final dynamic editor = f.editor;
       final start = editor.frame['path'];
       final slider = scalar(tester);
-      slider.onChangeStart!(0);
+      expect(slider.onTryChangeStart!(0), isTrue);
       slider.onChanged!(10);
       await tester.pump();
       final first = core.frames.last;
@@ -228,7 +230,7 @@ void main() {
       final pad = tester.widget<RetouchOriginalLightPad>(
         find.byType(RetouchOriginalLightPad),
       );
-      pad.onChangeStart!();
+      expect(pad.onTryChangeStart!(), isTrue);
       pad.onChanged!(const Offset(10, 15));
       await tester.pump();
       final first = core.frames.last;
@@ -244,10 +246,24 @@ void main() {
       final finalFrame = core.frames.last;
       expect(finalFrame.edge, 1280);
       expect(editor.undo, isEmpty);
+      final settling = tester.widget<RetouchOriginalLightPad>(
+        find.byType(RetouchOriginalLightPad),
+      );
+      expect(settling.onChanged, isNull);
+      expect(settling.onTryChangeStart!(), isFalse);
       finalFrame.gate.complete();
       await pumpIo(tester);
       expect(editor.chosen['LIGHT_X'], 25);
       expect(editor.chosen['LIGHT_Y'], 35);
+      expect(editor.chosen['FILL'], 30);
+      expect(
+        tester
+            .widget<RetouchOriginalLightPad>(
+              find.byType(RetouchOriginalLightPad),
+            )
+            .onChanged,
+        isNotNull,
+      );
       expect(editor.undo, hasLength(1));
       expect(core.maximumActive, 1);
       expect(tester.takeException(), isNull);
@@ -291,7 +307,7 @@ void main() {
       final f = await open(tester), core = f.core;
       final dynamic editor = f.editor;
       final slider = scalar(tester);
-      slider.onChangeStart!(0);
+      expect(slider.onTryChangeStart!(0), isTrue);
       slider.onChanged!(10);
       await tester.pump();
       final late = core.frames.last;

@@ -10,10 +10,12 @@ class CommunityActivity extends StatefulWidget {
     super.key,
     required this.state,
     required this.child,
+    this.enabled = true,
     this.pollInterval = const Duration(seconds: 60),
   });
   final AppState state;
   final Widget child;
+  final bool enabled;
   final Duration pollInterval;
   static int unreadOf(BuildContext context) =>
       context
@@ -47,7 +49,10 @@ class _CommunityActivityState extends State<CommunityActivity>
     final changed = next != owner;
     owner = next;
     unread.syncOwner();
-    if (!foreground || owner.isEmpty || !widget.state.ready) {
+    if (!widget.enabled ||
+        !foreground ||
+        owner.isEmpty ||
+        !widget.state.ready) {
       timer?.cancel();
       timer = null;
       return;
@@ -57,6 +62,12 @@ class _CommunityActivityState extends State<CommunityActivity>
       widget.pollInterval,
       (_) => unawaited(unread.refresh()),
     );
+  }
+
+  @override
+  void didUpdateWidget(CommunityActivity oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.enabled != widget.enabled) sync();
   }
 
   @override

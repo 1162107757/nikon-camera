@@ -922,9 +922,9 @@ public final class SharedCamera {
             if(photo){
                 if(slotsTransport.equals("wifi")&&original instanceof PtpIpClient){
                     // The original API only transfers ownership here; it sends no PTP packet.
-                    synchronized(transportOwnership){check(stopped);dedicated=SharedSlots.fromAlbum((PtpIpClient)original);client=null;slots.stage(dedicated,nextSession,slotsCameraId);slotsSession=nextSession;adopted=true;}
+                    synchronized(transportOwnership){check(stopped);dedicated=SharedSlots.fromAlbum((PtpIpClient)original);client=null;slots.stage(dedicated,nextSession,slotsCameraId,downloadTrusted?downloadCameraId:"");slotsSession=nextSession;adopted=true;}
                 }else if(slotsTransport.equals("usb")){
-                    synchronized(transportOwnership){check(stopped);dedicated=wired.adoptSlots(slotsDevice,original);if(dedicated!=null){client=null;slots.stage(dedicated,nextSession,slotsCameraId);slotsSession=nextSession;adopted=true;}}
+                    synchronized(transportOwnership){check(stopped);dedicated=wired.adoptSlots(slotsDevice,original);if(dedicated!=null){client=null;slots.stage(dedicated,nextSession,slotsCameraId,downloadTrusted?downloadCameraId:"");slotsSession=nextSession;adopted=true;}}
                     if(dedicated==null){synchronized(transportOwnership){check(stopped);client=null;}original.close();session="";}
                 }else{synchronized(transportOwnership){check(stopped);client=null;}original.close();session="";}
                 handles.clear();observed.clear();resolveHandles=null;indexReady=false;
@@ -1106,11 +1106,18 @@ public final class SharedCamera {
     private String liveCameraId(){return transport.equals("usb")?downloadCameraId:SharedCameraLiveDiscovery.cameraId(client,device,session);}
     private boolean liveTrusted(){return transport.equals("usb")?downloadTrusted:SharedCameraLiveDiscovery.trusted(client);}
     private void downloadIdentity(PhotoCameraClient current,PtpDeviceInfo info){
-        String identity=current.cameraIdentity(),serial=SharedCameraMutationStore.serial(info.serialNumber());
-        if(SharedCameraLiveDiscovery.trusted(current)){identity="guid:"+identity.toLowerCase(Locale.ROOT);downloadTrusted=true;}
-        else if(!serial.isEmpty()){identity="serial:"+serial;downloadTrusted=true;}
-        else{identity="session:"+session;downloadTrusted=false;}
-        downloadCameraId=SharedCameraMutationStore.sha(("huevia-download-camera-v1\n"+identity+"\n"+info.manufacturer()+"\n"+info.model()).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        downloadCameraId=trustedPhotoIdentity(current,info);
+        downloadTrusted=!downloadCameraId.isEmpty();
+        if(!downloadTrusted)downloadCameraId=photoIdentityHash("session:"+session,info);
+    }
+    static String trustedPhotoIdentity(PhotoCameraClient current,PtpDeviceInfo info){
+        if(current!=null&&SharedCameraLiveDiscovery.trusted(current))
+            return photoIdentityHash("guid:"+current.cameraIdentity().toLowerCase(Locale.ROOT),info);
+        String serial=SharedCameraMutationStore.serial(info.serialNumber());
+        return serial.isEmpty()?"":photoIdentityHash("serial:"+serial,info);
+    }
+    private static String photoIdentityHash(String identity,PtpDeviceInfo info){
+        return SharedCameraMutationStore.sha(("huevia-download-camera-v1\n"+identity+"\n"+info.manufacturer()+"\n"+info.model()).getBytes(java.nio.charset.StandardCharsets.UTF_8));
     }
     public String downloadCameraId(){return downloadCameraId;}
     public boolean downloadTrusted(){return downloadTrusted;}

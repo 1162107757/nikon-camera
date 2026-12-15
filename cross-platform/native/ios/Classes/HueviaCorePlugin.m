@@ -1,4 +1,7 @@
 #import "HueviaCorePlugin.h"
+#import <mach/mach_time.h>
+#import <sys/sysctl.h>
+#import <sys/time.h>
 #import "HueviaKeychain.h"
 #import "HueviaMedia.h"
 #import "HueviaImportPicker.h"
@@ -126,6 +129,17 @@
     if(self.maintenanceDetached){reply([FlutterError errorWithCode:@"CANCELLED" message:@"应用连接已关闭。" details:nil]);return;}
   }
   NSDictionary *args=[call.arguments isKindOfClass:NSDictionary.class]?call.arguments:@{};
+  if([call.method isEqualToString:@"activationClock"]){
+    struct timeval bootTime={0};size_t size=sizeof(bootTime);
+    int mib[2]={CTL_KERN,KERN_BOOTTIME};
+    NSString *boot=sysctl(mib,2,&bootTime,&size,NULL,0)==0
+        ?[NSString stringWithFormat:@"ios-%lld-%d",(long long)bootTime.tv_sec,(int)bootTime.tv_usec]:@"";
+    mach_timebase_info_data_t timebase={0};
+    mach_timebase_info(&timebase);
+    int64_t elapsed=timebase.denom==0?-1:(int64_t)((long double)mach_continuous_time()*timebase.numer/timebase.denom/1000000.0);
+    reply(@{@"boot":boot,@"monotonicMs":@(elapsed),@"wallMs":@((int64_t)(NSDate.date.timeIntervalSince1970*1000.0))});
+    return;
+  }
   if([call.method isEqualToString:@"cameraUsbPermission"]){reply(@"{\"granted\":true}");return;}
   if([call.method isEqualToString:@"cameraSettings"]){
     [UIApplication.sharedApplication openURL:[NSURL URLWithString:UIApplicationOpenSettingsURLString] options:@{} completionHandler:^(BOOL success){

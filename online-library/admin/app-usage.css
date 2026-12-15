@@ -7,7 +7,8 @@
 .app-usage-table{border-collapse:collapse;width:100%;font-size:13px;white-space:nowrap;font-variant-numeric:tabular-nums}
 .app-usage-table th,.app-usage-table td{padding:13px 14px;text-align:right;border-bottom:1px solid var(--line)}
 .app-usage-table th{font-weight:550;background:var(--bg-secondary);color:var(--label-secondary)}
-.app-usage-table th:first-child,.app-usage-table td:first-child{text-align:left}
+.app-usage-table .app-usage-totals :is(th,td){background:var(--bg-secondary);color:var(--label);font-weight:650}
+.app-usage-table :is(th,td):nth-child(-n+2),.app-usage-daily .app-usage-table :is(th,td):nth-child(3){text-align:left}
 .app-usage-table tr:last-child td{border-bottom:0}
 .app-usage-daily{margin-top:16px}
 .app-usage-daily>summary{cursor:pointer;padding:12px 0;font-size:13px}
